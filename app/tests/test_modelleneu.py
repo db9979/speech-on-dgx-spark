@@ -48,6 +48,24 @@ class Regeln(unittest.TestCase):
         got = modelle.neu_auswahl(items, "llm", 121.0, kat, now=NOW)
         self.assertEqual([(x["repo"], x["art"], x["tage"]) for x in got], [("Qwen/neu-4b", "llm", 3)])
 
+    def test_a_draft_model_is_never_offered(self):
+        """Dominik 2026-11-30: „nvidia/Llama-3.2-1B-Qwen3.8-27B-Draft“ stood under Neu verfügbar; a draft or speculator
+        model only guesses ahead for its big one inside the engine and never answers on its own."""
+        kat = modelle.katalog(eigene=[])
+        items = [item("nvidia/Llama-3.2-1B-Qwen3.8-27B-Draft", 2, arch="LlamaForCausalLM"),
+                 item("nvidia/Qwen3-8B-Eagle3", 2), item("nvidia/m-4b", 2) | {"tags": ["safetensors", "speculative-decoding"]},
+                 item("RedHatAI/x-speculator.eagle3", 2), item("nvidia/drafter-4b", 2)]
+        got = modelle.neu_auswahl(items, "llm", 121.0, kat, now=NOW)
+        self.assertEqual([x["repo"] for x in got], ["nvidia/drafter-4b"], "only the names of a draft, not a similar word")
+        hits = modelle.such_treffer(items[:1], "llm", 121.0, kat)
+        self.assertEqual(hits[0]["nein"], "entwurf")
+        self.assertIn("entwurf", modellseite.GRUND)
+        info = {"sha": "a" * 40, "siblings": [{"rfilename": "model.safetensors", "size": 2 * 2**30}],
+                "config": {"architectures": ["LlamaForCausalLM"]}}
+        with self.assertRaises(modelle.Fehler) as e:
+            modelle.eigen_vorschlag(info, "llm", "nvidia/Llama-3.2-1B-Qwen3.8-27B-Draft", 121.0)
+        self.assertEqual(str(e.exception), "entwurf")
+
     def test_once_a_day_only_when_on(self):
         p = mock.patch.object(modelleneu, "NEU", os.path.join(tempfile.mkdtemp(), "neu.json"))
         p.start()

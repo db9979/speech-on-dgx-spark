@@ -2248,6 +2248,17 @@ def _zugang(info, mit_token):
         raise Fehler("zugang")
 
 
+# a draft model for speculative decoding (Dominik 2026-11-30: „Llama-3.2-1B-Qwen3.8-27B-Draft“ was offered as a new
+# language model): it only guesses ahead for its big model inside the engine and never answers on its own
+ENTWURF = re.compile(r"(?:^|[-_.])(?:draft|eagle\d*|speculator|dflash)(?:[-_.]|$)", re.I)
+ENTWURF_TAGS = ("speculative-decoding", "eagle", "eagle3", "speculators")
+
+
+def entwurf(repo, tags=()):
+    """True for a draft or speculator model (ENTWURF in the model's name, or one of ENTWURF_TAGS)."""
+    return bool(ENTWURF.search(str(repo).split("/", 1)[-1])) or any(str(x).lower() in ENTWURF_TAGS for x in tags or ())
+
+
 def eigen_vorschlag(info, art, repo, total_gib, mit_token=False, familien=()):
     """An own catalog entry from the Hugging Face metadata of one commit (the panel reads it, the model never):
     weights only as safetensors, no code from the repository, an architecture the engine knows, it must fit within
@@ -2260,6 +2271,8 @@ def eigen_vorschlag(info, art, repo, total_gib, mit_token=False, familien=()):
     if not isinstance(info, dict) or not REV.match(str(info.get("sha", ""))):
         raise Fehler("antwort")
     _zugang(info, mit_token)
+    if entwurf(repo, info.get("tags") if isinstance(info.get("tags"), list) else ()):
+        raise Fehler("entwurf")
     files = [x for x in info.get("siblings") or [] if isinstance(x, dict) and isinstance(x.get("rfilename"), str)]
     weights = [x for x in files if x["rfilename"].endswith(".safetensors")]
     if not weights or len(files) > 2000:
@@ -2410,7 +2423,7 @@ def such_url(q):
 
 def such_treffer(items, art, total_gib, kat=None, profil=None, raum_gib=None, mit_token=False, familien=()):
     """The hits for the page: [{repo, downloads, lizenz, gb, need_gib, format, nein, aufgabe, empfohlen}], „nein“ a fixed
-    word when a rule already says no (schon, zugang, aufgabe, code, format, architektur, budget); names that do not match
+    word when a rule already says no (schon, zugang, aufgabe, entwurf, code, format, architektur, budget); names that do not match
     REPO are dropped. The fitting ones first (FORMAT_RANG for this computer, then downloads), the others after them;
     „empfohlen“ for the first fitting one whose need is known and at most raum_gib (the room beside the other
     running models), with „warum“ {format, need_gib, raum_gib}. A model that needs an approval only with the token.
@@ -2448,6 +2461,8 @@ def such_treffer(items, art, total_gib, kat=None, profil=None, raum_gib=None, mi
             nein = "zugang"
         elif aufgabe and aufgabe not in SUCHE_AUFGABEN[art]:
             nein = "aufgabe"
+        elif entwurf(repo, tags):
+            nein = "entwurf"
         elif "custom_code" in tags or "auto_map" in json.dumps(cfg):
             nein = "code"
         elif "safetensors" not in tags and not par:

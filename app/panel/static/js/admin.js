@@ -129,8 +129,11 @@ function zCards(s){const box=$('zcards');if(!box)return;const g=s.glance||{},sv=
   box.appendChild(zCard(al,'ear',t('Zuhören','Listening'),at,'',[short(ah.model),ah.avg_latency_s!=null?t('Ø ','avg ')+fmt(ah.avg_latency_s,' s',1):''].filter(Boolean).join(' · '),()=>zTech('svc')));
   const p=sv.tts,ph=(p&&p.health)||{},[pl,pt]=zSvc(p),ft=ph.avg_ttfa_s??ph.avg_ttft_s;
   box.appendChild(zCard(pl,'spk',t('Sprechen','Speaking'),pt,'',[short(ph.model),ft!=null?t('erster Ton Ø ','first sound avg ')+fmt(ft,' s',1):''].filter(Boolean).join(' · '),()=>zTech('svc')));
-  const c=g.check||{};
-  box.appendChild(zCard(c.llm===true?'ok':c.llm===false?'bad':'','llm',t('Sprachmodell','Language model'),c.llm===true?t('antwortet','answers'):c.llm===false?t('antwortet nicht','does not answer'):t('noch nicht geprüft','not checked yet'),'',
+  const c=g.check||{},fd=g.fremd;
+  // the chat answers through a foreign model service (admin.glance fremd): its last look, not the own model's old check
+  if(fd)box.appendChild(zCard(fd.ok===true?'ok':fd.ok===false?'bad':'','llm',t('Sprachmodell','Language model'),fd.ok===true?t('antwortet','answers'):fd.ok===false?t('antwortet nicht','does not answer'):t('noch nicht geprüft','not checked yet'),'',
+    [t('fremd: ','foreign: ')+fd.name+(fd.modell?' · '+fd.modell:''),fd.ms!=null?fd.ms+' ms':'',fd.t?t('geprüft ','checked ')+zAgo(fd.t):''].filter(Boolean).join(' · '),null,wayFirst(t('Zustand → Modelle','Status → Models'))));
+  else box.appendChild(zCard(c.llm===true?'ok':c.llm===false?'bad':'','llm',t('Sprachmodell','Language model'),c.llm===true?t('antwortet','answers'):c.llm===false?t('antwortet nicht','does not answer'):t('noch nicht geprüft','not checked yet'),'',
     c.time?t('geprüft ','checked ')+zAgo(c.time)+(c.seconds!=null?' · '+fmt(c.seconds,' s',1):''):t('Prüfen startet die Funktionsprüfung','Checks runs the function check'),()=>goSec('test')));
   const free=sy.mem_avail_gib,tot=sy.mem_total_gib,ml=free==null?'':free<8?'bad':free<12?'warn':'ok';
   const R=(s.rechner&&s.rechner.an&&s.rechner.liste)||[],rm=R.find(x=>x.id==='modell'),rp=R.find(x=>x.id==='panel'),rg=(rm&&rm.gpu)||{};

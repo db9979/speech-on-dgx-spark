@@ -6752,6 +6752,13 @@
 "text": "Funktionen → Notbetrieb mit Parakeet und Funktionen → Pi-Stimme an. Auf tars: sudo speech-spark mischbetrieb ganz. Nach wenigen Sekunden sind Hören und Sprechen auf tars aus (sudo speech-spark mischbetrieb status zeigt „ganz“), eine gesprochene Frage wird trotzdem verstanden und mit der Stimme Thorsten beantwortet, auch nach einem Neustart von tars. sudo speech-spark mischbetrieb an holt Hören und Sprechen auf tars zurück, sudo speech-spark mischbetrieb aus alles.",
 "thread": "tars für Alzeo nutzen, Assistent behalten",
 "wichtig": true
+},
+{
+"id": "P974",
+"v": 1533,
+"titel": "Anzeigen mit fremdem Modell-Dienst",
+"text": "Mit „DGX“ unter Zustand → Modelle → Fremde Modell-Dienste „Für alle“: Zustand → Überblick, die Kachel Sprachmodell zeigt „antwortet“ mit „fremd: DGX · qwen3.8-27b“ und einer Prüfzeit von höchstens einer Minute, Antippen öffnet Zustand → Modelle. Dort steht unter dem Speicherbalken „Jetzt gemessen frei: …“ mit dem Namen DGX, der Balken ist gelb, solange tars knapp ist. Unter „Neu verfügbar“ steht kein Modell mit „Draft“ im Namen mehr (erst nach dem nächsten täglichen Blick).",
+"thread": "Falsche Anzeigen bei externem Qwen klären"
 }
 ]
 }

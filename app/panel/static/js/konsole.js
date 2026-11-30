@@ -239,7 +239,7 @@ const ALLEIN_ARTEN=['helfer','einbetten','nachsortieren'];
 // the search's star and the checked recommendation (Dominik 2026-11-16 „1-3“): fixed rules of the panel, shown as they come
 const FORMAT={nvfp4:'NVFP4',fp8:'FP8',int:'INT4/8',bf16:'BF16'};
 const NEIN={schon:t('schon im Katalog','already in the catalog'),zugang:t('privat oder mit Freigabe','private or gated'),aufgabe:t('andere Aufgabe','another task'),
-  code:t('braucht eigenen Code','needs code of its own'),format:t('keine safetensors','no safetensors'),architektur:t('Bauart unbekannt','unknown architecture'),familie:t('andere Bauart als die geprüften','not the family of the checked ones'),budget:t('zu groß','too big')};
+  code:t('braucht eigenen Code','needs code of its own'),format:t('keine safetensors','no safetensors'),architektur:t('Bauart unbekannt','unknown architecture'),familie:t('andere Bauart als die geprüften','not the family of the checked ones'),entwurf:t('nur Entwurfsmodell','draft model only'),budget:t('zu groß','too big')};
 function treffer(x){const w=x.warum||{},zahl=[FORMAT[x.format]||'',x.need_gib!=null?'~'+gib(x.need_gib):'',x.lizenz||'',x.downloads+' Downloads'].filter(Boolean).join(' · ');
   return `<div class="row">${x.nein?`<span class="k"><b>${esc(x.repo)}</b> · ${esc((NEIN[x.nein]||t('geht nicht','not possible'))+(x.nein==='aufgabe'&&x.aufgabe?' ('+x.aufgabe+')':''))}</span>`:
     `<button class="btn ${x.empfohlen?'':'sec'}" type="button" data-m="nimm" data-repo="${esc(x.repo)}">${esc(x.repo)}</button>`}

@@ -391,6 +391,44 @@ class Endpunkte(Ablage):
             x = fremdmodell.finde(fremdmodell.stand(), fid)
             self.assertEqual((x["modell"], fremdmodell.STATUS[fid]["ok"]), (modell, ok), liste)
 
+    def test_the_overview_tile_shows_the_service_in_use(self):
+        """Dominik 2026-11-30: the chat answered through the foreign service, but the tile „Sprachmodell“ showed the own
+        model's live check of 9 days ago in red. admin.glance gives the service in use with its last look; name and
+        model only, never the address or the key."""
+        import admin
+        helpers.set_config(modelle_fremd=True)
+        cfg = True
+        self.assertIsNone(admin._fremd_glance(cfg), "the own model answers: the live check as before")
+        fid = fremdmodell.speichern("", "DGX", "http://192.168.178.171:30001/v1", "geheim-123")
+        fremdmodell.geprueft(fid, "qwen3.8-27b")
+        fremdmodell.nutzung(fid, "")
+        g = admin._fremd_glance(cfg)
+        self.assertEqual((g["name"], g["modell"], g["ok"]), ("DGX", "qwen3.8-27b", None))
+        fremdmodell.STATUS[fid] = {"ok": False, "wort": "netz", "ms": 5, "t": 1}
+        self.assertIs(admin._fremd_glance(cfg)["ok"], False, "the chosen one stays on the tile while it does not answer")
+        fremdmodell.STATUS[fid] = {"ok": True, "wort": "", "ms": 13, "t": 2}
+        g = admin._fremd_glance(cfg)
+        self.assertEqual((g["ok"], g["ms"], g["t"]), (True, 13, 2))
+        for secret in ("192.168", "geheim", "30001"):
+            self.assertNotIn(secret, json.dumps(g))
+        self.assertIsNone(admin._fremd_glance(False), "switch off: the own model")
+
+    def test_the_models_page_names_a_service_on_the_model_computer(self):
+        """The budget is a plan; a foreign service on the same computer takes memory outside it (tars 2026-11-30:
+        „Alle Modelle passen“ with 8.7 GiB free). modellseite._jetzt names it and the memory measured now."""
+        import modellseite
+        import steuer
+        fremdmodell.speichern("", "DGX", "http://192.168.178.171:30001/v1")
+        fremdmodell.speichern("", "Mac", MAC)
+        cfg = {"models": {"host": "192.168.178.171"}}
+        with mock.patch.object(steuer, "remote", lambda cfg=None: True), \
+                mock.patch.object(modellseite, "system_stats", lambda: {"mem_avail_gib": 8.7}):
+            j = modellseite._jetzt(cfg)
+        self.assertEqual(j, {"frei_gib": 8.7, "fremd": ["DGX"]})
+        with mock.patch.object(steuer, "remote", lambda cfg=None: False), \
+                mock.patch.object(modellseite, "system_stats", lambda: {"mem_avail_gib": None}):
+            self.assertEqual(modellseite._jetzt(cfg), {"frei_gib": None, "fremd": []})
+
     def test_live_only_numbers(self):
         fremdmodell.speichern("", "Mac Studio", MAC, "geheim-123")
         z = fremdmodell.fuer_live(True)

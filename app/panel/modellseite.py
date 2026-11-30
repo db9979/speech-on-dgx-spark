@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import admin  # noqa: E402
 import core  # noqa: E402
 import features  # noqa: E402
+import fremdmodell  # noqa: E402
 import netguard  # noqa: E402
 import guard  # noqa: E402
 import hardware  # noqa: E402
@@ -48,8 +49,9 @@ import modelleneu  # noqa: E402
 import probetag  # noqa: E402
 import quality  # noqa: E402
 import steuer  # noqa: E402
-from common import journal, load_config, read_json, spark_allein, write_json  # noqa: E402
+from common import journal, load_config, model_host, read_json, spark_allein, write_json  # noqa: E402
 from core import admin_code, admin_code_fresh, auth  # noqa: E402
+from monitor import system_stats  # noqa: E402
 
 LIVE_EVERY = 30          # seconds the Live view reuses the budget (systemctl and /proc are not read on every look)
 MESSWERTE = ("tok_s", "erste_s", "belegt_gib", "laden_s", "mtp_annahme", "erste_warm_s", "zwischenspeicher", "werkzeug", "bild_text", "bild_szene", "bild_ok", "ok",
@@ -76,6 +78,7 @@ GRUND = {"art": "Diese Art lässt sich nicht wechseln.", "unbekannt": "Das Model
          "zugang": "Das Modell ist privat oder braucht eine Freigabe; nur offene Modelle gehen.",
          "format": "Keine Gewichte als safetensors (Pickle-Dateien nimmt der Spark nie).",
          "code": "Das Modell braucht eigenen Code aus dem Repository; das läuft hier nie.",
+         "entwurf": "Ein Entwurfsmodell rät nur für sein großes Modell vor und antwortet nie selbst.",
          "architektur": "Diese Bauart kennt die Engine nicht.",
          "familie": "Nicht dieselbe Bauart wie die geprüften Modelle dieses Programms.",
          "basis": "Diese Grundvariante gibt es nicht, oder sie ist noch nicht installiert.", "eigen": "ungültig", "voll": "Schon 20 eigene Modelle.",
@@ -300,7 +303,33 @@ def seite(cfg=None, total_gib=None, messung=None, lang="de", gestartet=False, we
             "wechsel": wechsel, "geraet": hardware.text(profil, "en" if i else "de"), "starts": _starts_zeigen(buch, kat, i),
             "hf_token": buch["hf_token"], "bibliothek": _bibliothek_zeigen(buch["bibliothek"], kat, i),
             "probetag": probetag.zeigen(_probetag_an(), kat, "en" if i else "de"),
-            "neu": modelleneu.zeigen(_neu_an(), "en" if i else "de"), **saetze_zeigen(kat, "en" if i else "de")}
+            "neu": modelleneu.zeigen(_neu_an(), "en" if i else "de"), "jetzt": _jetzt(cfg),
+            **saetze_zeigen(kat, "en" if i else "de")}
+
+
+def _ip(host):
+    import socket
+    try:
+        return socket.gethostbyname(host)
+    except (OSError, UnicodeError):
+        return host
+
+
+def _jetzt(cfg):
+    """Beside the budget (a plan from the catalog's numbers): the memory free now on the computer the models run on
+    (monitor.system_stats, None when it does not answer) and the names of the foreign model services that run on that
+    same computer (Zustand → Modelle → Fremde Modell-Dienste): their memory is in no budget, so „Alle Modelle passen“
+    alone would mislead while e.g. another project's model fills tars (Dominik 2026-11-30). Names only, no address."""
+    hier = {"127.0.0.1", "localhost", "::1"} if not steuer.remote(cfg) else {model_host(cfg).lower(), _ip(model_host(cfg))}
+    namen = []
+    for x in fremdmodell.stand()["dienste"]:
+        try:
+            h = (fremdmodell.ziel_ip(x)[0] or "").lower()
+        except ValueError:
+            continue
+        if h in hier or _ip(h) in hier:
+            namen.append(x["name"])
+    return {"frei_gib": system_stats().get("mem_avail_gib"), "fremd": namen}
 
 
 def _bibliothek_zeigen(rows, kat, i):

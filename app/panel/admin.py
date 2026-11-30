@@ -27,6 +27,7 @@ import kiwix  # noqa: E402
 import health  # noqa: E402
 import coadmin  # noqa: E402
 import features  # noqa: E402
+import fremdmodell  # noqa: E402
 import mfa  # noqa: E402
 import speakers  # noqa: E402
 import wyoming  # noqa: E402
@@ -530,10 +531,26 @@ def glance(cfg):
            "answers": day.get("n", 0), "first_sound": day.get("median"), "slower": lat["warn"] is not None,
            "hours": lat["hours"],
            "background": vorrang.today(), "aktiv": aktiv.zahlen()}
+    out["fremd"] = _fremd_glance(features.admin_on("fremdmodelle", cfg.get("chat", {})))
     if features.admin_on("esp32", cfg.get("chat", {})):
         import esp32
         out["speakers"] = {"known": len(esp32.clients()), "online": len(esp32._live)}
     return out
+
+
+def _fremd_glance(an):
+    """The foreign model service that answers instead of the own language model (fremdmodell.ziel: „Für alle“, or
+    „Ersatz“ while the model computer is gone or in Mischbetrieb), with its last look (fremdseite.status_tick), for the
+    tile „Sprachmodell“: the live check only asks the own model, whose old result would show a red tile although the
+    chat answers through the foreign one (Dominik 2026-11-30). Also a service whose last look failed (the chat then
+    falls back to the own one, the tile says the chosen one does not answer). Name, model and numbers, never the
+    address or the key. None while the own model answers. an: the admin switch Fremde Modell-Dienste (glance)."""
+    x = fremdmodell.ziel(an, steuer.weg() or steuer.mischbetrieb(), status={})
+    if x is None:
+        return None
+    st = fremdmodell.STATUS.get(x["id"]) or {}
+    return {"name": x["name"], "modell": x.get("modell", ""), "ok": st.get("ok"), "ms": st.get("ms"),
+            "tok_s": st.get("tok_s"), "t": st.get("t")}
 
 
 @router.get("/api/admin/prompt", dependencies=[Depends(auth)])

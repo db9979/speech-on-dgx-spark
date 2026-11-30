@@ -6,7 +6,7 @@
 // understanding, with Eigene Modelle on, „Suchen“ at Hugging Face („3a“: the panel checks the fixed rules, „Hinzufügen“
 // checks the pinned commit again). Measurements, „Lange Gespräche“ and „Zurückholen“ are under „Mehr“. The root units
 // do the work, the panel only asks.
-const MD_NEIN={revision:['noch nicht gemessen','not measured yet'],schon:['schon in der Liste','already in the list'],zugang:['privat oder mit Freigabe','private or gated'],code:['braucht eigenen Code','needs code of its own'],format:['keine safetensors','no safetensors'],architektur:['Bauart unbekannt','unknown architecture'],aus:['erst umziehen','move first'],budget:['zu knapp','too tight'],engine:['nicht wählbar','not selectable'],ungeprueft:['erst messen','measure first'],docker:['nur in Docker','Docker only'],aufgabe:['andere Aufgabe','another task'],familie:['andere Bauart als die geprüften','not the family of the checked ones']};
+const MD_NEIN={revision:['noch nicht gemessen','not measured yet'],schon:['schon in der Liste','already in the list'],zugang:['privat oder mit Freigabe','private or gated'],code:['braucht eigenen Code','needs code of its own'],format:['keine safetensors','no safetensors'],architektur:['Bauart unbekannt','unknown architecture'],aus:['erst umziehen','move first'],budget:['zu knapp','too tight'],engine:['nicht wählbar','not selectable'],ungeprueft:['erst messen','measure first'],docker:['nur in Docker','Docker only'],aufgabe:['andere Aufgabe','another task'],familie:['andere Bauart als die geprüften','not the family of the checked ones'],entwurf:['nur Entwurfsmodell','draft model only']};
 // the weights' format (modelle.format_wort) and the search's star with its reasons (Dominik 2026-11-16 „1-3“)
 const MD_FORMAT={nvfp4:'NVFP4',fp8:'FP8',int:'INT4/8',bf16:'BF16'};
 function mdWarum(h){const w=h.warum||{};return `${t('Empfohlen','Recommended')}: ${MD_FORMAT[w.format]||''}${w.format==='nvfp4'?t(' für diesen Rechner',' for this computer'):''} · ~${mdGib(w.need_gib)} ${t('von','of')} ${mdGib(w.raum_gib)} ${t('frei','free')}`}
@@ -76,18 +76,25 @@ async function mdPost(url,body,frage,method='POST'){if(!confirm(frage))return;co
 // „Läuft jetzt“: the memory bar and one tile per kind with the model it runs
 let MD_OFFEN='',MD_MEHR=false;const MD_TREFFER={};
 // one colored piece per running model (resident first, then system and reserve, then the models on demand striped)
-function mdBalken(b){const teile=b.teile||[],belegt=b.fest+b.system+b.reserve,skala=Math.max(b.gesamt||0,belegt+(b.bedarf||0))||1;
+// „Jetzt“ (modellseite._jetzt, Dominik 2026-11-30): the memory measured free now and the foreign model services on the
+// same computer; the budget is a plan, their memory is in none, so the bar warns when an on-demand model would not fit now
+function mdJetzt(b,j){if(!j||j.frei_gib==null)return {cls:'',text:''};const eng=j.frei_gib<(b.bedarf_max||0);
+  const f=(j.fremd||[]).map(n=>'„'+n+'“').join(', ');
+  return {cls:eng||f?'warn':'',text:' · '+t('Jetzt gemessen frei: ','Measured free now: ')+mdGib(j.frei_gib)+
+    (f?t('. Der fremde Modell-Dienst '+f+' läuft auf diesem Rechner, sein Speicher steht in keinem Budget','. The foreign model service '+f+' runs on this computer, its memory is in no budget'):'')+
+    (eng?t('. Ein Modell bei Bedarf (bis '+mdGib(b.bedarf_max)+') passt gerade nicht dazu.','. A model on demand (up to '+mdGib(b.bedarf_max)+') does not fit now.'):'.')}}
+function mdBalken(b,j){const teile=b.teile||[],jz=mdJetzt(b,j),belegt=b.fest+b.system+b.reserve,skala=Math.max(b.gesamt||0,belegt+(b.bedarf||0))||1;
   // pictures and music share one place (never both loaded): one striped piece of the bigger one in both colors
   const platz=teile.filter(x=>x.betrieb!=='resident'&&(b.ein_platz||[]).includes(x.art)),geteilt=platz.length>1;
   const seg=(gib,cls,name)=>gib>0?`<i class="${cls}" style="width:${(100*gib/skala).toFixed(2)}%" title="${esc(name+' · '+mdGib(gib))}"></i>`:'';
   const teil=x=>seg(x.gib,'mdf-'+x.art+(x.betrieb==='resident'?'':' mdbb'),x.name);
   const zeichen=(cls,text)=>`<span><i class="${cls}"></i>${esc(text)}</span>`;
   return `<div class="card mdbalken"><div class="row mdzeile"><b>${esc(t('Speicher','Memory'))}</b><span class="mut">${esc(mdGib(belegt)+t(' von ',' of ')+mdGib(b.gesamt)+t(' fest belegt',' taken'))}</span></div>`+
-    `<div class="mdbar ${b.regel==='zu_knapp'?'full':b.regel==='ein_platz'?'warn':''}">${teile.filter(x=>x.betrieb==='resident').map(teil).join('')}`+
+    `<div class="mdbar ${b.regel==='zu_knapp'?'full':b.regel==='ein_platz'?'warn':jz.cls}">${teile.filter(x=>x.betrieb==='resident').map(teil).join('')}`+
     seg(b.system,'mdf-sys',t('System','System'))+seg(b.reserve,'mdf-res',t('Reserve','Reserve'))+teile.filter(x=>x.betrieb!=='resident'&&!(geteilt&&platz.includes(x))).map(teil).join('')+
     (geteilt?seg(Math.max(...platz.map(x=>x.gib)),'mdf-platz mdbb',platz.map(x=>x.name).join(t(' oder ',' or '))):'')+`</div>`+
     `<div class="mut mdlegende">${zeichen('mdf-sys',t('System','System'))}${zeichen('mdf-res',t('Reserve','Reserve'))}${zeichen('mdf-llm mdbb',t('gestreift: bei Bedarf','striped: on demand'))}${geteilt?zeichen('mdf-platz mdbb',t('Bilder oder Musik: ein Platz, nie beide','Pictures or music: one place, never both')):''}</div>`+
-    `<div class="mut vb-note">${esc(t('Frei für Modelle bei Bedarf: ','Free for models on demand: ')+mdGib(b.frei))} · ${esc(t(...(MD_REGEL[b.regel]||['',''])))}</div></div>`}
+    `<div class="mut vb-note">${esc(t('Frei für Modelle bei Bedarf: ','Free for models on demand: ')+mdGib(b.frei))} · ${esc(t(...(MD_REGEL[b.regel]||['',''])))}${esc(jz.text)}</div></div>`}
 function mdKurz(m){const x=m.messung||{};return [x.tok_s!=null?x.tok_s+' tok/s':'',mdGib(m.aktiv&&m.gib!=null?m.gib:m.need_gib),m.betrieb==='resident'?'':t('bei Bedarf','on demand')].filter(Boolean).join(' · ')}
 function mdKachel(a,w){const m=a.modelle.find(x=>x.aktiv);
   const wahl=w.an&&!w.laeuft&&!w.misst&&(a.modelle.some(x=>!x.aktiv&&(x.waehlbar||x.messbar))||(w.eigene&&['llm','sehen'].includes(a.art)));
@@ -300,7 +307,7 @@ async function loadModelle(daten){const main=$('mdmain'),msg=$('mdmsg');if(!main
   let d=daten;if(!d)try{d=await (await api('/api/admin/modelle'+(L==='en'?'?lang=en':''))).json()}catch(e){msg.textContent=e.message;return}
   const w=d.wechsel||{};
   MD_SEITE=d;if(MD_OFFEN&&!d.arten.some(a=>a.art===MD_OFFEN))MD_OFFEN='';
-  felderNeu(main,mdWechsel(w)+mdProbe(w)+mdProbetag(d.probetag)+mdBalken(d.budget)+mdNeu(d.neu,w)+mdSaetze(d,w)+'<div id="mdfremd"></div>'+`<div class="mdkacheln">${d.arten.filter(a=>a.modelle.length).map(a=>mdKachel(a,w)).join('')}</div>`+mdWahl(d,w)+
+  felderNeu(main,mdWechsel(w)+mdProbe(w)+mdProbetag(d.probetag)+mdBalken(d.budget,d.jetzt)+mdNeu(d.neu,w)+mdSaetze(d,w)+'<div id="mdfremd"></div>'+`<div class="mdkacheln">${d.arten.filter(a=>a.modelle.length).map(a=>mdKachel(a,w)).join('')}</div>`+mdWahl(d,w)+
     `<details class="mdmehr" id="mdmehr"${MD_MEHR?' open':''}><summary>${esc(t('Mehr: Lange Gespräche, Messwerte, Messen, Zurückholen, letzte Starts, Bibliothek, Hugging-Face-Token','More: long conversations, measurements, measuring, bringing back, last starts, library, Hugging Face token'))}</summary>`+
     `<div class="vb-two">${mdPlatz(w)}${mdBudget(d.budget)}${d.arten.map(a=>mdArt(a,w,d)).join('')}${mdStarts(d)}${mdBib(d)}${mdHf(d)}</div>`+
     `<div class="mut vb-note">${d.geraet?esc(t('Gerät: ','Computer: ')+d.geraet)+' · ':''}${esc(d.messung_zeit?t('Letzte Messung: ','Last measurement: ')+new Date(d.messung_zeit*1000).toLocaleString(L==='en'?'en':'de'):t('Noch keine Messung. „Messen“ beim Modell (mit Funktionen → Modelle wechseln) oder auf dem Spark: sudo speech-spark modelle messen','No measurement yet. „Measure“ at the model (with Features → Routing models) or on the Spark: sudo speech-spark modelle messen'))}`+
