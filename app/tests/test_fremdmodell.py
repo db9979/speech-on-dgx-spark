@@ -322,6 +322,8 @@ class Endpunkte(Ablage):
         super().setUp()
         from fastapi.testclient import TestClient
         helpers.keep_chat(self, "modelle_fremd")
+        import guard
+        guard._rate.clear()     # every test starts with a fresh minute (limit modelle_fremd 10; Dauer-Wackler 2026-11-30)
         self.anon, self.admin = TestClient(panel.app), TestClient(panel.app)
         self.admin.post("/api/login", json={"password": "secret-admin"})
 

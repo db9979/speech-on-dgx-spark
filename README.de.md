@@ -43,6 +43,7 @@ Alle Optionen ohne Rückfragen (`--mode api --asr 1.7b --tts 0.6b --yes` …) st
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.534** ROT-FIX: der Selbsttest der fremden Modell-Dienste startet jeden Test mit einer frischen Minute, statt am Rate-Limit zu wackeln
 - **V01.1.533** Fix Anzeigen mit fremdem Modell-Dienst: die Kachel Sprachmodell zeigt den Dienst, der antwortet, die Modelle-Seite den jetzt freien Speicher samt fremdem Dienst auf tars, Entwurfsmodelle werden nicht mehr als neues Sprachmodell angeboten
 - **V01.1.532** Mischbetrieb „ganz“: auch Hören und Sprechen auf dem DGX Spark gehen aus, der Pi hört mit Parakeet und spricht mit der Pi-Stimme
 - **V01.1.531** Alzeo: Einordnung (System One) über Alzeo, solange das eigene Modell aus ist, und der Qualitätstest prüft Alzeos laufende Lane
@@ -52,7 +53,6 @@ Alle Optionen ohne Rückfragen (`--mode api --asr 1.7b --tts 0.6b --yes` …) st
 - **V01.1.527** Pi-Stimme: spricht der DGX Spark gerade nicht (weg oder Speicher-Wache), spricht der Panel-Rechner selbst mit der Piper-Stimme Thorsten; Admin-Schalter, ab Werk aus
 - **V01.1.526** Speicher-Wache im Mischbetrieb: startet das andere Projekt oder wird der Speicher knapp, geben Hören und Sprechen auf dem DGX Spark ihren Speicher frei, der Pi hört solange mit Parakeet
 - **V01.1.525** Mischbetrieb: der DGX Spark rechnet für ein anderes Projekt, der Assistent hört und spricht weiter
-- **V01.1.524** Alzeo als fremder Modell-Dienst: mehrere geprüfte Modelle, das Panel folgt der laufenden Lane
 
 
 
