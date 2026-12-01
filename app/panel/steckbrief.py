@@ -212,8 +212,12 @@ STECKBRIEFE = {
     "satzende": Steckbrief(de="Satzende am Tonfall", en="Turn end by tone", gruppe="talk", schalter=("turn_tone",),
         anleitung="satzende", me="setbox", ohne_werkzeug=("ohne", "Messung an Sprechpausen, kein Werkzeug"),
         begleiter="voice",
-        modul=("satzende", "gespraech", "Satzende am Tonfall: misst an jeder Sprechpause Smart Turn gegen die "
-                                        "Wortliste, nur Zahlen")),
+        modul=("satzende", "gespraech", "Satzende am Tonfall: Smart Turn an jeder Sprechpause, gemessen und mit "
+                                        "„Tonfall nutzen“ genutzt")),
+    # satzende.py B2 (plan echtzeit-schneller 5): the page uses Smart Turn's number by fixed thresholds
+    "tonfall": Steckbrief(de="Tonfall nutzen", en="Use the tone", gruppe="talk", schalter=("turn_tone_use",),
+        anleitung="tonfall", parent="satzende",
+        ohne_werkzeug=("ohne", "satzende.verdict: feste Schwellen an Sprechpausen, kein Werkzeug"), nur_spark=True),
     "fixes": Steckbrief(de="Aus Korrekturen lernen", en="Learning from corrections", gruppe="talk",
         schalter=("learn_fixes",), anleitung="fixes", parent="memory", me="setbox",
         ohne_werkzeug=("regel", "fixes.py: erkennt eine Korrektur, ein Ja merkt sie"),

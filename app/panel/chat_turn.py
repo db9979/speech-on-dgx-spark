@@ -174,9 +174,12 @@ async def prepare(request):
     """One turn of the chat, worked out in fixed stages (Kritische Prüfung 2026-11-12 point 3). Each stage reads
     and writes only z, the Turn under construction; the order is fixed, a stage only reads what the stages before
     it set. The Turn holds every value (as Turn(locals()) did before)."""
-    z = Turn({"request": request})
+    z = Turn({"request": request, "stufen_s": {}})
     for stufe in STUFEN:
+        t = time.time()
         early = await stufe(z)
+        # Vorbereitung je Stufe (plan echtzeit-schneller 7): seconds only, for Logs → Anfragen and the Tempo-Test
+        z.stufen_s[stufe.__name__.strip("_")] = round(time.time() - t, 3)
         if early is not None:   # only the first stage ends early: the stop word ended the turn
             return early
     return z
@@ -813,8 +816,9 @@ async def _rechte(z):
     z.docs_ok = bool(z.who and z.private_ok and z.ccfg.get("documents", True) and (not z.mcp or "document_search" in z.mcp["tools"])
                    and features.allowed("documents", z.who["id"], z.ccfg))
     # beside the event loop: with many documents the lists cost a noticeable moment (code check 19.10. B1)
-    z.docs = await asyncio.to_thread(documents.list_docs, z.who["id"], True) if z.docs_ok else []
-    z.shared_docs = await asyncio.to_thread(wissen.shared_list, z.who["id"]) if z.docs_ok else []
+    # both lists at once (plan echtzeit-schneller 7: the preparation on the Pi in parallel where nothing depends)
+    z.docs, z.shared_docs = await asyncio.gather(asyncio.to_thread(documents.list_docs, z.who["id"], True),
+                                                 asyncio.to_thread(wissen.shared_list, z.who["id"])) if z.docs_ok else ([], [])
     if z.docs or z.shared_docs:
         z.system = z.per_turn(z.system, await asyncio.to_thread(chat.docs_hint, z.who, z.docs, z.shared_docs,
                                                           str(z.messages[-1].get("content") or ""), wissen.on(z.who["id"], "brief")))

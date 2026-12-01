@@ -43,6 +43,7 @@ Alle Optionen ohne Rückfragen (`--mode api --asr 1.7b --tts 0.6b --yes` …) st
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.537** Echtzeit-Antworten, Pakete B und C: Wetter und Termine mit Zeitangabe in einer Runde, Daten neben der ersten Modellrunde und schon an der Sprechpause, „Tonfall nutzen“ beendet das Zuhören nach Smart Turn früher, Vorbereitung je Stufe gemessen
 - **V01.1.536** Echtzeit-Antworten schneller, Paket A: Tempo-Test unter Zustand → Prüfen, Vorbereitung im Panel in den Wartezeiten, Schneller Antwortbeginn in der Grundausstattung, kleinerer erster Tonblock fürs erste Stück einer Antwort
 - **V01.1.535** Fix Live-Übersicht: im Mischbetrieb stehen Sprachmodell, Hören und Sprechen grau statt „antwortet nicht“, alte Ausfälle bleiben nicht hängen, Ausfälle von gestern mit Datum, Chats ohne „vom Wächter nicht erlaubt“
 - **V01.1.534** ROT-FIX: der Selbsttest der fremden Modell-Dienste startet jeden Test mit einer frischen Minute, statt am Rate-Limit zu wackeln
@@ -52,7 +53,6 @@ Alle Optionen ohne Rückfragen (`--mode api --asr 1.7b --tts 0.6b --yes` …) st
 - **V01.1.530** Fix Mischbetrieb: Qualitätstest und Dienst prüfen sagen, dass das eigene Sprachmodell aus ist, statt jede Frage als Fehler zu zählen; keine Prüfungen des eigenen Modells im Mischbetrieb
 - **V01.1.529** Fix Mischbetrieb: eine Base-Hauptstimme bleibt eine Base-Stimme (Qwen3-TTS 0.6B Base), damit eigene Stimmen weiter sprechen; Postfach aufräumen fragt den fremden Modell-Dienst statt des abgeschalteten eigenen Modells
 - **V01.1.528** Fix Mischbetrieb: Sprechen wechselt auf Qwen3-TTS 0.6B (das Base-Modell ist nur für eigene Stimmen und wurde abgelehnt); VoiceDesign und Stimmen-Engine bleiben aus, obwohl der Pi seine Einstellungen schickt
-- **V01.1.527** Pi-Stimme: spricht der DGX Spark gerade nicht (weg oder Speicher-Wache), spricht der Panel-Rechner selbst mit der Piper-Stimme Thorsten; Admin-Schalter, ab Werk aus
 
 
 

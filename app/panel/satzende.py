@@ -14,6 +14,12 @@ also hears the tone and says from 0 to 1 how finished the speaker sounds. Here i
 3. After ROWS pauses or DAYS days, whichever comes first, it stops measuring; the admin sees summary() under
    Funktionen → Gespräch → „Satzende am Tonfall“: hits (sounded finished and was), false alarms (sounded finished,
    went on), and how much waiting it would have saved. Using it (B2) comes only after Dominik's yes to the numbers.
+
+B2 (plan echtzeit-schneller 5, Dominik 2026-12-01 „1-7“): with „Tonfall nutzen“ (chat.turn_tone_use, the function
+"tonfall" below „Satzende am Tonfall“, off by default; features.allowed for the profile) Smart Turn is asked at every
+pause, also after the measuring, and the snapshot's answer says "ton": "fertig" (p ≥ HIGH) or "offen" (p ≤ LOW)
+(verdict()). The page then ends a turn whose words gave no sign („neutral“) at once when it sounds finished, and
+gives a sentence that ends on a full stop but sounds unfinished OPEN_MS more. The page decides by these fixed rules, never the model; without a number nothing changes.
 """
 import asyncio
 import io
@@ -24,11 +30,12 @@ import secrets
 import time
 import wave
 
+import features
 from common import STATE, write_json
 
 ROWS = 200                 # pauses to measure
 DAYS = 7                   # or this many days, whichever comes first
-HIGH, LOW = 0.8, 0.2       # "sounds finished" / "sounds unfinished" for the summary (B2 would use them)
+HIGH, LOW = 0.8, 0.2       # "sounds finished" / "sounds unfinished": the summary, and the page with turn_tone_use (B2)
 PAUSE_MS, END_MS = 250, 800   # chat.js: the snapshot after 250 ms of quiet, the turn ends after 800 ms
 KEEP = 600                 # seconds a pause waits for the page's report
 GRACE = 0.3                # seconds the snapshot's answer waits for Smart Turn after the recognition at most
@@ -38,12 +45,6 @@ REPORT = re.compile(r"^([A-Za-z0-9_-]{12}):(fertig|offen|neutral):([01])$")
 FILE = os.path.join(STATE, "satzende.json")
 
 _pending = {}   # id -> {"uid", "t", "p", "ms"}
-
-
-def on(uid):
-    """The admin released it and this profile may use it (never guests)."""
-    import features
-    return bool(uid) and features.allowed("satzende", uid)
 
 
 def _load():
@@ -96,9 +97,18 @@ async def _ask(entry, data, cfg):
         pass
 
 
+def verdict(key):
+    """B2: "fertig", "offen" or "" for a pause snapshot, by HIGH and LOW only."""
+    p = (_pending.get(key) or {}).get("p")
+    if not isinstance(p, (int, float)):
+        return ""
+    return "fertig" if p >= HIGH else "offen" if p <= LOW else ""
+
+
 def start(uid, data, cfg, now=None):
-    """A pause snapshot to measure: its id for the page (or None), Smart Turn asked beside the recognition."""
-    if not on(uid) or not measuring(now):
+    """A pause snapshot to measure (or, with B2, to use): its id for the page (or None), Smart Turn asked beside the
+    recognition."""
+    if not features.allowed("satzende", uid) or not (measuring(now) or features.allowed("tonfall", uid)):
         return None
     now = time.time() if now is None else now
     for k in [k for k, v in _pending.items() if now - v["t"] > KEEP]:

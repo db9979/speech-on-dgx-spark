@@ -16,6 +16,12 @@ network calls to the profile's own services, nothing that loads the graphics car
 Off until the admin allows it (chat.prefetch, below Gezielte Werkzeugwahl); then on for every profile unless the
 admin blocks one (Personen und Geräte → Gesperrte Funktionen). Guests never, a voice not recognised at a shared speaker never, a question from another
 program over MCP never.
+
+Since plan echtzeit-schneller (4 „Eine Runde statt zwei“, 3 „Schon in der Sprechpause anfangen“) the same jobs also
+start at the beginning of every answer (at_question: the groups the Weiche found in the question, beside the model's
+first round, except the tool the panel calls itself), and while the person still speaks (in_pause: the words of the
+live transcript at a speaking pause, only with the tools the profile's last answer offered within OFFER_KEEP seconds,
+only reading). Both only warm the same caches, both log "vorab: …" with fixed words.
 """
 import asyncio
 import datetime
@@ -37,7 +43,9 @@ JOBS = {"kalender": ("calendar_events", "Kalender"), "mail": ("mail_list", "Mail
 USES = {"calendar_events": "kalender", "daily_briefing": "kalender", "mail_list": "mail", "weather": "wetter",
         "parcels": "paket"}
 
+OFFER_KEEP = 600        # the tools of the profile's last answer count this long for a speaking pause (in_pause)
 _running = {}           # uid -> task
+_offered = {}           # uid -> (time, the tools the last answer offered), RAM only
 _ready = {}             # uid -> {group: time fetched}
 SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
 
@@ -122,16 +130,10 @@ def after(turn, said, st, calls, tr=None):
         task = _running.get(who["id"])
         if task and not task.done():
             return None
-        for k in [k for k, v in _running.items() if v.done()]:
-            _running.pop(k, None)
-        if len(_running) >= MAX_RUNNING:
-            print("vorab: zu viele gleichzeitig, ausgelassen", flush=True)
-            return None
         if tr:   # Logs → Anfragen and Zustand → Live: one step per service, under the tool's own name
             for g in todo:
                 tr.step("tool", JOBS[g][0] + " (Panel)", time.time(), time.time(), panel=True, vorab=True)
-        _running[who["id"]] = asyncio.get_running_loop().create_task(_run(turn, todo))
-        return todo
+        return _start(who["id"], todo, lambda: _run(turn, todo), "rueckfrage")
     except Exception as e:   # a prefetch must never break an answer
         print("vorab:", type(e).__name__, flush=True)
         return None
@@ -147,3 +149,71 @@ def used(uid, name, now=None):
     if fresh:
         print(f"vorab: genutzt {JOBS[group][1]}", flush=True)
     return fresh
+
+
+def _start(uid, todo, run, why):
+    """One prefetch per profile at a time (run makes it), at most MAX_RUNNING on the whole Spark; returns todo or None."""
+    task = _running.get(uid)
+    if task and not task.done():
+        return None
+    for k in [k for k, v in _running.items() if v.done()]:
+        _running.pop(k, None)
+    if len(_running) >= MAX_RUNNING:
+        print("vorab: zu viele gleichzeitig, ausgelassen", flush=True)
+        return None
+    print(f"vorab: start {why} {', '.join(JOBS[g][1] for g in todo)}", flush=True)
+    _running[uid] = asyncio.get_running_loop().create_task(run())
+    return todo
+
+
+def at_question(turn, tr=None):
+    """At the start of an answer (chat.py): the groups of the question go at once, beside the model's first round, so
+    the tool it then calls finds its data. Never the tool the panel calls itself (intent.DIRECT)."""
+    try:
+        who = getattr(turn, "who", None)
+        if not (who and getattr(turn, "own_browser", False) and getattr(turn, "private_ok", False)) or getattr(turn, "mcp", None):
+            return None
+        if not on(getattr(turn, "ccfg", None), who):
+            return None
+        offered = set(getattr(turn, "offered_all", set()) or set())
+        _offered[who["id"]] = (time.time(), offered)
+        route = getattr(turn, "route", None)
+        skip = getattr(turn, "direct", None)
+        todo = [g for g in (route.names if route else []) if g in JOBS and JOBS[g][0] in offered and JOBS[g][0] != skip]
+        todo = list(dict.fromkeys(todo))[:MAX_JOBS]
+        if not todo:
+            return None
+        if tr:
+            for g in todo:
+                tr.step("tool", JOBS[g][0] + " (Panel)", time.time(), time.time(), panel=True, vorab=True)
+        return _start(who["id"], todo, lambda: _run(turn, todo), "frage")
+    except Exception as e:   # a prefetch must never break an answer
+        print("vorab:", type(e).__name__, flush=True)
+        return None
+
+
+class _Pause:
+    """What _job needs of a turn, for a speaking pause (in_pause): the profile and its time zone, nothing else."""
+    def __init__(self, who, tz):
+        self.who, self.body = who, {"tz": tz}
+
+
+def in_pause(who, groups, tz="", cfg=None, now=None):
+    """While the person speaks (the live transcript at a pause, asr): the groups of the words so far (the caller asks
+    intent.classify, so this module stays below the Weiche), only with the tools the profile's last answer offered
+    (same rights), only reading. Nothing when there was no answer lately."""
+    try:
+        if not who or not on((cfg or {}).get("chat") if cfg else None, who):
+            return None
+        last = _offered.get(who["id"])
+        now = time.time() if now is None else now
+        if not last or now - last[0] > OFFER_KEEP:
+            return None
+        todo = [g for g in (groups or []) if g in JOBS and JOBS[g][0] in last[1]]
+        todo = list(dict.fromkeys(todo))[:MAX_JOBS]
+        if not todo:
+            return None
+        return _start(who["id"], todo, lambda: _run(_Pause(who, tz), todo), "pause")
+    except Exception as e:
+        print("vorab:", type(e).__name__, flush=True)
+        return None

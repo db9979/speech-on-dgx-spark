@@ -4,7 +4,7 @@ from technik_seiten import S
 
 SEITEN = {
     "geraet": {
-        "stand": "4eac402d76",
+        "stand": "9aad552b06",
         "bezug": {
             "account.CONVO_BODY": ["s10"], "admin.test_asr": ["s4"], "admin._test_asr": ["s4", "s5"],
             "admin.read_audio": ["s4"], "zwischenruf.decide": ["s5"], "chat.chat": ["s6", "s7"], "account.profile_save_convo": ["s10"],
@@ -61,12 +61,16 @@ SEITEN = {
                "das Rate-Limit ({guard.RATE.asr.1} pro Minute für ein Profil, Gäste höchstens {guard.BUSY.asr} "
                "gleichzeitig), liest höchstens {admin.MAX_AUDIO|mb} und schickt den Ton an die Spracherkennung, beim "
                "Dungeon-Master im Auto mit den Namen der Runde vorne. "
-               "Nebenher misst er auf der CPU, wie viel davon Stimme ist und wessen Stimme es ist.",
+               "Nebenher misst er auf der CPU, wie viel davon Stimme ist und wessen Stimme es ist. Ist es der "
+               "Zwischenstand einer Sprechpause („pause“, nur mit Profil), holt vorab.in_pause schon die Daten der "
+               "bisherigen Worte; mit „Tonfall nutzen“ bekommt die Seite das feste Wort von satzende.verdict.",
                "The page turns the recording into a plain mono WAV (else the original goes). The Spark checks the rate "
                "limit ({guard.RATE.asr.1} per minute for a profile, guests at most {guard.BUSY.asr} at once), reads at "
                "most {admin.MAX_AUDIO|mb} and sends the sound to speech recognition, for the Dungeon Master in the car "
                "with the round's names first. Alongside it measures on the CPU "
-               "how much of it is voice and whose voice it is.")),
+               "how much of it is voice and whose voice it is. Is it the snapshot of a speaking pause („pause“, only "
+               "with a profile), vorab.in_pause already fetches the data of the words so far; with „Use the tone“ the "
+               "page gets the fixed word of satzende.verdict.")),
             S("s5", "frage", ("Stille, eigene oder fremde Stimme?", "Silence, own or foreign voice?"),
               ("stille · echo · fremdstimme", "stille · echo · fremdstimme"),
               ("Feste Regeln, kein Modell: ein „Ja“ aus Stille oder einem Klick und die zurückgelesene Namensliste (stille.check), die eigene Stimme des "

@@ -6774,6 +6774,20 @@
 "titel": "Tempo-Test und schnellerer Antwortbeginn",
 "text": "Zustand → Prüfen → Funktionsprüfung → „Tempo-Test“ antippen: nach drei bis fünf Minuten steht eine Tabelle mit „ohne Zwischenspeicher“ und „mit Zwischenspeicher“ (Vorbereitung, erstes Zeichen, erster Ton …) und ein Satz, ob der Zwischenspeicher hilft; „Je Frage“ zeigt die zehn Fragen. Sagt der Satz „schneller“, unter Einstellungen → Sprachmodell „Schneller Antwortbeginn“ einschalten. Danach eine Frage sprechen: der erste Ton kommt nicht später als vorher und stockt nicht.",
 "thread": "Echtzeit-Antworten deutlich schneller machen"
+},
+{
+"id": "P977",
+"v": 1537,
+"titel": "Eine Runde mit Zeitangabe und Vorab-Holen",
+"text": "Mit „Eindeutiges direkt abrufen“ und „Vorab holen bei Rückfrage“ fragen: „Regnet es morgen?“, „Brauche ich am Wochenende einen Schirm?“, „Was habe ich am Donnerstag vor?“, „Welche Termine habe ich nächste Woche?“. Die Antwort kommt spürbar schneller als vorher; Logs → Anfragen zeigt das Werkzeug als vom Panel gerufen, nur eine Modellrunde. „Wie wird das Wetter morgen in Berlin?“ geht weiter über das Modell. Mit Live-Transkript eine Kalenderfrage langsam sprechen: im Log steht „vorab: start pause …“, als Gast nie.",
+"thread": "Echtzeit-Antworten deutlich schneller machen"
+},
+{
+"id": "P978",
+"v": 1537,
+"titel": "Tonfall nutzen und Vorbereitung je Stufe",
+"text": "Funktionen → Satzende am Tonfall → „Tonfall nutzen“ einschalten (mit Natürlicher Sprecherwechsel). Einen kurzen Satz ohne Schlusswort sprechen: das Zuhören endet sofort nach der Pause. Einen Satz mit hörbar offenem Ende sprechen und kurz absetzen: das Zuhören wartet länger. Ohne den Schalter ändert sich nichts. Logs → Anfragen: am Schritt „Panel-Vorbereitung“ stehen die Sekunden je Stufe (s_eingang …); der Tempo-Test zeigt die Mitte je Stufe.",
+"thread": "Echtzeit-Antworten deutlich schneller machen"
 }
 ]
 }

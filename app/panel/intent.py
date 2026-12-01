@@ -843,29 +843,71 @@ DIRECT = (
 DIRECT_ARGS = {"mail_search": {"query": "bestell", "days": 30}}
 
 
-# V01.0.362: tomorrow / the day after: the same tools with the date the panel works out (direct_args), nothing else
-_LATER = r"(übermorgen|morgen)"
-DIRECT_LATER = (
-    ("weather", re.compile(r"(?i)\s*((wie|was) (ist|wird) das wetter|(und )?das wetter) " + _LATER + _END)),
-    ("calendar_events", re.compile(r"(?i)\s*((welche|was für) termine (hab(e)? ich|stehen an|gibt es) " + _LATER + r"|"
-                                   r"hab(e)? ich " + _LATER + r" (einen |irgendwelche )?termine?|(meine|die) termine "
-                                   + _LATER + r"|was steht " + _LATER + r" (in |im )?(meinem )?kalender)" + _END)),
+# V01.0.362 tomorrow / the day after; plan echtzeit-schneller (4, „Eine Runde statt zwei“): every time phrase of a
+# fixed list (WHEN) goes too, with the date and the number of days the panel works out (when(), direct_args); a
+# place, a person or any other wish still goes to the model. Only these two tools read a time span.
+_DAYS = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
+_WHEN = (r"(heute|morgen|übermorgen|am (montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)|"
+         r"(am|übers|dieses|kommendes|nächstes) wochenende|(diese|kommende|nächste|in dieser|in der nächsten) woche|"
+         r"(in )?den nächsten tagen|die nächsten tage)")
+# the weather service looks 7 days ahead: next week stays with the model there
+_WHEN_W = (r"(heute|morgen|übermorgen|am (montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)|"
+           r"(am|übers|dieses|kommendes|nächstes) wochenende|(diese|in dieser) woche|(in )?den nächsten tagen|die nächsten tage)")
+_W = r"(?: " + _WHEN_W + r")?"     # an optional time phrase for the weather
+DIRECT_WHEN = (
+    ("weather", re.compile(r"(?i)\s*(((wie|was) (ist|wird) das wetter|(und )?das wetter|wie warm wird es|wie kalt wird es|"
+                           r"regnet es|wird es regnen|gibt es regen|brauche? ich (einen )?(regen)?schirm|"
+                           r"wie wird das wetter)" + _W + r"|(wie|was) (ist|wird) das wetter " + _WHEN_W + r"|"
+                           r"(wie|was) (ist|wird) " + _WHEN_W + r" das wetter|brauche? ich " + _WHEN_W + r" (einen )?(regen)?schirm)"
+                           + _END)),
+    ("calendar_events", re.compile(r"(?i)\s*((welche|was für) termine (hab(e)? ich|stehen( noch)? an|gibt es) " + _WHEN + r"|"
+                                   r"hab(e)? ich " + _WHEN + r" (noch )?(einen |irgendwelche )?termine?|(meine|die) termine "
+                                   + _WHEN + r"|was steht " + _WHEN + r" (in |im )?(meinem )?kalender|"
+                                   r"was hab(e)? ich " + _WHEN + r" (so )?vor)" + _END)),
 )
 
 
-def direct_args(text, today, name=None):
-    """The arguments for a DIRECT tool: its fixed ones (DIRECT_ARGS), else for a DIRECT_LATER question (weather,
-    calendar_events) {"date": "YYYY-MM-DD"} for morgen/übermorgen, else {}. `today` is the local date
-    (chat.local_now), passed in so the rule never reads the clock itself."""
+def when(text, today):
+    """The first day and the number of days of the time phrase in text (WHEN), or (None, None): heute, morgen,
+    übermorgen, am <weekday> (the next one, today when it is that day), the weekend (the next Saturday, 2 days),
+    this or next week (from today or the next Monday, 7 days), the next days (3 days). `today` comes from the
+    caller (chat.local_now), the rule never reads the clock."""
     import datetime
+    t = str(text or "").lower()
+    if re.search(r"(?<!\w)übermorgen(?!\w)", t):
+        return today + datetime.timedelta(days=2), 1
+    if re.search(r"(?<!\w)morgen(?!\w)", t):
+        return today + datetime.timedelta(days=1), 1
+    m = re.search(r"(?<!\w)am (" + "|".join(_DAYS) + r")(?!\w)", t)
+    if m:
+        return today + datetime.timedelta(days=(_DAYS.index(m.group(1)) - today.weekday()) % 7), 1
+    if re.search(r"wochenende", t):
+        return today + datetime.timedelta(days=(5 - today.weekday()) % 7 if today.weekday() != 6 else 0), \
+            2 if today.weekday() != 6 else 1
+    if re.search(r"(nächste|kommende|in der nächsten) woche", t):
+        return today + datetime.timedelta(days=7 - today.weekday()), 7
+    if re.search(r"(diese|in dieser) woche", t):
+        return today, 7 - today.weekday()
+    if re.search(r"nächsten tage", t):
+        return today, 3
+    return None, None
+
+
+def direct_args(text, today, name=None):
+    """The arguments for a DIRECT tool: its fixed ones (DIRECT_ARGS), else for a time phrase (weather,
+    calendar_events, WHEN) {"date": "YYYY-MM-DD"} and, for more than one day, "days"; else {}. `today` is the local
+    date (chat.local_now), passed in so the rule never reads the clock itself."""
     if name in DIRECT_ARGS:
         return dict(DIRECT_ARGS[name])
     if name not in (None, "weather", "calendar_events"):
         return {}
-    m = re.search(r"(?i)(?<!\w)(übermorgen|morgen)(?!\w)", str(text or ""))
-    if not m:
+    first, days = when(text, today)
+    if first is None or (first == today and days == 1):
         return {}
-    return {"date": (today + datetime.timedelta(days=2 if m.group(1).lower() == "übermorgen" else 1)).isoformat()}
+    out = {"date": first.isoformat()}
+    if days > 1:
+        out["days"] = days
+    return out
 
 
 def direct(text, offered):
@@ -874,7 +916,7 @@ def direct(text, offered):
     text = str(text or "")
     if len(text) > 80:
         return None
-    for name, rx in DIRECT + DIRECT_LATER:
+    for name, rx in DIRECT + DIRECT_WHEN:
         if name in offered and rx.fullmatch(text):
             return name
     return None

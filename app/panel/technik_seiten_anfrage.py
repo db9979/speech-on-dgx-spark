@@ -4,7 +4,7 @@ from technik_seiten import S
 
 SEITEN = {
     "vorbereiten": {
-        "stand": "589c5ab37c",
+        "stand": "bfb6a72e55",
         "bezug": {
             "klaeren.MAX_BUTTONS": ["s7"], "chat_turn.prepare": ["s1", "s13"], "chat_turn.STUFEN": ["s1", "s13"], "chat_turn.shared_stranger": ["s3"],
             "chat.left_out": ["s2", "s4"], "notaus.locked_tools": ["s11"], "chat_turn.notaus_note": ["s8", "s11"],
@@ -227,9 +227,14 @@ SEITEN = {
             S("s13", "ende", ("Gesprächszug fertig", "Turn ready"),
               ("an chat._answer", "to chat._answer"),
               ("Der Systemprompt steht vorn, dazu die Werkzeuge und die Sperrregel. Der Notaus wird bei jedem "
-               "Werkzeugaufruf neu gelesen: wird er während einer Antwort ausgelöst, hält er den nächsten Aufruf an.",
+               "Werkzeugaufruf neu gelesen: wird er während einer Antwort ausgelöst, hält er den nächsten Aufruf an. Jede "
+               "Stufe hält ihre Sekunden (turn.stufen_s); Logs → Anfragen zeigt sie als s_<Stufe> am Schritt "
+               "„Panel-Vorbereitung“, der Tempo-Test die Mitte je Stufe. Die eigenen und die geteilten Dokumentlisten "
+               "werden gleichzeitig gelesen.",
                "The system prompt goes first, with the tools and the lock rule. The kill switch is read again for every "
-               "tool call: triggered during an answer, it holds the next call off.")),
+               "tool call: triggered during an answer, it holds the next call off. Each stage keeps its seconds "
+               "(turn.stufen_s); Logs → Requests shows them as s_<stage> on the step „Panel-Vorbereitung“, the speed test "
+               "the median per stage. The own and the shared document lists are read at the same time.")),
         ],
         "beispiele": [
             (("Gast fragt nach dem Wetter", "Guest asks for the weather"),
@@ -800,7 +805,7 @@ SEITEN = {
         "heute": [],
     },
     "antwort": {
-        "stand": "a80a5086ba",
+        "stand": "6836f18ea6",
         "bezug": {
             "chat.MAX_SAVES": ["s11"], "chat.LOOP_SAME": ["s11"], "chat._answer": ["s4", "s5", "s11"], "chat_modell.model_turn": ["s4", "s11"], "chat_modell.herkunft_und_chip": ["s3"], "chat_modell.quellenangabe_zeile": ["s3"], "chat_ton.speech_out": ["s8"],
             "chat.split_sentences": ["s5"], "chat.said_key": ["s8"], "chat.no_code": ["s8"],

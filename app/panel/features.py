@@ -138,6 +138,7 @@ FEATURES = (
     F(**steckbrief.feature("stimmdesign")),
     F(**steckbrief.feature("anhalten")),
     F(**steckbrief.feature("satzende")),
+    F(**steckbrief.feature("tonfall")),
     F(**steckbrief.feature("fixes")),
     F(**steckbrief.feature("klaeren")),
     F(**steckbrief.feature("klaerenmerken")),

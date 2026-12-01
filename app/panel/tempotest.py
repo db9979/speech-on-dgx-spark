@@ -15,7 +15,8 @@ The request carries the scope mark "tempo" (set only here, never by a request fr
 What is kept (STATE/tempotest.json, numbers and the fixed kind of each sentence only, never the answer): per sentence and
 pass the seconds of the Panel-Vorbereitung ("p"), to the first character ("f"), the tools ("w"), the first sound ("a",
 from the end of the preparation, like latency.py), the end ("e"), the share read from the model's cache ("h"), the
-model rounds ("r"); then the median of each pass and a fixed verdict (verdict()).
+model rounds ("r"), the seconds of each stage of the preparation (stufen()); then the median of each pass and of each
+stage, and a fixed verdict (verdict()).
 Logs: "tempo: start …", "tempo: fertig …", "tempo: abgebrochen …" with fixed words and numbers.
 """
 import asyncio
@@ -27,6 +28,7 @@ import time
 from starlette.requests import Request
 
 import chat
+import chat_turn
 import notaus
 import quality
 import wartung
@@ -56,6 +58,11 @@ VERLAUF = (
 PASSES = ("ohne", "mit")     # chat.prompt_cache off, on
 TURN_S = 90                  # one sentence at most this long, then the next
 KEYS = ("p", "f", "w", "a", "e", "h", "r", "ack")
+
+
+def stufen():
+    """The names of the stages of the panel's preparation (chat_turn.STUFEN, the one list): where "p" goes (point 7)."""
+    return tuple(f.__name__.strip("_") for f in chat_turn.STUFEN)
 FASTER_S = 0.3               # the verdict calls a pass faster from this many seconds of the median to the first sound
 _state = {"running": False, "done": 0, "total": 0, "t0": 0.0}
 
@@ -117,7 +124,11 @@ async def _ask(headers, client, text, cache):
     m.update(got)
     if "a" not in m:
         m["fehler"] = "ohne Ton"
-    return {k: m[k] for k in KEYS + ("fehler",) if k in m}
+    res = {k: m[k] for k in KEYS + ("fehler",) if k in m}
+    st = {k: v for k, v in (out.get("stufen") or {}).items() if k in stufen() and isinstance(v, (int, float))}
+    if st:
+        res["stufen"] = st
+    return res
 
 
 def _median(rows, k):
@@ -126,8 +137,11 @@ def _median(rows, k):
 
 
 def summary(rows):
-    """The median of each pass over all sentences that brought sound."""
-    return {p: {k: _median([r[p] for r in rows if isinstance(r.get(p), dict)], k) for k in KEYS} for p in PASSES}
+    """The median of each pass over all sentences that brought sound, and of each stage of the preparation."""
+    out = {p: {k: _median([r[p] for r in rows if isinstance(r.get(p), dict)], k) for k in KEYS} for p in PASSES}
+    st = [r[p]["stufen"] for r in rows for p in PASSES if isinstance(r.get(p), dict) and isinstance(r[p].get("stufen"), dict)]
+    out["stufen"] = {k: _median(st, k) for k in stufen() if _median(st, k) is not None}
+    return out
 
 
 def verdict(summ):

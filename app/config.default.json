@@ -202,6 +202,7 @@
     "no_self_echo": false,
     "barge_hold": false,
     "turn_tone": false,
+    "turn_tone_use": false,
     "images": false,
     "doc_pictures": false,
     "doc_semantic": false,

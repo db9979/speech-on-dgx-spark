@@ -170,7 +170,7 @@ OHNE = {
         "iphone_update", "iphone_review", "kiwix", "kiwix_books", "kiwix_link_url", "kiwix_url", "klaeren", "klaeren_merken", "klaeren_weg", "learn_fixes", "llm_key_from", "llm_model",
         "llm_timeout", "mail", "mail_code", "mail_idle", "mail_insight", "mail_style", "mail_tidy", "max_tokens", "note_device", "mcp_own", "mcp_own_jobs", "mcp_own_oauth", "mcp_server",
         "mcp_server_act", "memory", "memory_ask", "memory_check", "memory_note", "memory_stale_months", "memory_topics", "messages_all", "messages_announce", "my_status", "nas_on", "nas_sources", "nas_shared", "nas_max_docs", "nas_sources_every", "nas_drop", "nas_drop_every", "nas_status", "nas_full_pct", "nas_temp_max",
-        "barge_hold", "turn_tone", "deny", "no_self_echo", "stimmdesign", "own_style", "parcels", "pebble", "pebble_health", "terminal", "person_priority",
+        "barge_hold", "turn_tone", "turn_tone_use", "deny", "no_self_echo", "stimmdesign", "own_style", "parcels", "pebble", "pebble_health", "terminal", "person_priority",
         "person_priority_wait", "prefetch", "presence_penalty", "top_k", "proactive", "remarkable", "remarkable_fresh",
         "remarkable_paper", "remarkable_plus", "remarkable_tasks", "remarkable_send", "reminders", "report_notify", "roles", "room", "room_ha",
         "room_remote", "room_voices", "route_off", "route_unklar", "routing", "search", "search_url",

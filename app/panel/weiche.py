@@ -559,7 +559,7 @@ def _view(ch, english=False):
     off = ch.get("route_off") if isinstance(ch.get("route_off"), list) else []
     tests = run_tests(ch)
     stats = summary()
-    direct = {name for name, _ in intent.DIRECT + intent.DIRECT_LATER}
+    direct = {name for name, _ in intent.DIRECT + intent.DIRECT_WHEN}
     groups = []
     for name, (tools, _) in intent.GROUPS.items():
         w = words[name]

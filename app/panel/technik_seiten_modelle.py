@@ -4,7 +4,7 @@ from technik_seiten import S
 
 SEITEN = {
     "asr": {
-        "stand": "91199bb863",
+        "stand": "c7439379d7",
         "bezug": {
             "parakeet.MAX_AUDIO_S": ["s9"], "common.NOTASR_PORT": ["s9"], "common.NOTASR_IDLE": ["s9"], "admin.test_asr": ["s1"], "admin._test_asr": ["s2", "s4"],
             "common.BodyLimit": ["s5"], "common.PrioGate": ["s7"], "common.audio_rate_ok": ["s8"],
@@ -50,11 +50,13 @@ SEITEN = {
               ("Während die Grafikkarte erkennt, laufen auf dem Prozessor schon die Sprechererkennung (wenn an und "
                "ein Profil fragt), die Raum-Stimme, die Prüfung auf eine fremde Stimme und die Messung, wie viel der "
                "Aufnahme wirklich Stimme ist. Bei einer Sprechpause mit „Satzende am Tonfall“ fragt satzende.start "
-               "nebenbei Smart Turn auf dem Modell-Rechner (asr_proxy.turn), nur für eine Zahl zur Messung.",
+               "nebenbei Smart Turn auf dem Modell-Rechner (asr_proxy.turn): während der Messung für eine Zahl, mit „Tonfall "
+               "nutzen“ an jeder Pause für ein festes Wort an die Seite (satzende.verdict).",
                "While the GPU recognizes, the CPU already runs speaker identification (when on and a profile asks), "
                "the room voice, the check for an unknown voice and the measure of how much of the recording is "
                "really voice. At a speaking pause with „Turn end by tone“ satzende.start also asks Smart Turn on the "
-               "model computer (asr_proxy.turn), only for a number to measure.")),
+               "model computer (asr_proxy.turn): while measuring for a number, with „Use the tone“ at every pause for a "
+               "fixed word to the page (satzende.verdict).")),
             S("s4", "schritt", ("An den ASR-Dienst", "To the ASR service"),
               ("mit API-Schlüssel und Stufe", "with API key and stage"),
               ("Das Panel schickt die Aufnahme mit dem API-Schlüssel an den Proxy. stufe.asr_level legt die Stufe des "

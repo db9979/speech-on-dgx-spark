@@ -164,6 +164,29 @@ class Measure(unittest.TestCase):
         got, _ = self.heard(self.client, turn="1")
         self.assertNotIn("turn", got)
 
+    def test_use_gives_the_page_a_fixed_word(self):
+        """B2 (plan echtzeit-schneller 5): with „Tonfall nutzen“ the snapshot's answer says "fertig" or "offen" by
+        HIGH and LOW only, also after the measuring ended; without it, or between the two, no word."""
+        helpers.set_config(turn_tone=True)
+        self.addCleanup(helpers.set_config, turn_tone_use=False)
+        got, _ = self.heard(self.client, turn="1")
+        self.assertNotIn("ton", got)                                   # measuring only: nothing decided
+        helpers.set_config(turn_tone_use=True)
+        for p, want in ((0.9, "fertig"), (0.1, "offen"), (0.5, None)):
+            TURN[0] = {"p": p, "ms": 12}
+            got, _ = self.heard(self.client, turn="1")
+            self.assertEqual(got.get("ton"), want, p)
+        from common import write_json
+        write_json(satzende.FILE, {"since": 1.0, "rows": [[0.5, "neutral", 0, 9]] * satzende.ROWS})
+        TURN[0] = {"p": 0.9, "ms": 12}
+        got, _ = self.heard(self.client, turn="1")
+        self.assertEqual(got.get("ton"), "fertig")                     # used after the measuring too
+        self.assertEqual(satzende.verdict("unknown-key0"), "")
+
+    def test_use_is_off_by_default(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "config.default.json")) as f:
+            self.assertIs(json.load(f)["chat"]["turn_tone_use"], False)
+
     def test_it_stops_after_its_rows_or_days(self):
         satzende._pending.clear()
         from common import write_json
@@ -201,6 +224,9 @@ class Page(unittest.TestCase):
         self.assertIn("fd.append('turns',chat.turnOut.splice(0,8).join(','))", js)
         # the words never go out: only the word list's verdict
         self.assertIn("({done:'fertig',open:'offen'}[p.st]||'neutral')", js)
+        # B2: the panel's fixed word ends a turn without a sign at once, or waits OPEN_MS for one that sounds unfinished
+        self.assertIn("if(st==='done'&&ton==='offen'){chat.turnWait=OPEN_MS;return}", js)
+        self.assertIn("if(st==='done'||(st===''&&ton==='fertig'))stopListening(false)", js)
 
 
 class Model(unittest.TestCase):

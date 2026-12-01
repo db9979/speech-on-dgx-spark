@@ -284,6 +284,7 @@ def note_wait(turn, tm, t0, client, end=None):
     t = getattr(getattr(turn, "request", None), "scope", {}).get("tempo")
     if isinstance(t, dict) and isinstance(t.get("out"), dict):   # Tempo-Test (tempotest.py): its own table, not the waiting times
         t["out"]["measure"] = dict(wait_measure(turn, tm, t0, time.time() if end is None else end), a=tm["audio"] - t0)
+        t["out"]["stufen"] = dict(getattr(turn, "stufen_s", None) or {})
         return
     try:
         latency.add(tm["audio"] - t0, client, measure=wait_measure(turn, tm, t0, time.time() if end is None else end))
@@ -1980,8 +1981,11 @@ def start_trace(request, turn, t_req, t0):
             text_only=tr.quiet or None)
     rights = "fremde Stimme am Lautsprecher" if getattr(turn, "stranger", "") else "Stimme eines anderen Profils" \
         if not turn.own_browser else "eigenes Profil" if who else "Admin" if kind == "admin" else "Gast"
+    # Vorbereitung je Stufe (chat_turn.prepare, plan echtzeit-schneller 7): the seconds of each stage as "s_<stage>"
+    stufen = {"s_" + k: v for k, v in (getattr(turn, "stufen_s", None) or {}).items()}
     tr.step("prep", "Panel-Vorbereitung", t_req, t0, rights=rights, allowed=getattr(turn, "all_tools", None),
-            locked=turn.carry or None, history=len([m for m in turn.messages if m.get("role") in ("user", "assistant")]))
+            locked=turn.carry or None, history=len([m for m in turn.messages if m.get("role") in ("user", "assistant")]),
+            **stufen)
     mem = getattr(turn, "memcheck", None)
     if mem:   # Gedächtnis prüfen (gedaechtnis.py): how the panel sorted the facts, numbers only
         tr.step("prep", "Gedächtnis (Panel)", t0, t0, facts=mem["facts"], confirmed=mem["ok"], learned=mem["learned"],
@@ -2231,6 +2235,7 @@ async def _answer(request, turn):
     trace = {"calls": list(cal_note), "said": "", "llm": ""}  # for the profile's tool log; llm: the model's own words
     # Logs → Anfragen (tracelog.py, admin switch logs.trace): only ways, tool names and numbers, never text
     tr = turn.tr = start_trace(request, turn, tm["req"], t0)
+    vorab.at_question(turn, tr)   # Eine Runde statt zwei: the data of the question's groups comes beside the first round
     known = {t["function"]["name"] for t in tools or []}
     turn.c, turn.out, turn.sentences, turn.trace = c, out, sentences, trace
     vip = stufe.begin(turn)   # None unless this is the own turn of a profile with Vorrang  # the tools (chat_tools.py) use them too

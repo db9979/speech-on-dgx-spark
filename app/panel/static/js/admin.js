@@ -1046,6 +1046,7 @@ function tempoRender(d){const box=$('tempobox'),s=v=>v==null?'–':String(v).rep
   box.innerHTML=`<div class="fh" style="margin-top:8px"><b>${t('Tempo-Test','Speed test')}</b> · ${new Date(l.t*1000).toLocaleString()} · ${esc(l.version||'')} · ${t('Mitte aller Fragen','median of all questions')}</div>`
     +`<div class="${v.level==='ok'?'okc':v.level==='bad'?'err':''}">${esc(t(v.de||'',v.en||''))}</div>`
     +tb(H,['ohne','mit'].map(k=>row(PN[k],m[k]||{})))
+    +(m.stufen&&Object.keys(m.stufen).length?`<div class="fh">${t('Vorbereitung je Stufe (Mitte)','Preparation per stage (median)')}: ${Object.entries(m.stufen).map(([k,v])=>esc(k)+' '+s(v)).join(' · ')}</div>`:'')
     +`<details class="adv"><summary>${t('Je Frage','Per question')}</summary>${tb([t('Frage','Question')].concat(H),(l.rows||[]).flatMap(r=>['ohne','mit'].map(k=>{const x=r[k]||{};return [`${esc(TEMPO_ART[r.art]||r.art)}: ${esc(r.q)}`].concat(x.fehler?[PN[k],`<span class="err">${esc(({zeit:t('zu lange','too long'),fehler:t('Fehler','error'),'ohne Ton':t('ohne Ton','no sound')})[x.fehler]||x.fehler)}</span>`,'','','','','']:row(PN[k],x))})))}</details>`}
 async function loadTempo(){try{tempoRender(await (await api('/api/tempo')).json())}catch{}}
 $('tempogo').onclick=async()=>{$('tempogo').disabled=true;try{tempoRender(await (await api('/api/tempo',{method:'POST',body:'{}'})).json())}catch(e){$('livemsg').innerHTML=`<span class="err">${esc(e.message)}</span>`;$('tempogo').disabled=false}};

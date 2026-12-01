@@ -271,7 +271,7 @@ class Direct(unittest.TestCase):
         offered = {"calendar_events", "daily_briefing"}
         for text, want in (("Welche Termine habe ich heute?", "calendar_events"), ("Hab ich heute noch Termine?", "calendar_events"),
                            ("Was steht heute im Kalender?", "calendar_events"), ("Meine Termine heute", "calendar_events"),
-                           ("Welche Termine habe ich nächste Woche?", None), ("Welche Termine hat Anna heute?", None),
+                           ("Welche Termine habe ich nächste Woche?", "calendar_events"), ("Welche Termine hat Anna heute?", None),
                            ("Was steht heute an?", "daily_briefing"), ("Trag einen Termin ein", None)):
             self.assertEqual(intent.direct(text, offered), want, text)
         self.assertIsNone(intent.direct("Welche Termine habe ich heute?", {"daily_briefing"}))

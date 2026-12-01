@@ -198,12 +198,12 @@ async function toWav(blob,rate=16000){const raw=await audioCtx().decodeAudioData
   for(let i=0;i<pcm.length;i++)v.setInt16(44+2*i,Math.max(-1,Math.min(1,pcm[i]))*32767,true);
   return new Blob([buf],{type:'audio/wav'})}
 async function transcribe(blob,tEnd,rec,opened){chat.asrBusy=true;setTalk();try{await transcribe2(blob,tEnd,rec,opened)}finally{chat.asrBusy=false;setTalk()}}
-async function asrText(blob,opened,held,turn){
+async function asrText(blob,opened,held,turn,pause){
   let file=blob,name='frage.'+(blob.type.includes('mp4')?'m4a':blob.type.includes('ogg')?'ogg':'webm');
   try{file=await toWav(blob);name='frage.wav'}catch{}            // fall back to the original recording
   const fd=new FormData();fd.append('file',file,name);fd.append('language',(CFG&&CFG.asr.default_language)||'auto');if(opened)fd.append('opened',opened);
   if(held){fd.append('hold','1');if(held.asked)fd.append('asked','1')}
-  if(turn)fd.append('turn','1');if(chat.turnOut&&chat.turnOut.length)fd.append('turns',chat.turnOut.splice(0,8).join(','));
+  if(turn)fd.append('turn','1');if(pause)fd.append('pause','1');if(chat.turnOut&&chat.turnOut.length)fd.append('turns',chat.turnOut.splice(0,8).join(','));
   const d=await (await api('/api/test/asr',{method:'POST',body:fd})).json();
   // recognized voice: a signed one-time token the chat request sends back, kept with its own text
   return {text:(d.text||'').trim(),speaker:d.speaker||null,ignored:d.ignored||'',turn:d.turn||''}}
@@ -233,8 +233,8 @@ function liveSnap(pause){const rec=chat.rec,parts=chat.parts;if(!rec||rec.state!
   if(chat.live.busy){chat.live.want=true;chat.live.pause=chat.live.pause||pause;return}
   chat.live.busy=true;chat.live.want=false;pause=pause||chat.live.pause;chat.live.pause=false;let started=false;
   const go=()=>{if(started)return;started=true;const at=performance.now(),n=parts.length,tt=pause&&ALLOW.turn_tone;
-    const p=asrText(new Blob(parts.slice(0,n),{type:rec.mimeType||'audio/webm'}),rec.opened,null,tt)
-      .then(r=>{const x=r.text;if(tt&&r.turn)turnNote(rec,r.turn,x,at);if(chat.rec===rec&&x){if(S.live)showLive(x);if(pause&&S.turn)turnCheck(x,at,rec)}return r}).catch(()=>null)
+    const p=asrText(new Blob(parts.slice(0,n),{type:rec.mimeType||'audio/webm'}),rec.opened,null,tt,pause)
+      .then(r=>{const x=r.text;if(tt&&r.turn)turnNote(rec,r.turn,x,at);if(chat.rec===rec&&x){if(S.live)showLive(x);if(pause&&S.turn)turnCheck(x,at,rec,r.ton)}return r}).catch(()=>null)
       .finally(()=>{chat.live.busy=false;if(chat.live.want&&chat.rec===rec)liveSnap()});
     chat.live.last={at,p,rec}};
   rec.addEventListener('dataavailable',go,{once:true});try{rec.requestData()}catch{go()}setTimeout(go,400)}
@@ -251,8 +251,13 @@ function turnState(x){const s=String(x).trim().replace(/["'»«“”„)\]]+$/u
   const w=(s.match(/[\p{L}\p{N}]+(?=[^\p{L}\p{N}]*$)/u)||[''])[0].toLowerCase();
   if(OPEN_WORDS.has(w)||/(,|;|:|-|–|\.\.\.|…)$/.test(s))return 'open';
   return /[.?!]$/.test(s)?'done':''}
-function turnCheck(x,at,rec){if(chat.rec!==rec||(chat.lastVoice||0)>at)return;   // talking again meanwhile
-  const st=turnState(x);if(st==='done')stopListening(false);else if(st==='open')chat.turnWait=2000}
+// Satzende am Tonfall nutzen (satzende.py B2, ton from the panel only with chat.turn_tone_use): a turn without a sign in
+// its words ends at once when it sounds finished; one that ends on a full stop but sounds unfinished gets OPEN_MS more
+const OPEN_MS=1500;
+function turnCheck(x,at,rec,ton){if(chat.rec!==rec||(chat.lastVoice||0)>at)return;   // talking again meanwhile
+  const st=turnState(x);
+  if(st==='done'&&ton==='offen'){chat.turnWait=OPEN_MS;return}
+  if(st==='done'||(st===''&&ton==='fertig'))stopListening(false);else if(st==='open')chat.turnWait=2000}
 function showLive(x){if(!chat.liveEl){chat.liveEl=chatLog('user',x);chat.liveEl.classList.add('live')}else chat.liveEl.textContent=x;$('chatlog').scrollTop=1e9}
 function clearLive(){if(chat.liveEl){chat.liveEl.parentNode.remove();chat.liveEl=null}}
 
