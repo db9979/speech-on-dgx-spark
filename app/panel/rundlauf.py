@@ -34,6 +34,7 @@ import time
 import httpx
 
 import features
+import wartung
 from common import STATE, load_config, read_json, write_json
 
 FILE = os.path.join(STATE, "rundlauf.json")
@@ -55,7 +56,8 @@ WHY = {"zeit": "antwortet nicht rechtzeitig", "fehler": "antwortet nicht", "stum
        "falsch": "versteht den Satz nicht", "leer": "antwortet leer"}
 LIVE_NODE = {"tts": "tts", "asr": "asr", "llm": "llm"}
 AUS = {"start": "Panel startet", "notaus": "Notaus", "update": "Update", "gespraech": "Gespräch läuft", "nacht": "Update-Nacht",
-       "wartung": "Wartungspause", "bild": "Bild entsteht", "musik": "Lied entsteht"}
+       "wartung": "Wartungspause", "bild": "Bild entsteht", "musik": "Lied entsteht", "misch": "Mischbetrieb"}
+PART = {"tts": "tts", "asr": "asr", "llm": "llm"}   # step -> wartung.PARTS
 URL = None                    # tests point the models elsewhere (None: common.model_url)
 
 _lock = threading.Lock()
@@ -136,8 +138,9 @@ def skip_reason(now=None, c=None):
     except Exception:
         pass
     try:
-        import wartung
-        if any(wartung.quiet(p) for p in ("llm", "asr", "tts")):
+        if wartung.stimme_frei():   # Mischbetrieb gave Hören and Sprechen away (also „ganz“): nothing to go round
+            return "misch"
+        if any(wartung._pause(p) and wartung.quiet(p) for p in ("llm", "asr", "tts")):
             return "wartung"
     except Exception:
         pass
@@ -198,7 +201,7 @@ async def run_once(now=None):
             except (httpx.HTTPError, OSError, ValueError, KeyError):
                 step, why = "asr", "fehler"
             ms["asr"] = int((time.time() - t0) * 1000)
-        if not step:
+        if not step and not _misch():   # Mischbetrieb: the own language model is off on purpose, Sprechen → Hören only
             t0 = time.time()
             ccfg = llm.eigen(cfg.get("chat", {}))
             try:
@@ -306,6 +309,25 @@ def langsam(d=None, now=None):
     return out
 
 
+def _misch():
+    try:
+        return wartung.mischbetrieb()
+    except Exception:
+        return False
+
+
+def _stoerung(d):
+    """The Störung to show: none while its step is off on purpose (Mischbetrieb, Wartungspause; it is not looked at
+    then, Dominik 2026-12-01: Sprechen read „Rundlauf: antwortet nicht“ in Mischbetrieb „ganz“)."""
+    s = d["stoerung"]
+    try:
+        if s and wartung.quiet(PART[s["step"]]):
+            return None
+    except Exception:
+        pass
+    return s
+
+
 def lebt(now=None):
     """For the Dienst-Wächter's dot: the loop ran or chose to leave a run out within three paces."""
     now = time.time() if now is None else now
@@ -325,7 +347,7 @@ def alerts(now=None):
         return []
     from datetime import datetime
     d = _read()
-    if d["stoerung"]:
+    if _stoerung(d):
         s = d["stoerung"]
         hm = datetime.fromtimestamp(s["seit"]).strftime("%H:%M")
         return [{"kind": "rundlauf", "level": "bad", "go": "Zustand → Überblick",
@@ -368,9 +390,9 @@ def for_live(now=None):
     if _st["aus"]:
         sub += " · wartet: " + AUS.get(_st["aus"], _st["aus"])
     hints = []
-    if d["stoerung"]:
+    if _stoerung(d):
         s = d["stoerung"]
         hints.append({"at": LIVE_NODE[s["step"]], "level": "bad", "word": f"Rundlauf: {WHY.get(s.get('why'), 'antwortet nicht')}"})
     for s, _cur, _usual in langsam(d, now):
         hints.append({"at": LIVE_NODE[s], "level": "warn", "word": "Rundlauf: langsamer als sonst"})
-    return {"on": True, "sub": sub, "bad": bool(d["stoerung"])}, hints
+    return {"on": True, "sub": sub, "bad": bool(_stoerung(d))}, hints

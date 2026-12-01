@@ -279,6 +279,17 @@ class Live(unittest.TestCase):
             self.assertEqual(d["svc"]["asr"]["word"], "antwortet nicht")
             live.services({"asr": None, "tts": None}, {"asr": {"enabled": True}, "tts": {"enabled": False}}, now=1011)
             self.assertEqual(live.snapshot(now=1012)["svc"]["tts"]["st"], "off")
+            # Mischbetrieb gave Hören and Sprechen away on purpose (Dominik 2026-12-01): off with who does it, never red
+            import notbetrieb
+            import steuer
+            with unittest.mock.patch.object(steuer, "stimme_frei", lambda now=None: True), \
+                    unittest.mock.patch.object(notbetrieb, "hoert", lambda cfg=None, now=None: True), \
+                    unittest.mock.patch.object(notbetrieb, "spricht", lambda cfg=None, now=None: False):
+                live.services({"asr": None, "tts": {"status": "error"}}, cfg, now=1011)
+            d = live.snapshot(now=1012)["svc"]
+            self.assertEqual((d["asr"]["st"], d["asr"]["word"]), ("off", "Mischbetrieb: der Panel-Rechner hört"))
+            self.assertEqual((d["tts"]["st"], d["tts"]["word"]), ("off", "aus im Mischbetrieb"))
+            live.services({"asr": None, "tts": None}, {"asr": {"enabled": True}, "tts": {"enabled": False}}, now=1011)
             live.restarted("ASR", "antwortet seit 300 s nicht", True)
             texts = [e["text"] for e in live.snapshot(now=1013)["events"] if e["area"] == "Dienste"]
             self.assertIn("Hören: antwortet nicht", texts)

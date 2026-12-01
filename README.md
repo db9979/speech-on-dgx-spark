@@ -43,6 +43,7 @@ All options for running without questions (`--mode api --asr 1.7b --tts 0.6b --y
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.535** Fix live overview: in Mischbetrieb language model, listening and speaking show grey instead of "not answering", old outages no longer stick, outages from yesterday with their date, Chats without "not allowed by the Wächter"
 - **V01.1.534** RED FIX: the foreign model services self-test starts every test with a fresh minute instead of wobbling at the rate limit
 - **V01.1.533** Fix displays with a foreign model service: the language model tile shows the service that answers, the models page the memory free now with the foreign service on tars, draft models are no longer offered as a new language model
 - **V01.1.532** Mischbetrieb "ganz": hearing and speaking on the DGX Spark go off too, the Pi hears with Parakeet and speaks with the Pi voice
@@ -52,7 +53,6 @@ All options for running without questions (`--mode api --asr 1.7b --tts 0.6b --y
 - **V01.1.528** Fix Mischbetrieb: Sprechen switches to Qwen3-TTS 0.6B (the Base model is only for own voices and was refused); VoiceDesign and the clone engine stay off although the Pi sends its settings
 - **V01.1.527** Pi voice: while the DGX Spark does not speak (gone or memory guard), the panel computer speaks by itself with the Piper voice Thorsten; admin switch, off by default
 - **V01.1.526** Mischbetrieb memory guard: while the other project starts or memory runs short, Hören and Sprechen on the DGX Spark give their memory back, the Pi hears with Parakeet meanwhile
-- **V01.1.525** Mischbetrieb: the DGX Spark works for another project, the assistant keeps listening and speaking
 
 
 

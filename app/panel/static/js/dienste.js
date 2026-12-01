@@ -2,7 +2,8 @@
 // gone, outages today and the last 7 days. Only names of services, fixed words and times (through esc); a tick
 // takes a service off the list (not looked at, nobody hears of it), "Jetzt prüfen" looks at every service at once.
 const SVCW={ok:t('läuft','running'),wobble:t('wackelt','wobbling'),down:t('antwortet nicht','not answering'),inet:t('wegen Internet weg','gone with the internet'),
-  off:t('nicht geprüft','not looked at'),held:t('Notaus: nicht geprüft','kill switch: not looked at'),blocked:t('vom Wächter nicht erlaubt','not allowed by the Wächter'),new:t('noch nicht geprüft','not looked at yet')};
+  off:t('nicht geprüft','not looked at'),held:t('Notaus: nicht geprüft','kill switch: not looked at'),blocked:t('Prüfung vom Wächter nicht erlaubt','check not allowed by the Wächter'),new:t('noch nicht geprüft','not looked at yet'),
+  misch:t('aus im Mischbetrieb','off in Mischbetrieb'),pause:t('Wartungspause','maintenance pause')};
 const SVCP={ok:'ok',wobble:'warn',down:'bad',inet:'bad',new:'warn'};
 const svHM=s=>s?new Date(s*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';
 const svDay=s=>s?new Date(s*1000).toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit'}):'';

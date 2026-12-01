@@ -1493,7 +1493,7 @@ SEITEN = {
 
     # ------------------------------------------------------------------ Betrieb: Logs und Live
     "betrieb": {
-        "stand": "c363929d33",
+        "stand": "8a5018c6e0",
         "bezug": {
             "dienstwacht.FAIL_N": ["s5"], "dienstwacht.REPEAT": ["s5"], "backup.KEEP": ["s9"],
             "tracelog.safe": ["s3"], "tracelog.Rec": ["s3", "s6"], "tracelog.finish": ["s8", "s9"],
@@ -1553,10 +1553,14 @@ SEITEN = {
               ("jede beginnt mit einem Bereichswort", "each starts with an area word"),
               ("Unabhängig davon schreibt jedes Modul seine Zeilen ins Journal des Spark. Jede Zeile beginnt mit einem "
                "Wort aus logfilter.AREAS ({logfilter.AREAS|anzahl} Bereiche), Profile nur über profiles.log_name. "
-               "Ein Selbsttest prüft beides.",
+               "Ein Selbsttest prüft beides. Der Dienst-Wächter fragt beim Sprachmodell das, das gerade antwortet "
+               "(auch einen fremden Modell-Dienst); was mit Absicht aus ist (Mischbetrieb, Wartungspause), zeigt er "
+               "grau als „aus im Mischbetrieb“ oder „Wartungspause“, ein Ausfall von vorher endet dann ohne Meldung.",
                "Independently each module writes its lines into the Spark's journal. Every line starts with a word "
                "from logfilter.AREAS ({logfilter.AREAS|anzahl} areas), profiles only through profiles.log_name. A "
-               "self-test checks both.")),
+               "self-test checks both. For the language model the service watch asks the one that answers now (a "
+               "foreign model service too); what is off on purpose (Mischbetrieb, maintenance pause) it shows grey as "
+               "„off in Mischbetrieb“ or „maintenance pause“, and an outage from before then ends without a note.")),
             S("s6", "schritt", ("Ende und Bewertung", "End and verdict"),
               ("langsam ab {tracelog.SLOW_S} s", "slow from {tracelog.SLOW_S} s"),
               ("Am Ende bekommt der Datensatz seinen Zustand: Fehler, wenn ein Fehlerwort gesetzt ist, langsam, wenn "

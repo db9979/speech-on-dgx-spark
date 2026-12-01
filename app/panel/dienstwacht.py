@@ -52,6 +52,7 @@ import guard
 import llm
 import netguard
 import profiles
+import wartung
 from common import STATE, load_config, write_json
 from core import auth, json_body
 
@@ -146,7 +147,8 @@ TOOL_SVC = {"archive_search": "kiwix", "web_search": "web",
             "mail_tidy_propose": "mail", "calendar_events": "cal", "calendar_add": "cal", "calendar_change": "cal",
             "weather": "inet", "parcels": "inet", "wikipedia": "inet", "read_page": "inet"}
 WORD = {"ok": "läuft", "wobble": "wackelt", "down": "antwortet nicht", "inet": "wegen Internet", "off": "nicht geprüft",
-        "held": "Notaus: nicht geprüft", "blocked": "vom Wächter nicht erlaubt", "new": "noch nicht geprüft"}
+        "held": "Notaus: nicht geprüft", "blocked": "Prüfung vom Wächter nicht erlaubt", "new": "noch nicht geprüft",
+        "misch": "aus im Mischbetrieb", "pause": "Wartungspause"}
 STARTED = time.time()
 
 profiles.NO_PRESET.update({"svc_night", "svc_device"})   # the admin's presets never set who hears what, and where
@@ -198,7 +200,11 @@ def reset():
         os.remove(_file())
 
 
-def _hm(t):
+def _hm(t, now=None):
+    """The time of day; with the date in front when now is given and t is on another day (an outage since yesterday
+    must not read like one since this evening, Dominik 2026-12-01)."""
+    if now is not None and time.localtime(t)[:3] != time.localtime(now)[:3]:
+        return time.strftime("%d.%m. %H:%M", time.localtime(t))
     return time.strftime("%H:%M", time.localtime(t))
 
 
@@ -287,7 +293,13 @@ def active(c=None, cfg=None):
     c = cfg.get("chat", {}) if c is None else c
     out = {}
     url = str(c.get("llm_url") or "").rstrip("/")
-    if url.startswith(("http://", "https://")):
+    try:   # a foreign model service answers now (llm.fremd: „Für alle“, or „Ersatz“ in Notbetrieb and Mischbetrieb):
+        fremd = llm.fremd(c)   # the language model is that one, so that one is looked at (home network, netguard)
+    except Exception:
+        fremd = None
+    if fremd and _origin(fremd.get("url")):
+        out["qwen"] = {"fremd": {"url": str(fremd["url"]).rstrip("/") + "/models", "level": netguard.HOME, "verify": True}}
+    elif url.startswith(("http://", "https://")):
         out["qwen"] = {"llm": {"url": url + "/models", "key": llm.key(c, cfg)}}
     for name in ("asr", "tts"):
         if (cfg.get(name) or {}).get("enabled", True) and (cfg.get(name) or {}).get("port"):
@@ -381,7 +393,10 @@ def active(c=None, cfg=None):
     try:
         import verbund
         if features.admin_on("verbund", c) and verbund.domain(c):
-            out["verbund"] = {"own": {"url": "https://" + verbund.domain(c) + verbund.WELL_KNOWN, "level": netguard.PUBLIC,
+            # the own name often points into the home network from inside (the router or the NAS's proxy answers it
+            # there): PUBLIC refused it and the box Chats read „vom Wächter nicht erlaubt“ (Dominik 2026-12-01); HOME
+            # still refuses this machine's own ports, link-local and the like, and the address is the admin's own name
+            out["verbund"] = {"own": {"url": "https://" + verbund.domain(c) + verbund.WELL_KNOWN, "level": netguard.HOME,
                                       "verify": True}}
     except Exception:
         pass
@@ -522,7 +537,7 @@ async def _tcp(p):
 async def probe(sid, key, p, cfg):
     token = netguard.QUIET.set(True)   # a probe is no request: not on the Wächter list, no Selbst-Notaus
     try:
-        if sid == "qwen":
+        if sid == "qwen" and "level" not in p:   # the own model; a foreign service goes through _http (netguard)
             return await _llm(p)
         if sid in ("asr", "tts"):
             return await _own(p, cfg)
@@ -588,10 +603,24 @@ def _paused(now):
 def _maintained(sid):
     """Wartungspause (wartung.py) of this service and its time not over: no outage, nobody hears of it."""
     try:
-        import wartung
         return any(v[0] == sid and wartung.quiet(k) for k, v in wartung.PARTS.items())
     except Exception:
         return False
+
+
+def _absicht(sid, parts):
+    """Why a service that does not answer is off on purpose now, a state word, else "": "misch" while the model
+    computer is in Mischbetrieb (its own language model off, Hören and Sprechen given away), "pause" in a Wartungspause.
+    A foreign service that answers for the language model (part "fremd") is never off on purpose."""
+    if "fremd" in parts or not _maintained(sid):
+        return ""
+    try:
+        part = next(k for k, v in wartung.PARTS.items() if v[0] == sid)
+        if wartung._pause(part):
+            return "pause"
+        return "misch" if part == "llm" and wartung.mischbetrieb() or part in ("asr", "tts") and wartung.stimme_frei() else "pause"
+    except Exception:
+        return "pause"
 
 
 def _restarted(sid, now):
@@ -682,7 +711,14 @@ async def round_once(now=None, force=False):
                 _close(sid, now)
             e.update(st="held" if held else "blocked", fails=0, oks=0, told=False)
             continue
-        if not good and (_restarted(sid, now) or _maintained(sid)):
+        why = "" if good else _absicht(sid, parts)
+        if why:   # off on purpose (Mischbetrieb, Wartungspause): an outage from before ends here, no note, no „back“ later;
+            if e["st"] == "down":   # it stayed „antwortet nicht seit …“ for days before (Dominik 2026-12-01)
+                _close(sid, now)
+                print(f"dienstwacht: {sid} aus mit absicht {why}", flush=True)
+            e.update(st=why, fails=0, oks=0, told=False)
+            continue
+        if not good and _restarted(sid, now):
             continue
         if good:
             e["oks"] += 1
@@ -977,16 +1013,17 @@ def alerts(now=None):
     device as one row with what they take along."""
     if not admin_on():
         return []
+    now = time.time() if now is None else now
     out = []
     down = {sid: e for sid, e in _read()["svc"].items() if e.get("st") == "down" and sid in SVC}
     for g in gruppen(down):
         since = min(down[s].get("since") or 0 for s in g)
         if len(g) == 1:
             sid = g[0]
-            text = f"Gerade eingeschränkt: {SVC[sid][0]} antwortet seit {_hm(since)} nicht. {impact(sid, down[sid])}"
+            text = f"Gerade eingeschränkt: {SVC[sid][0]} antwortet seit {_hm(since, now)} nicht. {impact(sid, down[sid])}"
         else:
             wer = "Die NAS" if all(s in NAS_SVC for s in g) else "Ein Server"
-            text = (f"Gerade eingeschränkt: {wer} antwortet seit {_hm(since)} nicht. Betroffen: "
+            text = (f"Gerade eingeschränkt: {wer} antwortet seit {_hm(since, now)} nicht. Betroffen: "
                     + ", ".join(SVC[s][0] for s in g) + ".")
         out.append({"kind": "service", "level": "bad", "go": "Zustand → Dienste", "text": text})
     try:          # what a service reports by itself and the admins were told of (naszustand.py)
@@ -1012,15 +1049,19 @@ def for_live(now=None):
         return {}, []
     svc, hints = {}, []
     act = active()                                   # not set up or taken off the list: no dot, no line (Live shows only what exists)
-    dot = {"ok": "ok", "wobble": "load", "down": "down", "inet": "down", "held": "off", "blocked": "off", "new": "load", "off": "off"}
+    dot = {"ok": "ok", "wobble": "load", "down": "down", "inet": "down", "held": "off", "blocked": "off", "new": "load", "off": "off",
+           "misch": "off", "pause": "pause"}
+    rank = {"down": 3, "load": 2, "pause": 1, "off": 1, "ok": 0}   # two services at one node (Chats: verbund, turn): the worse
     for sid, e in _read()["svc"].items():
         if sid not in act:
             continue
         st = _state(e)
         node = SVC[sid][4]
-        svc[node] = {"st": dot.get(st, "off"), "word": WORD.get(st, st), "ago": int(max(0, now - (e.get("checked") or now)))}
-        if st == "down":
-            hints.append({"at": "llm" if node == "qwen" else node, "level": "bad", "word": f"antwortet nicht seit {_hm(e.get('since') or now)}"})
+        x = {"st": dot.get(st, "off"), "word": WORD.get(st, st), "ago": int(max(0, now - (e.get("checked") or now)))}
+        if node not in svc or rank[x["st"]] > rank[svc[node]["st"]]:
+            svc[node] = x
+        if st == "down":   # at the service's own box only (the Spark column's step shows its dot, not the word twice)
+            hints.append({"at": node, "level": "bad", "word": f"antwortet nicht seit {_hm(e.get('since') or now, now)}"})
         elif st == "inet":
             hints.append({"at": node, "level": "warn", "word": "wegen Internet weg"})
     return svc, hints

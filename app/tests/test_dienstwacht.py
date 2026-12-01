@@ -260,6 +260,67 @@ class Flood(Base):
         self.assertEqual(self.sent, [])
 
 
+class Mischbetrieb(Base):
+    """Dominik 2026-12-01 (Live-Übersicht): in Mischbetrieb the own language model, Hören and Sprechen are off on
+    purpose; an outage from before must end, not stay „antwortet nicht seit 21:16“ for days, and nobody hears „back“."""
+
+    def test_off_on_purpose_ends_the_outage_and_shows_mischbetrieb(self):
+        import io
+        import steuer
+        from contextlib import redirect_stdout
+        acts = {"qwen": {"llm": {"url": "http://127.0.0.1:31006/v1/models"}}, "asr": {"own": {"name": "asr"}}}
+        self.up.update(qwen=False, asr=False)
+        t0 = local(21, 16)
+        with mock.patch.object(dw, "active", lambda c=None, cfg=None: acts):
+            self.rounds(t0, 5)
+            self.assertEqual({k: v["st"] for k, v in dw._read()["svc"].items()}, {"qwen": "down", "asr": "down"})
+            told = len(self.sent)
+            self.assertGreater(told, 0)
+            out = io.StringIO()
+            with mock.patch.object(steuer, "mischbetrieb", lambda now=None: True), \
+                    mock.patch.object(steuer, "stimme_frei", lambda now=None: True), redirect_stdout(out):
+                t = self.rounds(t0 + 86400, 2)
+                self.assertEqual({k: v["st"] for k, v in dw._read()["svc"].items()}, {"qwen": "misch", "asr": "misch"})
+                self.assertEqual(dw.alerts(t), [])
+                svc, hints = dw.for_live(t)
+                self.assertEqual(svc["qwen"], {"st": "off", "word": "aus im Mischbetrieb", "ago": 0})
+                self.assertEqual(hints, [])
+            self.assertIn("dienstwacht: qwen aus mit absicht misch", out.getvalue().splitlines())
+            self.assertIn("dienstwacht: asr aus mit absicht misch", out.getvalue().splitlines())
+            self.assertEqual(len(self.sent), told, "no note: neither gone nor back")
+            self.assertTrue(all(x["b"] for x in dw._read()["log"] if x["s"] in ("qwen", "asr")), "the outages ended")
+
+    def test_a_foreign_service_is_looked_at_and_never_off_on_purpose(self):
+        import llm
+        import steuer
+        fremd = {"id": "f1", "url": "http://192.168.178.171:30001/v1", "modell": "m"}
+        self.patches[-1].stop()            # the real active() for this look
+        try:
+            with mock.patch.object(llm, "fremd", lambda c: fremd):
+                act = dw.active()
+            self.assertEqual(act["qwen"], {"fremd": {"url": "http://192.168.178.171:30001/v1/models",
+                                                     "level": netguard.HOME, "verify": True}})
+        finally:
+            self.patches[-1].start()
+        acts = {"qwen": act["qwen"]}
+        self.up["qwen"] = False
+        with mock.patch.object(dw, "active", lambda c=None, cfg=None: acts), \
+                mock.patch.object(steuer, "mischbetrieb", lambda now=None: True):
+            self.rounds(local(10, 0), 5)
+        self.assertEqual(dw._read()["svc"]["qwen"]["st"], "down", "the service that answers now is gone: an outage")
+
+    def test_chats_with_other_sparks_looks_at_its_own_name_in_the_home_network(self):
+        import verbund
+        self.patches[-1].stop()
+        try:
+            with mock.patch.object(verbund, "domain", lambda c=None: "spark.example.org"), \
+                    mock.patch.object(dw.features, "admin_on", lambda key, c=None: key == "verbund"):
+                act = dw.active()
+        finally:
+            self.patches[-1].start()
+        self.assertEqual(act["verbund"]["own"]["level"], netguard.HOME)
+
+
 class Who(Base):
     def gone(self, t0=None):
         t0 = t0 or local(10, 0)
@@ -445,7 +506,7 @@ class Shown(Base):
             svc.update({s: {"st": "down", "since": t0 + i * 60, "wo": [a]} for i, s in enumerate(("naszustand", "nas", "wissen"))})
             svc["kiwix"] = {"st": "down", "since": t0, "wo": ["k"]}
             svc["web"] = {"st": "ok", "wo": [a]}
-            rows = [x for x in dw.alerts() if x["kind"] == "service"]
+            rows = [x for x in dw.alerts(t0 + 600) if x["kind"] == "service"]
             self.assertEqual([x["text"] for x in rows], [
                 "Gerade eingeschränkt: Archiv (Kiwix) antwortet seit 15:44 nicht. Fragen ans Archiv gehen gerade nicht.",
                 "Gerade eingeschränkt: Die NAS antwortet seit 15:44 nicht. Betroffen: NAS (Sicherung), Wissensordner, Zustand der NAS."])
@@ -459,11 +520,16 @@ class Shown(Base):
         t0 = local(10, 0)
         self.up["kiwix"] = False
         self.rounds(t0, 4)
-        a = dw.alerts()
+        a = dw.alerts(t0 + 200)
         self.assertEqual(len(a), 1)
         self.assertEqual(a[0]["kind"], "service")
         self.assertIn("Gerade eingeschränkt: Archiv (Kiwix) antwortet seit 10:00 nicht.", a[0]["text"])
-        self.assertIn(a[0], health.alerts())
+        self.assertIn(dw.alerts()[0], health.alerts())   # health.alerts asks with the real time, so does this one
+        # an outage from another day carries its date (Dominik 2026-12-01: „seit 21:16“ was yesterday evening)
+        self.assertIn("antwortet seit " + time.strftime("%d.%m.", time.localtime(t0)) + " 10:00 nicht.",
+                      dw.alerts(t0 + 86400)[0]["text"])
+        self.assertEqual(dw.for_live(t0 + 86400)[1][0]["word"],
+                         "antwortet nicht seit " + time.strftime("%d.%m.", time.localtime(t0)) + " 10:00")
         svc, hints = dw.for_live(t0 + 200)
         self.assertEqual(svc["kiwix"]["st"], "down")
         self.assertEqual(svc["inet"]["st"], "ok")

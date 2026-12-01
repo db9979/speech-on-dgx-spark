@@ -6759,6 +6759,14 @@
 "titel": "Anzeigen mit fremdem Modell-Dienst",
 "text": "Mit „DGX“ unter Zustand → Modelle → Fremde Modell-Dienste „Für alle“: Zustand → Überblick, die Kachel Sprachmodell zeigt „antwortet“ mit „fremd: DGX · qwen3.8-27b“ und einer Prüfzeit von höchstens einer Minute, Antippen öffnet Zustand → Modelle. Dort steht unter dem Speicherbalken „Jetzt gemessen frei: …“ mit dem Namen DGX, der Balken ist gelb, solange tars knapp ist. Unter „Neu verfügbar“ steht kein Modell mit „Draft“ im Namen mehr (erst nach dem nächsten täglichen Blick).",
 "thread": "Falsche Anzeigen bei externem Qwen klären"
+},
+{
+"id": "P975",
+"v": 1535,
+"titel": "Live-Übersicht im Mischbetrieb",
+"text": "Nach dem Update, mit Mischbetrieb ganz und Alzeo als fremdem Dienst: Zustand → Live. Sprachmodell zeigt einen grünen Punkt (der fremde Dienst antwortet), kein „antwortet nicht seit …“ mehr; Hören und Sprechen stehen grau als „Mischbetrieb: der Panel-Rechner hört“ bzw. „… spricht“ (oder „aus im Mischbetrieb“), nicht rot; der Rundlauf zeigt „wartet: Mischbetrieb“ und keine rote Störung an Sprechen. Chats zeigt nicht mehr „vom Wächter nicht erlaubt“. Zustand → Dienste: Sprachmodell „läuft“, kein roter Hinweis oben. Bleiben Hören oder Sprechen ohne Mischbetrieb rot, laufen sie auf tars wirklich nicht.",
+"thread": "Live-Übersicht zeigt falsche Zustände",
+"wichtig": true
 }
 ]
 }

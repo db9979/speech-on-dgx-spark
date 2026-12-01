@@ -958,13 +958,37 @@ def services(health, cfg, now=None):
             continue
         st = "off" if not (cfg.get(name) or {}).get("enabled", True) else "down" if not isinstance(h, dict) \
             else "down" if h.get("status") in ("blocked", "error") else "load" if h.get("status") == "loading" else "ok"
+        word = SVC_WORD[st]
+        if st == "down" and _misch_stimme():   # Mischbetrieb gave Hören and Sprechen away on purpose (Dominik 2026-12-01:
+            st, word = "off", _misch_word(name)   # they read „antwortet nicht“ while the Pi heard and spoke)
         old = _svc.get(name)
-        _svc[name] = (st, SVC_WORD[st], now)
+        _svc[name] = (st, word, now)
         q = (h or {}).get("queue") if isinstance(h, dict) else None
         num = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10000 else 0  # noqa: E731
         _queue[name] = (num(q.get("waiting")), num(q.get("running"))) if isinstance(q, dict) else (0, 0)
         if (old[0] if old else "ok") != st and on():
-            event("Dienste", f"{'Hören' if name == 'asr' else 'Sprechen'}: {SVC_WORD[st]}", now)
+            event("Dienste", f"{'Hören' if name == 'asr' else 'Sprechen'}: {word}", now)
+
+
+def _misch_stimme():
+    """The model computer's Speicher-Wache stopped Hören's and Sprechen's engines in Mischbetrieb (steuer.stimme_frei,
+    also for good with „mischbetrieb ganz“): their front ends do not answer on purpose."""
+    try:
+        import steuer
+        return steuer.stimme_frei()
+    except Exception:
+        return False
+
+
+def _misch_word(name):
+    """Fixed words for Hören or Sprechen given away in Mischbetrieb: who does it instead (notbetrieb.py on this computer)."""
+    try:
+        import notbetrieb
+        if notbetrieb.hoert() if name == "asr" else notbetrieb.spricht():
+            return "Mischbetrieb: der Panel-Rechner " + ("hört" if name == "asr" else "spricht")
+    except Exception:
+        pass
+    return "aus im Mischbetrieb"
 
 
 # ------------------------------------------------------------------ background work (vorrang.py)

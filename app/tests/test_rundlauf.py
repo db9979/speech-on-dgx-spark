@@ -181,6 +181,37 @@ class Rundlauf(unittest.TestCase):
         self.assertIn("rundlauf: ausgelassen gespraech", out.getvalue().splitlines())
         self.assertIn("Gespräch läuft", rundlauf.for_live()[0]["sub"])
 
+    def test_mischbetrieb_leaves_out_what_is_off_on_purpose(self):
+        """Dominik 2026-12-01: Sprechen read „Rundlauf: antwortet nicht“ for days in Mischbetrieb „ganz“; a Störung of a
+        step that is off on purpose is not shown, the run waits, and the own language model is not asked."""
+        import steuer
+        from unittest import mock
+        self.on()
+        bad = {"t": int(time.time()), "ok": False, "step": "tts", "why": "fehler", "ms": {"tts": 400}}
+        old = dienstwacht.warn
+        dienstwacht.warn = lambda *a, **k: None
+        self.addCleanup(lambda: setattr(dienstwacht, "warn", old))
+        with redirect_stdout(io.StringIO()):
+            rundlauf.record(dict(bad))
+            rundlauf.record(dict(bad))
+        self.assertEqual(len(rundlauf.alerts()), 1)
+        out = io.StringIO()
+        with mock.patch.object(steuer, "mischbetrieb", lambda now=None: True), \
+                mock.patch.object(steuer, "stimme_frei", lambda now=None: True), redirect_stdout(out):
+            self.assertEqual(rundlauf.alerts(), [])
+            box, hints = rundlauf.for_live()
+            self.assertEqual((hints, box["bad"]), ([], False))
+            self.assertIsNone(asyncio.run(rundlauf.tick(time.time() + 3600)))
+            self.assertIn("wartet: Mischbetrieb", rundlauf.for_live()[0]["sub"])
+        self.assertIn("rundlauf: ausgelassen misch", out.getvalue().splitlines())
+        self.assertEqual(SEEN, [])
+        n = len(helpers.LLM_CALLS)
+        with mock.patch.object(steuer, "mischbetrieb", lambda now=None: True):   # plain Mischbetrieb: the small voices run
+            res = self.run_once()
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(set(res["ms"]), {"tts", "asr", "ganz"})
+        self.assertEqual(len(helpers.LLM_CALLS), n, "the own language model is off: not asked")
+
     def test_pace_is_checked(self):
         for v, ok in ((2, True), (5, True), (15, True), (7, False), ("5", False), (True, False)):
             self.assertEqual(rundlauf.check({"rundlauf_min": v}) is None, ok, v)
