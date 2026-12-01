@@ -189,6 +189,11 @@ async def _eingang(z):
         z.body["client"] = "tui"   # a terminal's key (terminal.py) says what it is, never the request; Markdown shown as text
     z.cfg = load_config()
     z.ccfg = z.cfg.get("chat", {})   # with the shipped defaults (common.load_config)
+    # Tempo-Test (tempotest.py): the panel's own test sets „Schneller Antwortbeginn“ for this one turn; the mark
+    # is set only by the panel itself in the request's scope, never by a request from outside
+    t = z.request.scope.get("tempo")
+    if isinstance(t, dict) and isinstance(t.get("cache"), bool):
+        z.ccfg = dict(z.ccfg, prompt_cache=t["cache"])
     # text only (no image links or other parts); an answer the browser marked as made from mail or
     # other outside text keeps that mark (the browser is the person's own and has no reason to lie)
     # every message (the latest too, which the trimming always keeps) is cut at chat.MAX_TURN_CHARS:

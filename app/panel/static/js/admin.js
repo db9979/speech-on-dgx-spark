@@ -1019,18 +1019,36 @@ function latRender(l){const f=s=>s?`<b>${s.median} s</b> <span class="mut">(${s.
     (l.ack_today&&(l.ack_today.with||l.ack_today.without)?`<div class="mut">${t(`Heute ${l.ack_today.with} Antworten mit sofortigem Satz, ${l.ack_today.without} ohne`,`Today ${l.ack_today.with} answers with an instant sentence, ${l.ack_today.without} without`)}${l.ack_today.top.length?t(', am häufigsten ohne: ',', most often without: ')+l.ack_today.top.map(x=>`${esc(x.group)} (${x.n})`).join(', '):''}</div>`:'')}
 // per kind of question (Weiche group) and per version: where answers are slow, and whether a version made it better
 function latTables(l){const s=v=>v==null?'–':v+' s',p=v=>v==null?'–':v+' %';
-  const H=[t('Weiche','Switch'),t('Antworten','Answers'),t('Erster Ton (9 von 10)','First sound (9 of 10)'),t('Erstes Zeichen','First character'),t('Ende','End'),t('Aus dem Speicher','From the cache'),t('Werkzeuge','Tools'),t('Werkzeuge warten','Tools wait')];
+  const H=[t('Weiche','Switch'),t('Antworten','Answers'),t('Erster Ton (9 von 10)','First sound (9 of 10)'),t('Erstes Zeichen','First character'),t('Ende','End'),t('Aus dem Speicher','From the cache'),t('Werkzeuge','Tools'),t('Werkzeuge warten','Tools wait'),t('Vorbereitung','Preparation')];
   const V=[t('Version','Version'),H[1],H[2],H[5]];
   const D=[t('Dienst','Service'),t('Antworten','Answers'),t('Aus dem Vorrat','From the store'),t('Älterer Stand','Older reading'),t('Gewartet','Waited'),t('Werkzeuge warten','Tools wait')];
   const DN={mail:t('E-Mail','E-mail'),calendar:t('Kalender','Calendar'),weather:t('Wetter','Weather'),parcels:t('Pakete','Parcels'),fuerdich:t('Für dich','For you')};
   const d=(l.services||[]).map(r=>[esc(DN[r.service]||r.service),r.n,`<b>${p(r.share)}</b> <span class="mut">(${r.warm})</span>`,r.alt,r.kalt,s(r.wait)]);
   const tb=(hd,rows)=>`<table class="stack"><thead><tr>${hd.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td data-label="${hd[i]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-  const g=(l.groups||[]).map(r=>[esc(r.group),r.n,`<b>${s(r.median)}</b> <span class="mut">(${s(r.p90)})</span>`,s(r.first),s(r.end),p(r.cache),r.tools??'–',s(r.wait)]);
+  const g=(l.groups||[]).map(r=>[esc(r.group),r.n,`<b>${s(r.median)}</b> <span class="mut">(${s(r.p90)})</span>`,s(r.first),s(r.end),p(r.cache),r.tools??'–',s(r.wait),s(r.prep)]);
   const v=(l.versions||[]).map(r=>[esc(r.version),r.n,`<b>${s(r.median)}</b> <span class="mut">(${s(r.p90)})</span>`,p(r.cache)]);
   return (g.length?`<details class="adv"><summary>${t('Je Fragenart, letzte 7 Tage','Per kind of question, last 7 days')}</summary>${tb(H,g)}</details>`:'')+
     (v.length?`<details class="adv"><summary>${t('Je Version','Per version')}</summary>${tb(V,v)}</details>`:'')+
     (d.length?`<details class="adv"><summary>${t('Je Dienst: Vorrat, letzte 7 Tage','Per service: store, last 7 days')}</summary>${tb(D,d)}</details>`:'')}
-async function loadLive(){try{const r=await (await api('/api/livecheck')).json();liveRender(r);latRender(r.latency)}catch{}loadQuality()}
+async function loadLive(){try{const r=await (await api('/api/livecheck')).json();liveRender(r);latRender(r.latency)}catch{}loadQuality();loadTempo()}
+// Tempo-Test (tempotest.py): 10 fixed reading questions the real way, without and with „Schneller Antwortbeginn“, seconds per step
+let tempoTimer=null;
+const TEMPO_ART={plaudern:t('Plaudern','Small talk'),wetter:t('Wetter','Weather'),kalender:t('Kalender','Calendar'),mail:t('E-Mail','E-mail'),wissen:t('Wissen','Knowledge'),rechnen:t('Rechnen','Arithmetic')};
+function tempoRender(d){const box=$('tempobox'),s=v=>v==null?'–':String(v).replace('.',',')+' s',p=v=>v==null?'–':v+' %';
+  clearTimeout(tempoTimer);$('tempogo').disabled=!!d.running;
+  if(d.running){const g=d.progress||{};$('livemsg').textContent=`${t('Tempo-Test','Speed test')} ${g.done||0} ${t('von','of')} ${g.total||0} …`;tempoTimer=setTimeout(loadTempo,4000)}
+  else if(/Tempo|Speed/.test($('livemsg').textContent))$('livemsg').textContent='';
+  const l=d.last;box.hidden=!l;if(!l)return;const v=l.verdict||{},m=l.summary||{};
+  const H=[t('Durchgang','Pass'),t('Vorbereitung','Preparation'),t('Erstes Zeichen','First character'),t('Werkzeuge warten','Tools wait'),t('Erster Ton','First sound'),t('Ende','End'),t('Aus dem Speicher','From the cache')];
+  const row=(n,x)=>[n,s(x.p),s(x.f),s(x.w),`<b>${s(x.a)}</b>`,s(x.e),p(x.h)];
+  const PN={ohne:t('ohne Zwischenspeicher','without cache'),mit:t('mit Zwischenspeicher','with cache')};
+  const tb=(hd,rows)=>`<table class="stack"><thead><tr>${hd.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td data-label="${hd[i]}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  box.innerHTML=`<div class="fh" style="margin-top:8px"><b>${t('Tempo-Test','Speed test')}</b> · ${new Date(l.t*1000).toLocaleString()} · ${esc(l.version||'')} · ${t('Mitte aller Fragen','median of all questions')}</div>`
+    +`<div class="${v.level==='ok'?'okc':v.level==='bad'?'err':''}">${esc(t(v.de||'',v.en||''))}</div>`
+    +tb(H,['ohne','mit'].map(k=>row(PN[k],m[k]||{})))
+    +`<details class="adv"><summary>${t('Je Frage','Per question')}</summary>${tb([t('Frage','Question')].concat(H),(l.rows||[]).flatMap(r=>['ohne','mit'].map(k=>{const x=r[k]||{};return [`${esc(TEMPO_ART[r.art]||r.art)}: ${esc(r.q)}`].concat(x.fehler?[PN[k],`<span class="err">${esc(({zeit:t('zu lange','too long'),fehler:t('Fehler','error'),'ohne Ton':t('ohne Ton','no sound')})[x.fehler]||x.fehler)}</span>`,'','','','','']:row(PN[k],x))})))}</details>`}
+async function loadTempo(){try{tempoRender(await (await api('/api/tempo')).json())}catch{}}
+$('tempogo').onclick=async()=>{$('tempogo').disabled=true;try{tempoRender(await (await api('/api/tempo',{method:'POST',body:'{}'})).json())}catch(e){$('livemsg').innerHTML=`<span class="err">${esc(e.message)}</span>`;$('tempogo').disabled=false}};
 // quality test of the language model (sandbox questions, see quality.py)
 let qTimer=null;
 // bar while the test runs: questions done of all, time left estimated from the pace so far

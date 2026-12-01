@@ -6767,6 +6767,13 @@
 "text": "Nach dem Update, mit Mischbetrieb ganz und Alzeo als fremdem Dienst: Zustand → Live. Sprachmodell zeigt einen grünen Punkt (der fremde Dienst antwortet), kein „antwortet nicht seit …“ mehr; Hören und Sprechen stehen grau als „Mischbetrieb: der Panel-Rechner hört“ bzw. „… spricht“ (oder „aus im Mischbetrieb“), nicht rot; der Rundlauf zeigt „wartet: Mischbetrieb“ und keine rote Störung an Sprechen. Chats zeigt nicht mehr „vom Wächter nicht erlaubt“. Zustand → Dienste: Sprachmodell „läuft“, kein roter Hinweis oben. Bleiben Hören oder Sprechen ohne Mischbetrieb rot, laufen sie auf tars wirklich nicht.",
 "thread": "Live-Übersicht zeigt falsche Zustände",
 "wichtig": true
+},
+{
+"id": "P976",
+"v": 1536,
+"titel": "Tempo-Test und schnellerer Antwortbeginn",
+"text": "Zustand → Prüfen → Funktionsprüfung → „Tempo-Test“ antippen: nach drei bis fünf Minuten steht eine Tabelle mit „ohne Zwischenspeicher“ und „mit Zwischenspeicher“ (Vorbereitung, erstes Zeichen, erster Ton …) und ein Satz, ob der Zwischenspeicher hilft; „Je Frage“ zeigt die zehn Fragen. Sagt der Satz „schneller“, unter Einstellungen → Sprachmodell „Schneller Antwortbeginn“ einschalten. Danach eine Frage sprechen: der erste Ton kommt nicht später als vorher und stockt nicht.",
+"thread": "Echtzeit-Antworten deutlich schneller machen"
 }
 ]
 }

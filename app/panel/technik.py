@@ -301,6 +301,7 @@ MODULE = {
     "klartext": ("betrieb", "Klartext eines Falls: was, woher, warum, was hilft; Fehlercodes in Worten"),
     "berater_katalog": ("betrieb", "Was der Einstellungs-Assistent vorschlagen darf"),
     "quality": ("betrieb", "Qualitätstest gegen das echte Sprachmodell"),
+    "tempotest": ("betrieb", "Tempo-Test: feste Lesefragen auf dem echten Weg, Zeit je Schritt, ohne und mit Zwischenspeicher"),
     "backup": ("betrieb", "Sicherungen und Wiederherstellen"),
     "dateien": ("betrieb", "Datei-Register: jede Datei des Panels einmal, mit Inhalt, Sicherung und Kopie"),
     "offsite": ("betrieb", "Sicherung nach außen, verschlüsselt"),

@@ -800,7 +800,7 @@ SEITEN = {
         "heute": [],
     },
     "antwort": {
-        "stand": "cf5bde756d",
+        "stand": "a80a5086ba",
         "bezug": {
             "chat.MAX_SAVES": ["s11"], "chat.LOOP_SAME": ["s11"], "chat._answer": ["s4", "s5", "s11"], "chat_modell.model_turn": ["s4", "s11"], "chat_modell.herkunft_und_chip": ["s3"], "chat_modell.quellenangabe_zeile": ["s3"], "chat_ton.speech_out": ["s8"],
             "chat.split_sentences": ["s5"], "chat.said_key": ["s8"], "chat.no_code": ["s8"],
@@ -920,12 +920,16 @@ SEITEN = {
               ("erster Satz ab {chat.FIRST_CUT} Zeichen am Komma", "first sentence cut at a comma after {chat.FIRST_CUT} characters"),
               ("Die Antwort kommt Stück für Stück. Denktext und als Text geschriebene Werkzeugaufrufe werden nie "
                "gezeigt oder gesprochen. split_sentences schneidet fertige Sätze ab („z. B.“ und „5. Oktober“ sind "
-               "kein Satzende); ein langer erster Satz geht schon am Komma los, damit der erste Ton früh kommt. Mit „Gespräche "
+               "kein Satzende); ein langer erster Satz geht schon am Komma los, damit der erste Ton früh kommt. Das erste Stück "
+               "bittet die Sprachausgabe um einen kleineren ersten Tonblock (chat.first_frames, höchstens "
+               "{chat.FIRST_FRAMES} Blöcke, nie mehr als „Start der Sprachausgabe“). Mit „Gespräche "
                "nach Thema“ sagt das Panel der Seite vor dem ersten Wort, ob die Frage ein neues Gespräch beginnt "
                "(gespraechsthema.entscheide: Pause oder andere Gruppe der Weiche, keine Rückfrage).",
                "The answer comes piece by piece. Thinking and tool calls written as text are never shown or spoken. "
                "split_sentences cuts finished sentences off („z. B.“ and „5. Oktober“ are no sentence end); a long "
-               "first sentence goes at a comma, so the first sound comes early. With „Conversations by topic“ the panel "
+               "first sentence goes at a comma, so the first sound comes early. The first piece asks the speech output for a "
+               "smaller first audio block (chat.first_frames, at most {chat.FIRST_FRAMES} blocks, never more than „Speech "
+               "output start“). With „Conversations by topic“ the panel "
                "tells the page before the first word whether the question begins a new conversation "
                "(gespraechsthema.entscheide: a pause or another group of the Weiche, no follow-up).")),
             S("s6", "frage", ("Zahl ohne Beleg?", "Figure without proof?"),
@@ -1099,6 +1103,7 @@ SEITEN = {
             ("{chat.LOOP_SAME}", ("gleiche Fehler, bis ein Werkzeug stoppt (oder {chat.LOOP_ANY} beliebige)",
                                   "same failures until a tool stops (or {chat.LOOP_ANY} of any kind)"), "chat.LOOP_SAME"),
             ("{chat.FIRST_CUT}", ("Zeichen, ab denen der erste Satz am Komma losgeht", "characters after which the first sentence goes at a comma"), "chat.FIRST_CUT"),
+            ("{chat.FIRST_FRAMES}", ("Tonblöcke von 80 ms höchstens im ersten Block der Antwort", "audio blocks of 80 ms at most in the answer's first block"), "chat.FIRST_FRAMES"),
         ],
         "einstellen": [
             ("Einstellungen → Sprachmodell: Antwort-Prüfung, Taten prüfen und Fehlerschleife stoppen (alle drei "

@@ -517,6 +517,7 @@ GRUNDAUSSTATTUNG = {
     "chat.routing": "Gespräch: feste Regeln zeigen dem Modell nur die passenden Werkzeuge",
     "chat.direct_read": "Gespräch: klare Lesefragen holt das Panel selbst, eine Runde weniger",
     "chat.instant_ack": "Gespräch: ein kurzer Satz sofort statt Stille bis zur Antwort",
+    "chat.prompt_cache": "Gespräch: das Modell liest Anweisung, Werkzeuge und Verlauf aus seinem Zwischenspeicher, das erste Wort kommt früher",
     "chat.prefetch": "Gespräch: bei einer Rückfrage liegen die Daten für die nächste Antwort schon bereit",
     "chat.klaeren": "Gespräch: bei mehreren passenden Geräten fragt er statt zu raten",
     "chat.klaeren_merken": "Gespräch: die Auswahl aus einer Rückfrage gilt beim nächsten Mal",

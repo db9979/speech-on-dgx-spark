@@ -82,6 +82,10 @@ HA_TOKEN = "t" * 40
 
 cfg = json.load(open(os.path.join(APP, "config.default.json")))
 cfg["chat"].update(llm_url=f"http://127.0.0.1:{LLM_PORT}/v1", llm_key="", homeassistant=True, search=False)
+# „Schneller Antwortbeginn“ ships on (features.GRUNDAUSSTATTUNG, plan echtzeit-schneller) but most tests read the time and
+# the per-turn notes where they stand without it; the tests of the cache way switch it on themselves (test_fast_start,
+# test_tempotest), test_tempotest.Grundausstattung checks the shipped value in config.default.json
+cfg["chat"]["prompt_cache"] = False
 cfg["tts"]["port"] = TTS_PORT
 cfg["panel"]["allow_lan"] = True  # the fake calendar, mail and contact servers run on 127.0.0.1
 cfg["api"]["key"] = "sk-test"  # required while the services listen in the network
@@ -334,6 +338,8 @@ def fake_tts():
         del TTS_SEEN[:-20]
         TTS_TEXT.append(str(body.get("input") or ""))
         del TTS_TEXT[:-50]
+        TTS_FIRST.append(body.get("initial_codec_chunk_frames"))   # Erster Ton früher (chat.first_frames)
+        del TTS_FIRST[:-50]
         if TTS_FAIL:   # a speech service that is restarting or refuses a piece (test_tempo.py): code or (code, detail)
             f = TTS_FAIL.pop(0)
             code, detail = f if isinstance(f, tuple) else (f, "restarting")
@@ -356,6 +362,7 @@ def fake_tts():
 TTS_VOICES = ["ryan", "serena"]
 TTS_SEEN = []   # the x-spark-* headers of the last speech requests
 TTS_TEXT = []   # the text of the last speech requests
+TTS_FIRST = []  # the first audio block each speech request asked for (None: the service's own)
 TTS_FAIL = []   # status codes the fake TTS answers next, one per request
 TODO = {"Brot": "needs_action"}
 HA_STATES = [

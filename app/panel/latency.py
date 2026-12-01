@@ -13,6 +13,9 @@ side by side, so every change can be judged by its numbers.
 Since plan vorrat-je-profil (1) also the seconds the tools took ("w") and, per service, whether its data came from the
 memory of the service, as an older reading, or after waiting for the server ("s", vorrat.seen); Zustand → Prüfen
 shows that per service (by_service).
+
+Since plan echtzeit-schneller (1) also the seconds of the Panel-Vorbereitung before the answer starts ("p"; the time to
+the first sound counts from the end of it, as before). Answers of the Tempo-Test (tempotest.py) are never kept here.
 """
 import json
 import os
@@ -70,7 +73,7 @@ MEASURE = {"g": lambda v: isinstance(v, str) and re.fullmatch(r"[a-z_@]{1,24}(?:
            "n": lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 500,
            "r": lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 20,
            "h": lambda v: isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 100,
-           "f": _SECS, "e": _SECS, "w": _SECS,
+           "f": _SECS, "e": _SECS, "w": _SECS, "p": _SECS,
            "s": lambda v: isinstance(v, str) and re.fullmatch(r"[a-z]{3,12}:(?:warm|alt|kalt)(?:\+[a-z]{3,12}:(?:warm|alt|kalt)){0,7}", v),
            "v": lambda v: isinstance(v, str) and re.fullmatch(r"V\d{2}\.\d\.\d{3,4}", v)}
 
@@ -107,7 +110,8 @@ def by_group(items, now, days=7):
         s = _stats([x["a"] for x in xs])
         out.append(dict(s, group=g, first=_med([x["f"] for x in xs if "f" in x]), end=_med([x["e"] for x in xs if "e" in x]),
                         cache=_med([x["h"] for x in xs if "h" in x]), tools=_med([x["n"] for x in xs if "n" in x]),
-                        rounds=_med([x["r"] for x in xs if "r" in x]), wait=_med([x["w"] for x in xs if "w" in x])))
+                        rounds=_med([x["r"] for x in xs if "r" in x]), wait=_med([x["w"] for x in xs if "w" in x]),
+                        prep=_med([x["p"] for x in xs if "p" in x])))
     return sorted(out, key=lambda r: -r["median"])[:20]
 
 

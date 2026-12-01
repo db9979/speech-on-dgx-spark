@@ -83,12 +83,12 @@ class LargeMemory(unittest.TestCase):
 
 class StableStart(unittest.TestCase):
     def setUp(self):
-        helpers.keep_chat(self, "routing", "direct_read")
+        helpers.keep_chat(self, "routing", "direct_read", "prompt_cache")
         helpers.set_config(prompt_cache=True, routing=True)
         helpers.LLM_CALLS.clear()
 
     def tearDown(self):
-        helpers.set_config(prompt_cache=False, public=False)
+        helpers.set_config(public=False)
 
     def test_same_start_for_different_questions(self):
         p = profile("Anfang1")
@@ -362,12 +362,13 @@ class Rounds(unittest.TestCase):
     """Trace 68bf48: archive_search four times in a row, then an answer round with the list and tool_choice "none"
     in which qwen38 wrote a call as text, and one more round: first sound after 20.7 s."""
     def setUp(self):
+        helpers.keep_chat(self, "prompt_cache")
         helpers.LLM_CALLS.clear()
 
-    def tearDown(self):
-        helpers.set_config(prompt_cache=False)
-
     def test_a_look_up_at_most_twice(self):
+        # without „Schneller Antwortbeginn“ the list leaves the tool out after its second use (shipped on since
+        # plan echtzeit-schneller: then the list stays the same and chat_tools.run refuses a third look-up)
+        helpers.set_config(prompt_cache=False)
         p = profile("Runden1")
         evs = ask(p, [{"role": "user", "content": 'LOOP history_search {"query": "Urlaub"}'}])
         calls = streamed()

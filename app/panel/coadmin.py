@@ -54,7 +54,7 @@ _P, _D = r"u_[0-9a-f]{12}", r"d_[0-9a-f]{12}"
 MANAGER = tuple((frozenset(m), re.compile(p)) for m, p in (
     (("GET",), r"/api/status"), (("GET",), r"/api/languages"), (("GET",), r"/api/logfilter"),
     (("GET",), r"/api/logs/[a-z\-]+"), (("GET",), r"/api/vorrang"), (("GET",), r"/api/livecheck"),
-    (("GET",), r"/api/quality"), (("GET",), r"/api/update"), (("GET",), r"/api/update/progress"),
+    (("GET",), r"/api/quality"), (("GET",), r"/api/tempo"), (("GET",), r"/api/update"), (("GET",), r"/api/update/progress"),
     (("GET",), r"/api/admin/rooms"), (("GET",), r"/api/admin/wissen"), (("GET",), r"/api/admin/protocol"),
     # no /api/admin/switches: only the admin switches functions (Dominik 2026-10-14); blocks he only lifts (features.py)
     (("GET",), r"/api/admin/features"), (("PUT",), rf"/api/admin/features/[a-z0-9_]+/profiles/{_P}"),

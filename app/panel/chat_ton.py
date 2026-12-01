@@ -14,7 +14,7 @@ from textnorm import speakable
 
 
 async def speech_out(*, body, c, device_owner, messages, out, play_clip, request, sentences, t0, tm, tr, tts_body, tts_headers,
-                     tts_url, who):
+                     tts_url, who, tts_first=None):
     """The speech output of one answer (was chat._answer's inner tts): takes the finished sentences, asks the speech
     service piece by piece and streams the sound. Every value comes from chat._answer by name; names of chat.py are read
     as chat.NAME at call time, so a test that patches chat still reaches them."""
@@ -65,6 +65,8 @@ async def speech_out(*, body, c, device_owner, messages, out, play_clip, request
                 if lang:
                     tts_body["language"] = lang
             req = dict(tts_body, input=text, stream=True, response_format="pcm")
+            if first and tts_first:   # Erster Ton früher (chat.first_frames): a smaller first block, only for the first piece
+                req["initial_codec_chunk_frames"] = tts_first
             said["start"] = said["start"] or time.time()
             said["pieces"] += 1
             said["chars"] += len(text)

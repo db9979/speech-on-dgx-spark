@@ -1045,7 +1045,9 @@
       <div class="intro sm">Probiert die echten Dienste einmal aus: das Sprachmodell antwortet und ruft ein Werkzeug auf, die Websuche findet etwas (wenn an), die Sprachausgabe spricht einen Satz, die Spracherkennung versteht ihn wieder. Läuft nach jedem Update von selbst.</div>
       <table style="margin-top:8px"><tbody id="livesteps"></tbody></table>
       <div id="latsum" style="margin-top:8px"></div>
-      <div class="row" style="margin-top:10px"><button class="b" id="livego">Jetzt prüfen</button><span id="livemsg" class="mut"></span></div></div>
+      <div class="row" style="margin-top:10px"><button class="b" id="livego">Jetzt prüfen</button><button class="b" id="tempogo" type="button">Tempo-Test</button><span id="livemsg" class="mut"></span></div>
+      <div class="fh">Der Tempo-Test stellt 10 feste Lesefragen auf dem echten Weg, mit deiner Anmeldung, je einmal ohne und mit „Schneller Antwortbeginn“, und zeigt die Zeit jedes Schritts. Dauert drei bis fünf Minuten.</div>
+      <div id="tempobox" hidden></div></div>
     <div class="card"><h2>Qualitätstest</h2>
     <div class="intro sm">Stellt dem echten Sprachmodell 20 feste Fragen, die meisten in drei Formulierungen, und prüft Werkzeug und Antwort. Echte Daten werden dabei weder gelesen noch geändert.</div>
     <details class="qhow"><summary>Wie geprüft wird</summary><div class="fh">Die Werkzeuge liefern vorbereitete Ergebnisse (Termine, Mails, Erinnerungen, Suche, Gedächtnis, „weiß ich nicht“-Fälle). Geprüft wird, ob das Modell das richtige Werkzeug nimmt und was du nach der Antwort-Prüfung hörst. Ein Fehlschlag läuft einmal neu; der Verlauf zeigt neu kaputte und wackelnde Fragen. Läuft nach jedem Update von selbst, dauert zwei bis vier Minuten. „Hilfsmodell vergleichen“ stellt die Plauderfragen dem Sprachmodell und dem Hilfsmodell und zeigt, wie schnell das erste Wort kommt und wie viele Antworten stimmen.</div></details>

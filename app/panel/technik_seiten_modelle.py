@@ -207,7 +207,7 @@ SEITEN = {
 
     # ------------------------------------------------------------------ Sprachausgabe
     "tts": {
-        "stand": "e935c2b2ec",
+        "stand": "b933666d64",
         "bezug": {
             "textnorm.NUMBER_MODES": ["s7"], "tts_proxy.speech": ["s1"], "tts_proxy.check_reference": ["s8"],
             "tts_proxy.engine_status": ["s4"], "tts_proxy.apply_clone": ["s8"], "textnorm.speech_markdown": ["s5"],
@@ -347,14 +347,18 @@ SEITEN = {
             S("s11", "schritt", ("Engine spricht", "The engine speaks"),
               ("nur auf dieser Maschine, gestreamt", "on this machine only, streamed"),
               ("Die Engine erzeugt den Ton. Gestreamt kommt er als Stücke zurück; das erste Stück ist absichtlich "
-               "klein (initial_chunk_frames), damit der Ton schnell beginnt, auch wenn mehrere Anfragen laufen. "
+               "klein (initial_chunk_frames), damit der Ton schnell beginnt, auch wenn mehrere Anfragen laufen. Für das "
+               "erste Stück einer Antwort darf das Panel einen noch kleineren Block erbitten (initial_codec_chunk_frames, "
+               "chat.FIRST_FRAMES); der Proxy nimmt ihn nur als ganze Zahl von 1 bis zur Einstellung, höchstens 25. "
                "„Mehrere Stimmen gleichzeitig“ (tts.engine_decode_batch) bündelt im Decoder bis zu 2 oder 4 Stimmen "
                "mit CUDA-Graphen, „Gleichen Anfang merken“ (tts.engine_prefix_cache) lässt die Engine den gleichen "
                "Anfang der Sätze einer Stimme wiederverwenden, „Blöcke selbst anpassen“ (tts.engine_chunk_adaptive) "
                "lässt vllm-omni die Blockgrößen nach Auslastung wählen. Bündeln steht ab Werk auf 4, die anderen "
                "beiden auf aus.",
                "The engine makes the sound. Streamed it comes back in pieces; the first piece is small on purpose "
-               "(initial_chunk_frames) so the sound starts fast, also when several requests run. „Several voices at "
+               "(initial_chunk_frames) so the sound starts fast, also when several requests run. For the first piece of an "
+               "answer the panel may ask for an even smaller block (initial_codec_chunk_frames, chat.FIRST_FRAMES); the "
+               "proxy takes it only as a whole number from 1 up to the setting, at most 25. „Several voices at "
                "once“ (tts.engine_decode_batch) batches up to 2 or 4 voices in the decoder with CUDA graphs, "
                "„Remember the same beginning“ (tts.engine_prefix_cache) lets the engine reuse the same beginning of "
                "a voice's sentences, „Adapt the blocks by itself“ (tts.engine_chunk_adaptive) lets vllm-omni pick "

@@ -115,6 +115,18 @@ BOUNDARY = re.compile(r"[.!?…]+[\"“”»')\]]*\s+|\n+")
 
 
 FIRST_CUT = 50   # a first sentence longer than this goes to TTS at its last comma (from 20 characters on)
+# Erster Ton früher (plan echtzeit-schneller, 6): the first piece of an answer asks the speech service for a smaller first
+# audio block (frames of 80 ms) than tts.initial_chunk_frames, never a bigger one; later pieces go while sound is still
+# playing and keep the setting. Not with tts.engine_chunk_adaptive (vllm-omni sizes its blocks itself then).
+FIRST_FRAMES = 6
+
+
+def first_frames(tcfg):
+    """The first audio block of an answer's first piece (initial_codec_chunk_frames), or None to keep the service's."""
+    ic = tcfg.get("initial_chunk_frames")
+    if tcfg.get("engine_chunk_adaptive") is True or isinstance(ic, bool) or not isinstance(ic, int) or ic <= 0:
+        return None
+    return min(ic, FIRST_FRAMES)
 # While the LLM still writes it shares the GPU with the speech engine, which then makes only ~1.2x real
 # time (engine.sh). The next piece goes to TTS while this much audio is still to play (seconds, times the
 # speaking rate: at 1.2 the listener uses up audio 1.2x faster), so a slower piece does not run dry.
@@ -251,6 +263,8 @@ def wait_measure(turn, tm, t0, end):
             cached += c if isinstance(c, int) else 0
     m = {"g": route.label() if route else "unklar", "n": len(getattr(turn, "tools", None) or []), "r": len(tm["rounds"]),
          "e": end - t0, "v": app_version()}
+    if isinstance(getattr(turn, "t_req", None), (int, float)) and 0 <= t0 - turn.t_req < 3600:
+        m["p"] = t0 - turn.t_req   # Panel-Vorbereitung: from the request to the start of the answer
     if firsts:
         m["f"] = firsts[0] - t0
     if getattr(turn, "tool_wait", 0):   # seconds the tools took (Vorrat je Profil: does the store help?)
@@ -267,6 +281,10 @@ def note_wait(turn, tm, t0, client, end=None):
     if tm.get("noted") or not tm.get("audio"):
         return
     tm["noted"] = True
+    t = getattr(getattr(turn, "request", None), "scope", {}).get("tempo")
+    if isinstance(t, dict) and isinstance(t.get("out"), dict):   # Tempo-Test (tempotest.py): its own table, not the waiting times
+        t["out"]["measure"] = dict(wait_measure(turn, tm, t0, time.time() if end is None else end), a=tm["audio"] - t0)
+        return
     try:
         latency.add(tm["audio"] - t0, client, measure=wait_measure(turn, tm, t0, time.time() if end is None else end))
     except (OSError, ValueError) as e:
@@ -2122,6 +2140,7 @@ async def _answer(request, turn):
     turn.stufe = stufe.turn_level(turn)
     tts_headers = dict(api_headers(), **stufe.headers(turn.stufe))
     tts_body = {k: body[k] for k in ("language", "instructions") if body.get(k)}
+    tts_first = first_frames(cfg.get("tts", {}))   # Erster Ton früher: the first piece's first audio block
     if pset["voice"]:
         tts_body["voice"] = pset["voice"]
     if pset["speed"] != 1.0:
@@ -2564,7 +2583,7 @@ async def _answer(request, turn):
         tools=tools, tr=tr, trace=trace, turn=turn, vip=vip, who=who)
     speech = chat_ton.speech_out(   # the speech output, cut out of here (chat_ton.py)
         body=body, c=c, device_owner=device_owner, messages=messages, out=out, play_clip=play_clip, request=request,
-        sentences=sentences, t0=t0, tm=tm, tr=tr, tts_body=tts_body, tts_headers=tts_headers, tts_url=tts_url, who=who)
+        sentences=sentences, t0=t0, tm=tm, tr=tr, tts_body=tts_body, tts_first=tts_first, tts_headers=tts_headers, tts_url=tts_url, who=who)
     tasks = [asyncio.create_task(model), asyncio.create_task(speech)] + ([asyncio.create_task(bridge())] if ack_lang else [])
 
     # guests get the kind of an error, not its text (which can name internal addresses)

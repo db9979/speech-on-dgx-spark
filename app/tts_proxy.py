@@ -527,8 +527,13 @@ async def speech(request: Request):
     stream = bool(body.get("stream")) or body.get("stream_format") in ("sse", "audio")
     # vllm-omni makes the first audio chunk bigger when several requests run at once (2.4 s to
     # the first audio with 4 parallel requests on the Spark); a fixed small first chunk keeps it short.
+    # the panel asks for a smaller first block for the first piece of an answer (chat.first_frames); any other value
+    # from a client (not a whole number 1..25, or bigger than the setting) is dropped and the setting applies
+    ask = body.pop("initial_codec_chunk_frames", None)
     if stream and cfg.get("initial_chunk_frames"):
-        body.setdefault("initial_codec_chunk_frames", int(cfg["initial_chunk_frames"]))
+        ic = int(cfg["initial_chunk_frames"])
+        ok = isinstance(ask, int) and not isinstance(ask, bool) and 1 <= ask <= min(ic, 25)
+        body["initial_codec_chunk_frames"] = ask if ok else ic
     body["model"] = model  # vLLM checks this field; clients send anything (tts-1, qwen3-tts, ...)
     body.setdefault("response_format", "pcm" if stream else "mp3")
     if not body.get("language") or str(body["language"]).lower() == "auto":

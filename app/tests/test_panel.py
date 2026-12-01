@@ -1394,8 +1394,11 @@ class FasterStart(unittest.TestCase):
     """chat.prompt_cache: the time goes with the question, so the start of the prompt stays the same
     and the LLM server can take it from its cache; timing lines only while the detail switch is on."""
 
+    def setUp(self):
+        helpers.keep_chat(self, "prompt_cache")
+
     def tearDown(self):
-        helpers.set_config(prompt_cache=False, datetime=True)
+        helpers.set_config(datetime=True)
 
     def _ask_twice(self, cache):
         helpers.set_config(public=True, prompt_cache=cache, datetime=True)
