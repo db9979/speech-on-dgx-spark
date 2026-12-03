@@ -942,6 +942,10 @@ Hotkeys are set in the program under Settings. Changes in the panel reach the pr
 
 **Companion update looks right away:** "Check for updates" in the program and every program start make the Spark look at GitHub at once (at most every 5 minutes per kind of computer). The Mac names the failing step when it refuses an update.
 
+**Companion window stays open (Windows):** The window at the icon closes when a click lands outside it. If another program takes the focus while the mouse is over the window (seen on Windows on ARM, where it closed after every click on tiles, tabs and switches), it stays open and closes only at the next click outside; which program took the focus goes into the error log at most once a minute.
+
+**Companion error catcher (Windows):** An error after a click, in a timer or in a background task no longer ends the companion. It writes time, place, version, architecture and the error with its stack to `%LOCALAPPDATA%\Spark Begleiter\fehler.log` (at most 256 KB, then it starts anew and keeps the old one as `fehler.alt.log`), keeps running and says so with a notification at most once a minute; clicking it opens the log. The file stays on the computer, nothing of it goes to the Spark. If an error outside the window still ends the program, the reason is in the log anyway.
+
 **Companion with the chosen face:** the companion shows the face picked under Settings → Defaults (robot, comic, comic woman or wave) in every window and the icon; a change arrives with the next check. In the companion the comic face is a still picture.
 
 **Acting on the PC right at the companion:** in Ask Spark on the computer itself ("open Safari with Google") the computer need not be named; a verb of doing (open, start, play, louder, quieter, lock, show) is enough. The question at the computer stays.

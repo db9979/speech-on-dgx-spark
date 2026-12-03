@@ -2010,6 +2010,24 @@ class WindowsSources(unittest.TestCase):
         self.assertLess(body.index("if (!IsSecureBase(creds.Base))"), body.index("SparkClient.DownloadUpdateAsync"))
         self.assertIn("uri.Scheme == Uri.UriSchemeHttps", src)
 
+    def test_error_after_click_does_not_end_program(self):
+        """Dominik 2026-12-03 ("die Begleiter-App schließt sich immer wieder direkt nach einem Klick"): an error in a
+        click, timer or task is caught and written to a local log; the program keeps running."""
+        win = os.path.dirname(self.SRC)
+        if not os.path.exists(os.path.join(win, "Program.cs")):
+            self.skipTest("only app/ copied")
+        main = open(os.path.join(win, "Program.cs"), encoding="utf-8").read()
+        self.assertLess(main.index("Fehlerfang.Install();"), main.index("Application.Run(context)"))
+        catcher = open(os.path.join(win, "Fehlerfang.cs"), encoding="utf-8").read()
+        for needle in ("Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException)",
+                       "Application.ThreadException +=", "TaskScheduler.UnobservedTaskException +=", "e.SetObserved()",
+                       "AppDomain.CurrentDomain.UnhandledException +=", "AppConfig.LocalFolder"):
+            self.assertIn(needle, catcher)
+        self.assertIn("Fehlerfang.Reported =", open(os.path.join(win, "TrayContext.cs"), encoding="utf-8").read())
+        panel = open(os.path.join(win, "TrayPanel.cs"), encoding="utf-8").read()
+        deact = panel[panel.index("protected override void OnDeactivate"):panel.index("private void WatchOutside")]
+        self.assertLess(deact.index("Bounds.Contains(Cursor.Position)"), deact.index("BeginInvoke(new Action(Close))"))
+
 
 
 class Office(unittest.TestCase):

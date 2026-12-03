@@ -6796,6 +6796,14 @@
 "text": "Einstellungen → Sicherheit → Reverse Proxy: das Docker-Netz des Proxys eintragen (z. B. 172.18.0.0/16, siehe docker network inspect), speichern; 192.168.178.0/24 wird abgelehnt. Von unterwegs (Mobilfunk) über die Proxy-Adresse anmelden: Zustand → Live zeigt die Anfrage unter „Über das Internet“, das Panel-Log hat keine Zeile „X-Forwarded-For from … ignored“ mehr. Im Heimnetz direkt über :31443 gilt das Gerät weiter als zu Hause.",
 "thread": "Proxy auf dem Pi einbinden",
 "wichtig": true
+},
+{
+"id": "P980",
+"v": 1539,
+"titel": "Begleiter Windows bleibt nach Klick offen",
+"text": "Am Windows-Rechner: Begleiter-Fenster → Einstellungen → Über und Update → Nach Updates suchen, auf Version 1.1.539 oder neuer aktualisieren. Dann mehrere Kacheln und Schaltflächen im Begleiter-Fenster anklicken, auch Reiter (Heute, Meldungen, Rechner) und Schalter: das Fenster bleibt offen, Kacheln öffnen ihr eigenes Fenster; ein Klick daneben schließt es. Tritt doch ein Fehler auf, kommt ein Hinweis „Da ist etwas schiefgegangen …“; ein Klick darauf öffnet fehler.log (Inhalt bitte an den Entwickler).",
+"thread": "Begleiter-App schließt sich nach Klick",
+"wichtig": true
 }
 ]
 }

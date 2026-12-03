@@ -11028,6 +11028,22 @@
 "src": "assistent",
 "file": "Assistent und Oberfläche",
 "head": "Sprach-Chat",
+"title": "Begleiter-Fenster bleibt offen (Windows)",
+"text": "Begleiter-Fenster bleibt offen (Windows): Das Fenster am Symbol schließt sich, wenn ein Klick außerhalb landet. Nimmt ihm ein anderes Programm den Fokus, während die Maus über dem Fenster steht (beobachtet unter Windows auf ARM, dort ging es nach jedem Klick auf Kacheln, Reiter und Schalter zu), bleibt es offen und schließt erst beim nächsten Klick außerhalb; welches Programm den Fokus nahm, steht höchstens einmal pro Minute im Fehlerprotokoll."
+},
+{
+"lang": "de",
+"src": "assistent",
+"file": "Assistent und Oberfläche",
+"head": "Sprach-Chat",
+"title": "Begleiter-Fehlerfang (Windows)",
+"text": "Begleiter-Fehlerfang (Windows): Ein Fehler nach einem Klick, in einem Zeitgeber oder einer Hintergrundaufgabe beendet den Begleiter nicht mehr. Er schreibt Zeit, Ort, Version, Bauart und den Fehler mit Stapel nach %LOCALAPPDATA%\\Spark Begleiter\\fehler.log (höchstens 256 KB, danach beginnt es neu, die alte Fassung bleibt als fehler.alt.log), läuft weiter und sagt es höchstens einmal pro Minute mit einem Hinweis; ein Klick darauf öffnet das Protokoll. Die Datei bleibt auf dem Rechner, nichts davon geht an den Spark. Beendet ein Fehler außerhalb der Oberfläche das Programm doch, steht der Grund trotzdem im Protokoll."
+},
+{
+"lang": "de",
+"src": "assistent",
+"file": "Assistent und Oberfläche",
+"head": "Sprach-Chat",
 "title": "Begleiter mit dem gewählten Gesicht",
 "text": "Begleiter mit dem gewählten Gesicht: Der Begleiter zeigt das unter Einstellungen → Vorgaben gewählte Gesicht (Roboter, Comic, Comic (Frau) oder Welle) in allen Fenstern und im Symbol; ein Wechsel kommt mit dem nächsten Abruf an. Das Comic-Gesicht ist im Begleiter ein ruhendes Bild."
 },
@@ -29110,6 +29126,22 @@
 "head": "Voice chat",
 "title": "Companion update looks right away",
 "text": "Companion update looks right away: \"Check for updates\" in the program and every program start make the Spark look at GitHub at once (at most every 5 minutes per kind of computer). The Mac names the failing step when it refuses an update."
+},
+{
+"lang": "en",
+"src": "assistant",
+"file": "Assistant and panel",
+"head": "Voice chat",
+"title": "Companion window stays open (Windows)",
+"text": "Companion window stays open (Windows): The window at the icon closes when a click lands outside it. If another program takes the focus while the mouse is over the window (seen on Windows on ARM, where it closed after every click on tiles, tabs and switches), it stays open and closes only at the next click outside; which program took the focus goes into the error log at most once a minute."
+},
+{
+"lang": "en",
+"src": "assistant",
+"file": "Assistant and panel",
+"head": "Voice chat",
+"title": "Companion error catcher (Windows)",
+"text": "Companion error catcher (Windows): An error after a click, in a timer or in a background task no longer ends the companion. It writes time, place, version, architecture and the error with its stack to %LOCALAPPDATA%\\Spark Begleiter\\fehler.log (at most 256 KB, then it starts anew and keeps the old one as fehler.alt.log), keeps running and says so with a notification at most once a minute; clicking it opens the log. The file stays on the computer, nothing of it goes to the Spark. If an error outside the window still ends the program, the reason is in the log anyway."
 },
 {
 "lang": "en",

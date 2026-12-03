@@ -362,6 +362,19 @@ eigenen Ordner wie `%LOCALAPPDATA%\Spark Begleiter\` verwenden.
 **Nach Updates suchen** fragt den Spark sofort. Ein selbst gebautes Programm (Version 1.0.0) heißt
 dort „Entwicklungsversion“ und bekommt keine Updates angeboten.
 
+## Wenn etwas schiefgeht
+
+Das Begleiter-Fenster schließt sich, wenn ein Klick außerhalb landet. Nimmt ihm ein anderes Programm den
+Fokus, während die Maus darüber steht, bleibt es offen und schließt erst beim nächsten Klick außerhalb;
+welches Programm das war, steht im Fehlerprotokoll.
+
+Ein Fehler nach einem Klick, in einem Zeitgeber oder einer Hintergrundaufgabe beendet den Begleiter
+nicht. Er schreibt ihn mit Zeit, Version, Bauart und Stapel nach
+`%LOCALAPPDATA%\Spark Begleiter\fehler.log` (höchstens 256 KB, danach neu, die alte Fassung als
+`fehler.alt.log`), läuft weiter und zeigt höchstens einmal pro Minute einen Hinweis; ein Klick darauf
+öffnet das Protokoll. Die Datei bleibt auf dem Rechner. Bei einer Fehlermeldung an den Entwickler
+hilft ihr Inhalt.
+
 ## Kaffee
 
 Der Spark ist kostenlos. Wer ihn unterstützen möchte: **☕ Buy me a coffee** unter Einstellungen →

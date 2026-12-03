@@ -942,6 +942,10 @@ Tastenkürzel stellt man im Programm unter Einstellungen ein. Änderungen im Pan
 
 **Begleiter-Update frisch nachsehen:** „Nach Updates suchen“ im Programm und jeder Programmstart lassen den Spark sofort bei GitHub nachsehen (höchstens alle 5 Minuten pro Rechner-Art). Der Mac nennt bei einem abgelehnten Update den Schritt in Klammern.
 
+**Begleiter-Fenster bleibt offen (Windows):** Das Fenster am Symbol schließt sich, wenn ein Klick außerhalb landet. Nimmt ihm ein anderes Programm den Fokus, während die Maus über dem Fenster steht (beobachtet unter Windows auf ARM, dort ging es nach jedem Klick auf Kacheln, Reiter und Schalter zu), bleibt es offen und schließt erst beim nächsten Klick außerhalb; welches Programm den Fokus nahm, steht höchstens einmal pro Minute im Fehlerprotokoll.
+
+**Begleiter-Fehlerfang (Windows):** Ein Fehler nach einem Klick, in einem Zeitgeber oder einer Hintergrundaufgabe beendet den Begleiter nicht mehr. Er schreibt Zeit, Ort, Version, Bauart und den Fehler mit Stapel nach `%LOCALAPPDATA%\Spark Begleiter\fehler.log` (höchstens 256 KB, danach beginnt es neu, die alte Fassung bleibt als `fehler.alt.log`), läuft weiter und sagt es höchstens einmal pro Minute mit einem Hinweis; ein Klick darauf öffnet das Protokoll. Die Datei bleibt auf dem Rechner, nichts davon geht an den Spark. Beendet ein Fehler außerhalb der Oberfläche das Programm doch, steht der Grund trotzdem im Protokoll.
+
 **Begleiter mit dem gewählten Gesicht:** Der Begleiter zeigt das unter Einstellungen → Vorgaben gewählte Gesicht (Roboter, Comic, Comic (Frau) oder Welle) in allen Fenstern und im Symbol; ein Wechsel kommt mit dem nächsten Abruf an. Das Comic-Gesicht ist im Begleiter ein ruhendes Bild.
 
 **Am PC handeln direkt am Begleiter:** In Frag Spark am Rechner selbst („Öffne Safari mit Google“) muss der Rechner nicht genannt werden; ein Tun-Wort (öffnen, starten, abspielen, lauter, leiser, sperren, zeigen) reicht. Die Rückfrage am Rechner bleibt.

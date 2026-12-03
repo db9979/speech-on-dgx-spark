@@ -212,6 +212,9 @@ internal sealed class TrayPanel : ThemedForm
 
     private PanelModel _model;
     private bool _closing;
+    private System.Windows.Forms.Timer? _outside;
+    private const int VkLButton = 0x01;
+    private const int VkRButton = 0x02;
 
     // Zeichenflächen (vom Layout berechnet)
     private Rectangle _face;
@@ -1691,18 +1694,75 @@ internal sealed class TrayPanel : ThemedForm
         }
     }
 
+    /// <summary>
+    /// Fokus weg: zu, wenn der Klick woanders hinging. Steht die Maus dabei über dem Fenster, hat sich ein fremdes
+    /// Fenster vorgedrängt (Dominik 2026-12-03, Windows auf ARM: „schließt sich nach jedem Klick“, auch bei Reitern
+    /// und Schaltern); dann bleibt es offen und schließt erst beim nächsten Klick außerhalb.
+    /// </summary>
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
-        if (!_closing && Visible)
+        if (_closing || !Visible)
         {
-            BeginInvoke(new Action(Close));
+            return;
         }
+
+        if (Bounds.Contains(Cursor.Position))
+        {
+            IntPtr fg = NativeMethods.GetForegroundWindow();
+            Fehlerfang.Note("fenster", $"Begleiter-Fenster bleibt offen, Fokus ging an {AppCategory.ProcessName(fg) ?? "niemand"}");
+            WatchOutside();
+            return;
+        }
+
+        BeginInvoke(new Action(Close));
+    }
+
+    /// <summary>Ohne Fokus gibt es kein weiteres Deactivate: ein Klick außerhalb schließt das Fenster dann hier.</summary>
+    private void WatchOutside()
+    {
+        if (_outside is not null)
+        {
+            return;
+        }
+
+        _outside = new System.Windows.Forms.Timer { Interval = 150 };
+        _outside.Tick += (_, _) =>
+        {
+            if (_closing || IsDisposed)
+            {
+                StopWatchOutside();
+                return;
+            }
+
+            if (ActiveForm == this)
+            {
+                StopWatchOutside(); // wieder vorn: ab jetzt schließt Deactivate wie gewohnt
+                return;
+            }
+
+            bool pressed = (NativeMethods.GetAsyncKeyState(VkLButton) & 0x8000) != 0 ||
+                           (NativeMethods.GetAsyncKeyState(VkRButton) & 0x8000) != 0;
+            if (pressed && !Bounds.Contains(Cursor.Position))
+            {
+                StopWatchOutside();
+                Close();
+            }
+        };
+        _outside.Start();
+    }
+
+    private void StopWatchOutside()
+    {
+        _outside?.Stop();
+        _outside?.Dispose();
+        _outside = null;
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _closing = true;
+        StopWatchOutside();
         base.OnFormClosing(e);
     }
 }

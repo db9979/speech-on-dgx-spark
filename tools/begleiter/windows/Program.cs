@@ -69,6 +69,8 @@ internal static class Program
 
         try
         {
+            // ein Fehler nach einem Klick beendet sonst das ganze Programm (Fehlerfang.cs)
+            Fehlerfang.Install();
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

@@ -43,6 +43,7 @@ All options for running without questions (`--mode api --asr 1.7b --tts 0.6b --y
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.539** Windows companion: the window stays open after a click, an error after a click no longer ends the program (error log and notification), build error since V01.1.372 fixed so updates arrive again
 - **V01.1.538** Reverse proxy in Docker on the Pi: Settings → Security → Reverse proxy also takes the proxy's Docker network; the Pi itself as sender counts as outside
 - **V01.1.537** Faster real-time answers, packages B and C: weather and appointments with a time phrase in one round, data fetched beside the first model round and already at the speaking pause, "Use the tone" ends listening earlier by Smart Turn, preparation timed per stage
 - **V01.1.536** Faster real-time answers, package A: speed test under Status → Checks, the panel's preparation in the waiting times, faster first words in the basic set, a smaller first audio block for the first piece of an answer
@@ -52,7 +53,6 @@ All options for running without questions (`--mode api --asr 1.7b --tts 0.6b --y
 - **V01.1.532** Mischbetrieb "ganz": hearing and speaking on the DGX Spark go off too, the Pi hears with Parakeet and speaks with the Pi voice
 - **V01.1.531** Alzeo: classification (System One) through Alzeo while the own model is off, and the quality test checks Alzeo's running lane
 - **V01.1.530** Fix Mischbetrieb: quality test and service check say that the own language model is off instead of failing every question; no own-model checks while Mischbetrieb is on
-- **V01.1.529** Fix Mischbetrieb: a Base main voice stays a Base voice (Qwen3-TTS 0.6B Base), so own voices keep speaking; mail sorting asks the foreign model service instead of the switched-off own model
 
 
 
