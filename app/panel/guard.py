@@ -10,8 +10,9 @@ kept; such a browser also passes the lock of its address), so a stranger guessin
 the owner out at home or on the phone. A correct login clears the counter. Kept in STATE/guard.json, so a restart of the panel does not reset the count; the
 kept entries are pruned and capped (MAX_KEYS), so made-up names and changing addresses cannot grow it.
 
-Reverse proxy: X-Forwarded-For is only taken from the addresses in panel.trusted_proxies, or from a
-proxy on this host (loopback) while that list is empty. Any other device could otherwise claim to be
+Reverse proxy: X-Forwarded-For is only taken from the addresses in panel.trusted_proxies (also a Docker
+network on this host, for a proxy in a container: proxy_entry), or from a proxy on this host (loopback) while that
+list is empty. Any other device could otherwise claim to be
 any address and get around the lockout.
 
 Foreign pages: a page from another site (also another port on the same host, e.g. another web app
@@ -114,6 +115,47 @@ def _proxies():
         return []
 
 
+# A reverse proxy in Docker on the panel's computer (Dominik 2026-12-03, the proxy moved from the NAS onto the Pi):
+# its address in the Docker network can change with every restart, so panel.trusted_proxies also takes such a
+# network. Only one inside DOCKER_NETS and at most DOCKER_HOSTS addresses large: a home network (192.168.x.x,
+# 10.x.x.x) never fits in, else every device there could name any sender.
+DOCKER_NETS = (ipaddress.ip_network("172.16.0.0/12"),)
+DOCKER_PREFIX = 16      # a network /16 or smaller (Docker's own default size)
+
+
+def proxy_entry(x):
+    """One entry of panel.trusted_proxies: an IP address, or a Docker network (see DOCKER_NETS). The entry as
+    ip_address or ip_network, None when it is neither."""
+    x = str(x or "").strip()
+    try:
+        return ipaddress.ip_address(x)
+    except ValueError:
+        pass
+    try:
+        net = ipaddress.ip_network(x, strict=True)
+    except ValueError:
+        return None
+    if net.version == 4 and net.prefixlen >= DOCKER_PREFIX and any(net.subnet_of(d) for d in DOCKER_NETS):
+        return net
+    return None
+
+
+def is_proxy(addr, proxies=None):
+    """The address is one of the reverse proxies the admin listed (panel.trusted_proxies), also inside a listed
+    Docker network."""
+    try:
+        ip = ipaddress.ip_address(str(addr or "").split("%")[0])
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    for x in (_proxies() if proxies is None else proxies):
+        e = proxy_entry(x)
+        if e is not None and (ip in e if isinstance(e, ipaddress.IPv4Network) else ip == e):
+            return True
+    return False
+
+
 def client_ip(request):
     """The browser's address. Behind a reverse proxy in the LAN (the direct peer is a private or
     loopback address) the proxy's X-Forwarded-For says who it is, else every user would share the
@@ -133,7 +175,7 @@ def forward_trusted(request):
     peer = (request.client.host if request.client else "") or "?"
     proxies = _proxies()
     if proxies:
-        return peer in proxies
+        return is_proxy(peer, proxies)
     try:
         if ipaddress.ip_address(peer).is_loopback:
             return True

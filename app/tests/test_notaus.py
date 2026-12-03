@@ -128,6 +128,38 @@ class Where(Base):
         self.assertFalse(notaus.at_home(request("192.168.178.40", {"x-forwarded-for": "8.8.8.8"})))
         self.assertTrue(notaus.at_home(request("192.168.178.40", {"x-forwarded-for": "192.168.178.30"})))
 
+    def test_proxy_in_docker_on_this_computer(self):
+        """A reverse proxy in Docker on the panel's computer (Dominik 2026-12-03): its Docker network can be listed,
+        a home network cannot; the senders it names count as home only if they are not this computer or the proxy."""
+        import guard
+        self.assertIsNotNone(guard.proxy_entry("172.18.0.0/16"))
+        self.assertIsNotNone(guard.proxy_entry("172.18.0.0/24"))
+        self.assertIsNotNone(guard.proxy_entry("192.168.178.21"))
+        for bad in ("192.168.178.0/24", "10.0.0.0/8", "172.16.0.0/12", "0.0.0.0/0", "172.18.0.1/16", "fd00::/64", "x"):
+            self.assertIsNone(guard.proxy_entry(bad), bad)
+        set_panel(trusted_proxies=["172.18.0.0/16"])
+        self.assertTrue(guard.is_proxy("172.18.0.7"))
+        self.assertFalse(guard.is_proxy("172.19.0.7"))
+        self.assertFalse(guard.is_proxy("192.168.178.30"))
+        # the container gets another address after a restart: still the proxy, its sender decides
+        self.assertFalse(notaus.at_home(request("172.18.0.9", {"x-forwarded-for": "93.184.216.34"})))
+        self.assertTrue(notaus.at_home(request("172.18.0.9", {"x-forwarded-for": "192.168.178.30"})))
+        self.assertEqual(guard.client_ip(request("172.18.0.9", {"x-forwarded-for": "93.184.216.34"})), "93.184.216.34")
+        # without headers the proxy is outside; another container that is not listed may not name a sender
+        self.assertFalse(notaus.at_home(request("172.18.0.9")))
+        self.assertFalse(notaus.at_home(request("172.19.0.9", {"x-forwarded-for": "192.168.178.30"})))
+        self.assertEqual(guard.client_ip(request("172.19.0.9", {"x-forwarded-for": "93.184.216.34"})), "172.19.0.9")
+        # what the proxy sees as its Docker gateway or loopback (IPv6 through docker-proxy, a tunnel) stays outside
+        self.assertFalse(notaus.at_home(request("172.18.0.9", {"x-forwarded-for": "172.18.0.1"})))
+        self.assertFalse(notaus.at_home(request("172.18.0.9", {"x-forwarded-for": "127.0.0.1"})))
+        self.assertFalse(notaus.at_home(request("127.0.0.1", {"x-forwarded-for": "::1"})))
+        set_panel(trusted_proxies=[])
+        self.assertFalse(notaus.at_home(request("127.0.0.1", {"x-forwarded-for": "127.0.0.1"})))
+        # this computer's own address named by the proxy is not a device at home
+        own = sorted(str(a) for a in netguard.own_addresses() if a.version == 4 and a.is_private and not a.is_loopback)
+        if own:
+            self.assertFalse(notaus.at_home(request("127.0.0.1", {"x-forwarded-for": own[0]})))
+
     def test_gate_by_stage(self):
         self.assertIsNone(notaus.gate(request("93.184.216.34")))
         notaus.trigger(1, "x", "", "panel")

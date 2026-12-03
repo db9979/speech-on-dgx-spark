@@ -236,7 +236,7 @@ SEITEN = {
     },
     # ------------------------------------------------------------------ middleware (panel.py, notaus.py)
     "middleware": {
-        "stand": "778430916b",
+        "stand": "ed96f0d82e",
         "bezug": {
             "panel.slow_reads": ["s2"], "panel.emergency": ["s3", "s4"], "notaus.at_home": ["s5"],
             "panel.sessions": ["s7", "s11", "s12"], "guard.same_origin": ["s7"], "panel._may_upload": ["s8"],
@@ -294,10 +294,12 @@ SEITEN = {
             S("s5", "frage", ("Von außen?", "From outside?"),
               ("nicht im Heimnetz", "not in the home network"),
               ("Im Heimnetz ist nur, wer eine private Adresse hat und nicht über einen Proxy kommt, oder über einen "
-               "eingetragenen Proxy, der eine private Adresse meldet. Ab Notaus-Stufe {notaus.STAGE.aussen} bekommt "
+               "eingetragenen Proxy (auch sein Docker-Netz), der eine private Adresse meldet, die nicht dieser Rechner, "
+               "Loopback oder das Netz des Proxys ist. Ab Notaus-Stufe {notaus.STAGE.aussen} bekommt "
                "alles von außen nur noch die Seite und den Notaus-Stand.",
                "In the home network is only who has a private address and does not come through a proxy, or comes "
-               "through a listed proxy that reports a private address. From kill switch stage "
+               "through a listed proxy (also its Docker network) that reports a private address which is not this "
+               "computer, loopback or the proxy's network. From kill switch stage "
                "{notaus.STAGE.aussen} everything from outside only gets the page and the kill switch state."),
               ("stop", "ja", ("Von außen gesperrt (503)", "Blocked from outside (503)"))),
             S("s6", "frage", ("Alles still?", "All quiet?"),
@@ -669,6 +671,14 @@ SEITEN = {
                  "Sperre umgehen.",
                  "X-Forwarded-For only counts from a listed proxy (or one on the Spark itself while none is listed). "
                  "Otherwise any device could claim another address and get around the lock."),
+                ("Ein Proxy in Docker auf dem Rechner des Panels darf mit seinem Docker-Netz eingetragen werden "
+                 "(guard.proxy_entry: nur in 172.16.0.0/12, /16 oder kleiner), ein Heimnetz nie. "
+                 "Nennt der Proxy als Absender diesen Rechner selbst, Loopback oder sein eigenes Netz, gilt das als "
+                 "„von außen“ (notaus._behind_proxy_home): so sieht er Absender über IPv6 oder einen Tunnel.",
+                 "A proxy in Docker on the panel's computer may be listed with its Docker network (guard.proxy_entry: "
+                 "only inside 172.16.0.0/12, /16 or smaller), a home network never. When the "
+                 "proxy names this computer itself, loopback or its own network as sender, that counts as outside "
+                 "(notaus._behind_proxy_home): that is how it sees senders over IPv6 or a tunnel."),
             ]),
             (("Abmelden", "Logging out"), [
                 ("Ein abgemeldetes Cookie wird auch auf dem Server ungültig, eine Kopie davon geht nicht mehr. "

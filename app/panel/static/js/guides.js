@@ -2573,12 +2573,12 @@ const GUIDES=[
  fix:[['„addresses in the home network are off“: diesen Haken setzen. Home Assistant braucht ihn nicht.','"addresses in the home network are off": tick this box. Home Assistant does not need it.']]},
 {id:'proxies',grp:'sec',sw:'panel.trusted_proxies',t:['Reverse Proxy','Reverse proxy'],
  what:[['Sagt dem Spark, welchem Gerät er die echte Absender-Adresse glauben darf. Dann greift die Sperre nach falschen Passwörtern pro Absender.','Tells the Spark which device it may believe about the real sender address. Then the lock after wrong passwords works per sender.']],
- need:[['Die Adresse deines Reverse Proxys im Heimnetz.','The address of your reverse proxy on the home network.']],
- setup:[['Admin: Einstellungen → Sicherheit → Adressen des Reverse-Proxys, z. B. 192.168.1.10.','Admin: Settings → Security → Reverse proxy addresses, e.g. 192.168.1.10.']],
+ need:[['Die Adresse deines Reverse Proxys im Heimnetz, bei einem Proxy in Docker auf dem Rechner des Panels sein Docker-Netz.','The address of your reverse proxy on the home network, for a proxy in Docker on the panel\'s computer its Docker network.']],
+ setup:[['Admin: Einstellungen → Sicherheit → Adressen des Reverse-Proxys, z. B. 192.168.1.10. Proxy in Docker auf dem Pi: sein Docker-Netz, z. B. 172.18.0.0/16 (docker network inspect zeigt es); Proxy im Host-Netz: 127.0.0.1 oder die Adresse des Pi.','Admin: Settings → Security → Reverse proxy addresses, e.g. 192.168.1.10. Proxy in Docker on the Pi: its Docker network, e.g. 172.18.0.0/16 (docker network inspect shows it); proxy in the host network: 127.0.0.1 or the Pi\'s address.']],
  say:[['Nichts zu sagen.','Nothing to say.']],
  out:NOTHING_OUT,
  off:[['Feld leeren.','Clear the field.']],
- fix:[['Danach kein Zugriff über den Proxy: Adresse prüfen, die der Proxy im Heimnetz hat (nicht die öffentliche).','No access through the proxy afterwards: check the proxy\'s home network address (not the public one).']]},
+ fix:[['Danach kein Zugriff über den Proxy: Adresse prüfen, die der Proxy im Heimnetz hat (nicht die öffentliche). Welche Adresse ankommt, nennt das Panel-Log in der Zeile „X-Forwarded-For from … ignored“.','No access through the proxy afterwards: check the proxy\'s home network address (not the public one). The panel log names the address that arrives in the line "X-Forwarded-For from … ignored".']]},
 ];
 // ---------------------------------------------------------------- rendering
 const gT=p=>Array.isArray(p)?t(p[0],p[1]):p;

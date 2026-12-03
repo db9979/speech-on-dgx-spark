@@ -350,7 +350,7 @@ def is_local(request):
     if any(request.headers.get(h) for h in PROXY_HEADERS):
         return False
     peer = (request.client.host if request.client else "") or ""
-    if peer in guard._proxies():
+    if guard.is_proxy(peer):
         return False
     try:
         ip = ipaddress.ip_address(peer)

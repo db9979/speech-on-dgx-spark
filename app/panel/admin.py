@@ -655,17 +655,6 @@ def _tidy(cfg, known):
     return cfg
 
 
-def _is_ip(x):
-    import ipaddress
-    try:
-        ipaddress.ip_address(x)
-        return True
-    except ValueError:
-        return False
-
-
-
-
 def validate(new):
     old = load_config()
     with open(DEFAULTS) as f:
@@ -867,8 +856,8 @@ def validate(new):
     if not isinstance(td, int) or isinstance(td, bool) or not 7 <= td <= 90:
         raise HTTPException(400, "trust_days must be 7..90")
     tp = new["panel"].get("trusted_proxies", [])
-    if not isinstance(tp, list) or len(tp) > 10 or not all(isinstance(x, str) and _is_ip(x) for x in tp):
-        raise HTTPException(400, "trusted_proxies: a list of up to 10 IP addresses")
+    if not isinstance(tp, list) or len(tp) > 10 or not all(isinstance(x, str) and guard.proxy_entry(x) is not None for x in tp):
+        raise HTTPException(400, "trusted_proxies: a list of up to 10 IP addresses or Docker networks (172.16.0.0/12, /16 or smaller)")
     if not isinstance(new["panel"].get("https_port"), int):
         raise HTTPException(400, "https_port must be a number, 0 = off")
     if new["panel"]["https_port"]:

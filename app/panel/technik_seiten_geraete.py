@@ -1088,7 +1088,7 @@ SEITEN = {
 
     # ------------------------------------------------------------------ MCP-Programme
     "mcpc": {
-        "stand": "73184052de",
+        "stand": "cdedde80ab",
         "bezug": {
             "mcpserver.MAX_CONNS": ["s3"], "mcpserver.mcp_post": ["s1"], "mcpserver.origin_ok": ["s2"],
             "mcpserver.check_conn": ["s3"], "mcpserver.is_local": ["s4"], "mcpserver.find": ["s3"],
@@ -1143,10 +1143,10 @@ SEITEN = {
             S("s4", "frage", ("Heimnetz-Schlüssel von außen?", "Home network key from outside?"),
               ("„lokal“ nur ohne Proxy", "„lokal“ only without a proxy"),
               ("Ein Schlüssel „lokal“ gilt nur, wenn die Gegenstelle eine private Adresse ist, kein Proxy-Kopf in der "
-               "Anfrage steht und sie keiner der eingetragenen Reverse Proxys ist. „extern“ geht nur mit dem Schalter "
+               "Anfrage steht und sie keiner der eingetragenen Reverse Proxys ist (auch nicht in einem eingetragenen Docker-Netz). „extern“ geht nur mit dem Schalter "
                "des Admins.",
                "A „lokal“ key only works when the peer is a private address, no proxy header is in the request and it "
-               "is none of the listed reverse proxies. „extern“ only works with the admin's switch."),
+               "is none of the listed reverse proxies (nor inside a listed Docker network). „extern“ only works with the admin's switch."),
               ("stop", "ja", ("Abgelehnt (403)", "Refused (403)"))),
             S("s5", "frage", ("Mein Notaus oder Profil gesperrt?", "My kill switch or profile blocked?"),
               ("Schalter je Profil", "switch per profile"),

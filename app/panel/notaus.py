@@ -42,6 +42,7 @@ import threading
 import time
 
 import guard
+import netguard
 from common import STATE, write_json
 
 FILE = os.path.join(STATE, "notaus.json")
@@ -383,19 +384,37 @@ def _private(text):
     return (ip.is_private or ip.is_loopback) and not ip.is_unspecified and not ip.is_link_local
 
 
+def _behind_proxy_home(ip):
+    """The sender a trusted proxy names is a device in the home network: private, but not this computer itself
+    nor a proxy's own network. A proxy in Docker on this computer sees some outside senders as the Docker gateway
+    or loopback (IPv6 through docker-proxy, a tunnel on this computer); those stay outside."""
+    if not _private(ip):
+        return False
+    try:
+        a = ipaddress.ip_address(str(ip).split("%")[0])
+        if a.version == 6 and a.ipv4_mapped:
+            a = a.ipv4_mapped
+        if a.is_loopback or guard.is_proxy(a):
+            return False
+        return a not in netguard.own_addresses()
+    except ValueError:
+        return False
+
+
 def at_home(request):
     """The browser or device is in the home network. Through a reverse proxy only when the proxy is trusted
-    (panel.trusted_proxies, or one on this host) and says the browser behind it is in the home network; a
-    listed proxy without that, or forwarding headers from anyone else, count as outside."""
+    (panel.trusted_proxies, or one on this host) and says the browser behind it is in the home network (not this
+    computer itself, _behind_proxy_home); a listed proxy without that, or forwarding headers from anyone else,
+    count as outside."""
     peer = (request.client.host if request.client else "") or ""
     if not _private(peer):
         return False
     forwarded = any(request.headers.get(h) for h in _PROXY_HEADERS)
     if not forwarded:
-        return peer not in guard._proxies()
+        return not guard.is_proxy(peer)
     if not request.headers.get("x-forwarded-for") or not guard.forward_trusted(request):
         return False
-    return _private(guard.client_ip(request))
+    return _behind_proxy_home(guard.client_ip(request))
 
 
 # What still answers while the Notaus is on (everything else gets 503 with the stage):

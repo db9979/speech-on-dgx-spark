@@ -6788,6 +6788,14 @@
 "titel": "Tonfall nutzen und Vorbereitung je Stufe",
 "text": "Funktionen → Satzende am Tonfall → „Tonfall nutzen“ einschalten (mit Natürlicher Sprecherwechsel). Einen kurzen Satz ohne Schlusswort sprechen: das Zuhören endet sofort nach der Pause. Einen Satz mit hörbar offenem Ende sprechen und kurz absetzen: das Zuhören wartet länger. Ohne den Schalter ändert sich nichts. Logs → Anfragen: am Schritt „Panel-Vorbereitung“ stehen die Sekunden je Stufe (s_eingang …); der Tempo-Test zeigt die Mitte je Stufe.",
 "thread": "Echtzeit-Antworten deutlich schneller machen"
+},
+{
+"id": "P979",
+"v": 1538,
+"titel": "Reverse Proxy in Docker auf dem Pi",
+"text": "Einstellungen → Sicherheit → Reverse Proxy: das Docker-Netz des Proxys eintragen (z. B. 172.18.0.0/16, siehe docker network inspect), speichern; 192.168.178.0/24 wird abgelehnt. Von unterwegs (Mobilfunk) über die Proxy-Adresse anmelden: Zustand → Live zeigt die Anfrage unter „Über das Internet“, das Panel-Log hat keine Zeile „X-Forwarded-For from … ignored“ mehr. Im Heimnetz direkt über :31443 gilt das Gerät weiter als zu Hause.",
+"thread": "Proxy auf dem Pi einbinden",
+"wichtig": true
 }
 ]
 }
