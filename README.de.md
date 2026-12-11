@@ -43,6 +43,7 @@ Alle Optionen ohne Rückfragen (`--mode api --asr 1.7b --tts 0.6b --yes` …) st
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.540** Sicherheits-Update ohne Claude: filelock 4.2.7 → 4.5.1 (bekannte Lücke laut OSV geschlossen)
 - **V01.1.539** Begleiter Windows: das Fenster bleibt nach einem Klick offen, ein Fehler nach einem Klick beendet das Programm nicht mehr (Fehlerprotokoll und Hinweis), Bau-Fehler seit V01.1.372 behoben, damit wieder Updates kommen
 - **V01.1.538** Reverse Proxy in Docker auf dem Pi: unter Einstellungen → Sicherheit → Reverse Proxy geht auch das Docker-Netz des Proxys; der Pi selbst als Absender gilt als von außen
 - **V01.1.537** Echtzeit-Antworten, Pakete B und C: Wetter und Termine mit Zeitangabe in einer Runde, Daten neben der ersten Modellrunde und schon an der Sprechpause, „Tonfall nutzen“ beendet das Zuhören nach Smart Turn früher, Vorbereitung je Stufe gemessen
@@ -52,7 +53,6 @@ Alle Optionen ohne Rückfragen (`--mode api --asr 1.7b --tts 0.6b --yes` …) st
 - **V01.1.533** Fix Anzeigen mit fremdem Modell-Dienst: die Kachel Sprachmodell zeigt den Dienst, der antwortet, die Modelle-Seite den jetzt freien Speicher samt fremdem Dienst auf tars, Entwurfsmodelle werden nicht mehr als neues Sprachmodell angeboten
 - **V01.1.532** Mischbetrieb „ganz“: auch Hören und Sprechen auf dem DGX Spark gehen aus, der Pi hört mit Parakeet und spricht mit der Pi-Stimme
 - **V01.1.531** Alzeo: Einordnung (System One) über Alzeo, solange das eigene Modell aus ist, und der Qualitätstest prüft Alzeos laufende Lane
-- **V01.1.530** Fix Mischbetrieb: Qualitätstest und Dienst prüfen sagen, dass das eigene Sprachmodell aus ist, statt jede Frage als Fehler zu zählen; keine Prüfungen des eigenen Modells im Mischbetrieb
 
 
 

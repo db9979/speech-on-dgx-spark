@@ -43,6 +43,7 @@ All options for running without questions (`--mode api --asr 1.7b --tts 0.6b --y
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.540** Security update without Claude: filelock 4.2.7 → 4.5.1 (known hole according to OSV closed)
 - **V01.1.539** Windows companion: the window stays open after a click, an error after a click no longer ends the program (error log and notification), build error since V01.1.372 fixed so updates arrive again
 - **V01.1.538** Reverse proxy in Docker on the Pi: Settings → Security → Reverse proxy also takes the proxy's Docker network; the Pi itself as sender counts as outside
 - **V01.1.537** Faster real-time answers, packages B and C: weather and appointments with a time phrase in one round, data fetched beside the first model round and already at the speaking pause, "Use the tone" ends listening earlier by Smart Turn, preparation timed per stage
@@ -52,7 +53,6 @@ All options for running without questions (`--mode api --asr 1.7b --tts 0.6b --y
 - **V01.1.533** Fix displays with a foreign model service: the language model tile shows the service that answers, the models page the memory free now with the foreign service on tars, draft models are no longer offered as a new language model
 - **V01.1.532** Mischbetrieb "ganz": hearing and speaking on the DGX Spark go off too, the Pi hears with Parakeet and speaks with the Pi voice
 - **V01.1.531** Alzeo: classification (System One) through Alzeo while the own model is off, and the quality test checks Alzeo's running lane
-- **V01.1.530** Fix Mischbetrieb: quality test and service check say that the own language model is off instead of failing every question; no own-model checks while Mischbetrieb is on
 
 
 
