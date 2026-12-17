@@ -180,6 +180,13 @@ class Ersatz(unittest.TestCase):
         with unittest.mock.patch("time.monotonic", return_value=1000 + endpunkte.GONE + 5):
             self.assertEqual(endpunkte.eintrag("asr", self.path)["url"], self.haupt)
 
+    def test_a_good_last_look_is_never_gone_when_the_looks_stop(self):
+        """The looks stop (a panel ends, a slow round): the last good look stays good, no Notbetrieb by itself
+        (V01.1.541, GitHub red: every chat answer was „Der Spark macht gerade Pause.“ for a minute after a test panel)."""
+        self.tick(1000, True)
+        for t in (1000 + endpunkte.GONE + 1, 1000 + 2 * endpunkte.GONE, 1000 + 4 * endpunkte.LOOK_S + endpunkte.GONE - 1):
+            self.assertFalse(endpunkte.weg_url(self.haupt, t), t)
+
     def test_an_ersatz_that_is_gone_too_does_not_take_over(self):
         self.tick(1000, False, False)
         self.tick(1000 + endpunkte.GONE + 1, False, False)

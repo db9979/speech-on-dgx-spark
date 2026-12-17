@@ -424,10 +424,11 @@ def _alle_adressen(alle):
 
 
 def weg_url(base, now=None):
-    """True when this address was looked at lately and has not answered for GONE seconds."""
+    """True when this address was looked at lately, its last look failed and it has not answered for GONE seconds
+    (a good last look is never gone, even when the looks stopped: V01.1.541, the test panels' loops end with them)."""
     now = time.monotonic() if now is None else now
     st = STATUS.get(base)
-    if not st:
+    if not st or st.get("ok", True):
         return False
     return now - st.get("t", 0) < 4 * LOOK_S + GONE and now - st.get("ok_t", 0) > GONE
 

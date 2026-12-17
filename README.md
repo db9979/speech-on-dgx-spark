@@ -36,6 +36,7 @@ All options are in [Installation in detail](docs/en/installation.md).
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.542** RED FIX 2: an endpoint only counts as gone when it did not answer at the last look
 - **V01.1.541** RED FIX: a new test loaded the test helpers twice; guard and rule added
 - **V01.1.540** Models only through OpenAI-compatible endpoints in the home network (Settings → Endpoints), a hard cut without taking over old addresses; the music endpoint is optional, Parakeet and the Pi voice stand in; the own model computer with its console, Wärter, Werkstatt, clients, foreign model services, own voices, GPU cap and attack probe is gone
 - **V01.1.539** Windows companion: the window stays open after a click, an error after a click no longer ends the program (error log and notification), build error since V01.1.372 fixed so updates arrive again
@@ -45,7 +46,6 @@ All options are in [Installation in detail](docs/en/installation.md).
 - **V01.1.535** Fix live overview: resting services show grey instead of "not answering", old outages no longer stick, outages from yesterday with their date
 - **V01.1.534** RED FIX: a self-test starts every test with a fresh minute instead of wobbling at the rate limit
 - **V01.1.533** Fix displays: the language model tile shows the service that answers; draft models are no longer offered as a new language model
-- **V01.1.532** Listening and speaking can move to the Pi entirely: Parakeet listens, the Pi voice speaks
 
 All versions: [CHANGELOG.md](CHANGELOG.md)
 
