@@ -36,6 +36,7 @@ Alle Optionen stehen in [Installation im Detail](docs/de/installation.md).
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.541** ROT-FIX: ein neuer Test lud die Test-Hilfen doppelt; Wächter und Regel dazu
 - **V01.1.540** Modelle nur noch über OpenAI-kompatible Endpunkte im Heimnetz (Einstellungen → Endpunkte), harter Schnitt ohne Übernahme alter Adressen; Musik-Endpunkt optional, Parakeet und Pi-Stimme springen ein; der eigene Modell-Rechner mit Konsole, Wärter, Werkstatt, Clients, fremden Modell-Diensten, eigenen Stimmen, GPU-Grenze und Angriffsprobe ist entfernt
 - **V01.1.539** Begleiter Windows: das Fenster bleibt nach einem Klick offen, ein Fehler nach einem Klick beendet das Programm nicht mehr (Fehlerprotokoll und Hinweis), Bau-Fehler seit V01.1.372 behoben, damit wieder Updates kommen
 - **V01.1.538** Reverse Proxy in Docker auf dem Pi: unter Einstellungen → Sicherheit → Reverse Proxy geht auch das Docker-Netz des Proxys; der Pi selbst als Absender gilt als von außen
@@ -45,7 +46,6 @@ Alle Optionen stehen in [Installation im Detail](docs/de/installation.md).
 - **V01.1.534** ROT-FIX: ein Selbsttest startet jeden Test mit einer frischen Minute, statt am Rate-Limit zu wackeln
 - **V01.1.533** Fix Anzeigen: die Kachel Sprachmodell zeigt den Dienst, der antwortet; Entwurfsmodelle werden nicht mehr als neues Sprachmodell angeboten
 - **V01.1.532** Hören und Sprechen können ganz an den Pi gehen: Parakeet hört, die Pi-Stimme spricht
-- **V01.1.531** Einordnung (System One) über einen anderen Dienst, solange das eigene Modell aus ist, und der Qualitätstest prüft diesen Dienst
 
 Alle Versionen: [CHANGELOG.md](CHANGELOG.md)
 

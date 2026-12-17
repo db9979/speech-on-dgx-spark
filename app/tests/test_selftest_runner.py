@@ -316,3 +316,17 @@ class Runner(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OneHelpers(unittest.TestCase):
+    """GitHub runs many test modules in one process: a module that imports `helpers` instead of `tests.helpers` loads
+    a second copy, which makes a new test folder and fake services under every module already loaded (V01.1.540 red)."""
+
+    def test_every_module_takes_tests_helpers(self):
+        bad = []
+        for name in sorted(os.listdir(os.path.join(APP, "tests"))):
+            if name.startswith("test_") and name.endswith(".py"):
+                with open(os.path.join(APP, "tests", name), encoding="utf-8") as f:
+                    if re.search(r"^\s*(import helpers\b|from helpers import)", f.read(), re.M):
+                        bad.append(name)
+        self.assertEqual(bad, [], "take `from tests import helpers`")

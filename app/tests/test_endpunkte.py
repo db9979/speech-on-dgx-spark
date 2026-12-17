@@ -16,14 +16,11 @@ import io
 import json
 import os
 import stat
-import sys
 import tempfile
 import unittest
 import unittest.mock
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import helpers  # noqa: E402  (sets up the test folder and the fake services)
+from tests import helpers   # one copy of the test folder for every module (never `import helpers`: a second copy)
 
 from fastapi.testclient import TestClient  # noqa: E402
 
