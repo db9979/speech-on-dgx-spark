@@ -548,6 +548,19 @@ class AntwortPruefen(Base):
         self.assertEqual(befund.diagnose(case)[0]["k"], "erfunden")
         helpers.set_config(berater=False)
 
+    def test_check_reads_the_panels_own_tool_calls(self):
+        """Issue 22 in spark-meldungen: today's appointments came from "calendar_events (Panel)" (the panel's direct
+        read before the model) and never reached the check, so the right answer about them counted as made up."""
+        calls = [{"name": "calendar_events (Panel)", "args": "{}", "result": "Do 17.12. 08:30–11:30: Arbeiten"},
+                 {"name": "calendar_events", "args": "{}", "result": "Do 24.12. 12:00–12:15: deBug & Coffee"},
+                 {"name": "Nachfrage (Panel)", "args": "", "result": "gefragt"},
+                 {"name": "Antwort-Prüfung", "args": "", "result": "x"},
+                 {"name": "home_assistant_states (Panel)", "args": "", "result": ""}]
+        self.assertEqual(systemone.check_results(calls), ["Do 17.12. 08:30–11:30: Arbeiten",
+                                                          "Do 24.12. 12:00–12:15: deBug & Coffee"])
+        self.assertEqual(systemone.check_results([{"name": "Bild ändern (Panel)", "result": "gestartet"}]), [])
+        self.assertEqual(len(systemone.check_results([{"name": "wikipedia", "result": "x"}] * 6)), 4)
+
     def test_check_sees_the_whole_briefing(self):
         """Issue 13 in spark-meldungen: the weather stood after 800 characters of the briefing's result (the note about
         text from outside included) and never reached the check; a right answer counted as made up."""

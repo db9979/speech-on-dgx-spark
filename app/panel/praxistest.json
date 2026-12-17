@@ -6895,6 +6895,13 @@
 "text": "A: Update. Unter Einstellungen → Endpunkte ist nichts eingetragen (harter Schnitt): der Assistent sagt bei einer Frage, dass das Sprachmodell nicht eingerichtet ist. B: Beim Sprachmodell die Adresse deines OpenAI-kompatiblen Dienstes eintragen (z. B. http://192.168.178.171:30001/v1, mit Schlüssel falls nötig), speichern, „Prüfen“: grün mit ms. Eine Frage im Chat wird beantwortet. C: Spracherkennung und Sprachausgabe genauso eintragen und prüfen; bei der Sprachausgabe die Stimme aus der Liste wählen. Am Mikrofon sprechen: Antwort kommt gesprochen. D: Optional einen Ersatz-Endpunkt eintragen, dann den Hauptdienst kurz stoppen: nach etwa 30 Sekunden antwortet der Ersatz (bei Hören und Sprechen ohne Ersatz springen Parakeet und Pi-Stimme ein, wenn eingeschaltet). E: Zustand → Überblick zeigt Zuhören, Sprechen und Sprachmodell mit „antwortet“; nirgends steht noch tars, DGX oder Modell-Rechner. Der Schlüssel erscheint nirgends auf der Seite.",
 "thread": "Spark ablösen durch OpenAI-kompatible Endpunkte",
 "wichtig": true
+},
+{
+"id": "P982",
+"v": 1543,
+"titel": "Antwort-Prüfung sieht auch direkt abgerufene Termine",
+"text": "A: Update. Mit Antworten im Hintergrund prüfen und Nicht belegte Antworten markieren an, im Chat am Panel fragen: „Was habe ich heute vor?“ oder „Was habe ich am Donnerstag vor?“ (an einem Donnerstag). B: Die Antwort nennt die Termine aus dem Kalender. Es erscheint kein „Nicht belegt, bitte prüfen“ und keine neue Meldung „Die Antwort-Prüfung hält diese Antwort für nicht belegt“. C: Logs → Anfragen zeigt den Schritt „calendar_events (Panel)“.",
+"thread": "Fehler und Wünsche als Issue melden"
 }
 ]
 }

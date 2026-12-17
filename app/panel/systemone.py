@@ -462,6 +462,15 @@ def check_state(ask_text, said, results):
     return head + mid + tail
 
 
+# Issue 22 in spark-meldungen (2026-12-17): a tool the panel calls itself before the model (chat_modell: direct reads,
+# name "calendar_events (Panel)") did not match TOOL_NAME, so today's appointments never reached the check and the
+# right answer about them counted as made up. The panel's own notes ("Nachfrage (Panel)") stay out: no tool name.
+def check_results(calls):
+    """The tool results the check reads: those of real tools, also when the panel called them itself; at most four."""
+    return [str(c.get("result") or "") for c in calls or [] if isinstance(c, dict)
+            and TOOL_NAME.fullmatch(str(c.get("name")).removesuffix(" (Panel)")) and c.get("result")][:4]
+
+
 def check_later(ccfg, tr, who, ask_text, said, calls, outside=False, client="", aid=None):
     """Antworten im Hintergrund prüfen: schedules check_answer after a finished answer; never raises, never waits.
     Returns the id of the answer's mark (Nicht belegte Antworten markieren) when the page may ask for the result
@@ -476,8 +485,7 @@ def check_later(ccfg, tr, who, ask_text, said, calls, outside=False, client="", 
         angriff = bool(outside) and features.allowed("helferangriff", who["id"], ccfg)
         if not (quality or angriff):
             return None
-        results = [str(c.get("result") or "") for c in calls or [] if isinstance(c, dict)
-                   and TOOL_NAME.fullmatch(str(c.get("name"))) and c.get("result")][:4]
+        results = check_results(calls)
         if not results or not str(said or "").strip() or "[Codewort]" in str(ask_text or ""):
             return None
         mid = mark_start(who["id"]) if quality and features.allowed("unbelegt", who["id"], ccfg) else None
