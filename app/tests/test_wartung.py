@@ -2,7 +2,8 @@
 
 Off without the admin's switch; only admins start and end it; a question during a pause of the language model gets
 the fixed sentence at once and the model is never asked; background work on the model waits and runs afterwards;
-the Dienst-Wächter and the watchdog leave a paused part alone until its time is over; at the end of the time the
+the Dienst-Wächter leaves a paused part alone until its time is over; a part whose endpoint is gone counts as paused
+(Notbetrieb) unless this computer's stand-in hears or speaks for it; at the end of the time the
 pause ends only after OK_N good checks, else it stays, the admins get one push and the Dienst-Wächter counts again;
 a damaged file is no pause; the shell command; Live shows the part as paused; the Notaus is never touched.
 No test depends on the wall clock: times are passed in or taken relative to now.
@@ -27,7 +28,6 @@ import panel  # noqa: E402
 import dienstwacht  # noqa: E402
 import esp32  # noqa: E402
 import guard  # noqa: E402
-import health  # noqa: E402
 import live  # noqa: E402
 import notaus  # noqa: E402
 import push  # noqa: E402
@@ -179,18 +179,13 @@ class Background(Base):
 
 
 class Watchers(Base):
-    def test_dienstwacht_and_watchdog_stay_out_until_the_time_is_over(self):
+    def test_dienstwacht_stays_out_until_the_time_is_over(self):
         wartung.start(["asr", "llm"], 30, "main")
         self.assertTrue(dienstwacht._maintained("qwen"))
         self.assertTrue(dienstwacht._maintained("asr"))
         self.assertFalse(dienstwacht._maintained("tts"))
-        restarted = []
-        with mock.patch.object(health, "_restart", lambda *a: restarted.append(a[0])), \
-                mock.patch.object(health, "service_health", mock.AsyncMock(return_value=None)), \
-                mock.patch.object(health, "judge", lambda *a, **k: "antwortet nicht"):
-            run(health.watch_once())
-        self.assertNotIn("ASR", restarted)
-        self.assertIn("TTS", restarted)
+        self.assertTrue(wartung.quiet("asr"))
+        self.assertFalse(wartung.quiet("tts"))
         s = wartung.state()
         wartung._write(dict(s, overdue=True))
         self.assertFalse(dienstwacht._maintained("qwen"), "after its time the Dienst-Wächter counts again")
@@ -243,93 +238,38 @@ class Ending(Base):
         self.assertEqual(run(wartung.tick(T0 + 17 * 60 + 15, answers=check)), "aus")
 
 
-class Auto(Base):
-    """Funktionen → Wartungspause → Automatisch bei Neustart: a restarting unit pauses its part by itself."""
-    def setUp(self):
-        super().setUp()
-        helpers.set_config(wartung_auto=True)
-        wartung._units.clear()
-        self.units = {"speech-spark-llm": ("active", "100"), "speech-spark-tts-engine": ("active", "200")}
-        self.patches = [mock.patch.object(wartung, "watched", lambda: {
-            "llm": ["speech-spark-llm"], "asr": [], "tts": ["speech-spark-tts-engine"]})]
-        for x in self.patches:
-            x.start()
+class Endpunkt(Base):
+    """A part whose endpoint has not answered for endpunkte.GONE seconds counts as paused (Notbetrieb); the Dienst-Wächter
+    is not quiet about it; this computer's stand-in takes over speech recognition and speech output."""
 
-    def tearDown(self):
-        for x in self.patches:
-            x.stop()
-        wartung._units.clear()
-        helpers.set_config(wartung_auto=False)
-        super().tearDown()
+    def gone(self, *arten):
+        import endpunkte
+        alle = {a: {"url": f"http://192.168.178.{40 + i}:8000/v1"} for i, a in enumerate(("llm", "asr", "tts"))}
+        return mock.patch.object(endpunkte, "eintrag", lambda art: alle.get(art)), \
+            mock.patch.object(endpunkte, "weg_url", lambda url, now=None: any(url == alle[a]["url"] for a in arten))
 
-    def look(self, unit):
-        return self.units.get(unit)
+    def test_a_gone_endpoint_pauses_its_part(self):
+        import notbetrieb
+        a, b = self.gone("llm", "tts")
+        with a, b, mock.patch.object(notbetrieb, "spricht", return_value=False):
+            self.assertTrue(wartung.notbetrieb())
+            self.assertTrue(wartung.paused("llm"))
+            self.assertTrue(wartung.paused("tts"))
+            self.assertFalse(wartung.paused("asr"))
+            self.assertFalse(wartung.quiet("llm"), "gone is no pause on purpose: the Dienst-Wächter reports it")
+        a, b = self.gone("tts")
+        with a, b, mock.patch.object(notbetrieb, "spricht", return_value=True):
+            self.assertFalse(wartung.paused("tts"), "the Pi-Stimme speaks instead")
+        a, b = self.gone()
+        with a, b:
+            self.assertFalse(wartung.notbetrieb())
+            self.assertFalse(wartung.paused("llm"))
 
-    def tick(self, now):
-        return run(wartung.auto_tick(now, look=self.look))
-
-    def test_first_look_only_notes(self):
-        self.units["speech-spark-llm"] = ("activating", "100")
-        self.assertEqual(self.tick(T0), [])
-        self.assertFalse(wartung.state()["on"])
-
-    def test_a_restart_pauses_its_part_and_it_ends_once_it_answers(self):
-        self.tick(T0)
-        self.units["speech-spark-llm"] = ("activating", "100")
-        self.assertEqual(self.tick(T0 + 15), ["llm"])
-        s = wartung.state()
-        self.assertEqual((s["parts"], s["channel"], s["by"]), (["llm"], "automatisch", "automatisch"))
-        self.assertEqual(s["until"] - s["since"], wartung.AUTO_MIN * 60)
-        self.assertTrue(wartung.paused("llm"))
-        self.assertFalse(wartung.paused("tts"))
-
-        async def good(part, cfg):
-            return True
-        # still starting: no check, the pause holds
-        self.assertEqual(run(wartung.tick(T0 + 30, answers=good)), "pause")
-        self.units["speech-spark-llm"] = ("active", "900")   # up again, the model loads
-        self.tick(T0 + 45)
-
-        async def bad(part, cfg):
-            return False
-        self.assertEqual(run(wartung.tick(T0 + 60, answers=bad)), "pause")   # loading: no answer yet, nothing overdue
-        self.assertFalse(wartung.state()["overdue"])
-        self.assertEqual(run(wartung.tick(T0 + 75, answers=good)), "pruefen")
-        self.assertEqual(run(wartung.tick(T0 + 90, answers=good)), "aus")
-        self.assertFalse(wartung.state()["on"])
-
-    def test_a_restart_between_two_looks_counts(self):
-        self.tick(T0)
-        self.units["speech-spark-tts-engine"] = ("active", "999")
-        self.assertEqual(self.tick(T0 + 15), ["tts"])
-
-    def test_not_for_our_watchdog_our_update_a_running_pause_or_the_switch_off(self):
-        self.tick(T0)
-        health._restarts["speech-spark-tts-engine"] = [T0]
-        self.units["speech-spark-tts-engine"] = ("activating", "200")
-        self.assertEqual(self.tick(T0 + 15), [])
-        health._restarts.pop("speech-spark-tts-engine", None)
-        self.units["speech-spark-llm"] = ("activating", "100")
-        with mock.patch("update.update_running", lambda: True):
-            self.assertEqual(self.tick(T0 + 30), [])
-        wartung.start(["tts"], 30, "main", now=T0)
-        self.assertEqual(self.tick(T0 + 45), [])
-        self.assertEqual(wartung.state()["parts"], ["tts"])
-        wartung.end("test")
-        helpers.set_config(wartung_auto=False)
-        self.assertEqual(self.tick(T0 + 60), [])
-        self.assertFalse(wartung.state()["on"])
-
-    def test_the_real_unit_list_leaves_out_what_is_no_model(self):
-        for x in self.patches:
-            x.stop()
-        try:
-            w = wartung.watched()
-            self.assertEqual(w["llm"], ["speech-spark-llm", "speech-spark-llmtor"])   # only the own model (qwen38 is gone)
-            self.assertIn("speech-spark-asr-engine", w["asr"])
-        finally:
-            for x in self.patches:
-                x.start()
+    def test_nothing_set_is_not_gone(self):
+        import endpunkte
+        with mock.patch.object(endpunkte, "eintrag", lambda art: None):
+            self.assertFalse(wartung.notbetrieb())
+            self.assertFalse(wartung.paused("llm"))
 
 
 class Speakers(Base):
@@ -475,7 +415,7 @@ class Shown(Base):
         wartung.start(["llm"], 30, "main", now=time.time())
         d = wartung.view()
         self.assertEqual(set(d), {"on", "paused", "parts", "since", "until", "left", "overdue", "channel", "by", "asked",
-                                  "held", "choices", "fern"})
+                                  "held", "choices"})
 
 
 if __name__ == "__main__":

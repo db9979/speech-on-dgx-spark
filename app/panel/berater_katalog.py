@@ -46,10 +46,10 @@ ENTRIES = {
                          way="Funktionen → Weiche", restart=""),
     "aussprache": dict(stufe=A, art="pron", sec="tts", key="pronunciation",
                        de="Aussprache eines Wortes", en="Pronunciation of a word",
-                       way="Einstellungen → Sprachausgabe", restart="tts"),
+                       way="Einstellungen → Sprachausgabe", restart=""),
     "hoer_wort": dict(stufe=A, art="asr", sec="asr", key="context",
                       de="Wort für die Spracherkennung", en="Word for the speech recognition",
-                      way="Einstellungen → Spracherkennung", restart="asr"),
+                      way="Einstellungen → Spracherkennung", restart=""),
     "qualitaet_fall": dict(stufe=A, art="quality", sec="", key="",
                            de="Frage in den Qualitätstest", en="Question into the quality test",
                            way="Zustand → Prüfen", restart=""),
@@ -77,9 +77,6 @@ ENTRIES = {
     "werkzeug_temperatur": dict(stufe=B, art="value", sec="chat", key="tool_temperature", lo=0.0, hi=0.3, step=0.05,
                                 de="Temperatur der Werkzeugwahl", en="Temperature of the tool choice",
                                 way="Einstellungen → Sprachmodell", restart=""),
-    "erster_ton": dict(stufe=B, art="value", sec="tts", key="initial_chunk_frames", lo=6, hi=14, step=2,
-                       de="Erster Ton nach (Frames)", en="First sound after (frames)",
-                       way="Einstellungen → Sprachausgabe", restart="tts"),
     # ---- C: switches and ways of working (second step, never the autopilot)
     "weiche_modell": dict(stufe=C, art="choice", sec="chat", key="route_model", choices=("off", "lean", "on", "systemone"),
                           de="Unklare Fragen an das Sprachmodell", en="Unclear questions to the language model",
@@ -107,20 +104,19 @@ ENTRIES = {
 # D: never, whatever a case says (shown on the page so the admin sees the border)
 NEVER = (
     ("Passwörter, Schlüssel und Zugangsdaten", "Passwords, keys and credentials"),
-    ("Adresse und Schlüssel des Sprachmodells", "Address and key of the language model"),
+    ("Endpunkte und ihre Schlüssel", "Endpoints and their keys"),
     ("Notaus und Wächter (netguard)", "Notaus and Wächter (netguard)"),
     ("Zweiter Anmeldeschritt, Rollen und Rechte", "Second sign-in step, roles and rights"),
     ("Ports, Netz und Gastzugang", "Ports, network and guest access"),
     ("Mail senden, MCP nach außen, Probleme melden", "Sending mail, MCP to the outside, reporting problems"),
     ("Updates und Sicherungen", "Updates and backups"),
 )
-NEVER_KEYS = {("chat", k) for k in ("llm_url", "llm_key", "public", "mfa", "report", "report_repo", "report_direct", "report_madeup", "spark_clients", "mail_send",
-                                    "mail_send_voice", "mcp_server_extern", "llm_api", "llm_api_extern", "llm_api_minute", "llm_api_tag_k", "llm_api_assistant", "openwebui", "openwebui_url", "openwebui_link_url", "dev_updates", "system_updates", "system_updates_night_panel", "system_updates_night_models", "schwachstellen", "telegram_api",
+NEVER_KEYS = {("chat", k) for k in ("public", "mfa", "report", "report_repo", "report_direct", "report_madeup", "mail_send",
+                                    "mail_send_voice", "mcp_server_extern", "llm_api", "llm_api_extern", "llm_api_minute", "llm_api_tag_k", "llm_api_assistant", "openwebui", "openwebui_url", "openwebui_link_url", "dev_updates", "system_updates", "system_updates_night_panel", "schwachstellen", "telegram_api",
                                     "fernzugang", "fernzugang_hilfe", "spontanhilfe", "spontansteuern", "fernbild", "fernals", "fernzugang_sshtermy",
                                     "fernbild_zwischenablage", "fernzugang_notizen",
                                     "fernzugang_ordner", "fernzugang_gross", "fernweb", "fernweb_adresse", "fernzugang_alle", "entwickeln", "entwickeln_github", "entwickeln_terminal", "entwickeln_auftrag")} \
-    | {("entwickeln", "schluessel_sha256"), ("api", "key"), ("api", "tls_listen"), ("api", "tls_from"), ("api", "clients"), ("api", "clients_from"), ("konsole", "an"), ("konsole", "netze"), ("konsole", "port"), ("panel", "port"), ("panel", "https_port"),
-       ("models", "host"), ("models", "cert")}
+    | {("entwickeln", "schluessel_sha256"), ("panel", "port"), ("panel", "https_port")}
 
 ARTS = {"weiche", "test", "pflicht", "hinweis", "extra", "pron", "asr", "quality", "value", "switch", "choice", "profile", "umgebung", "issue"}
 
@@ -152,8 +148,7 @@ def check_table():
 # config.default.json or profiles.SETTINGS goes into one of the three in the same commit.
 OHNE = {
     "asr": (
-        "aligner_model", "backend", "default_language", "dtype", "enabled", "engine_max_seqs", "engine_mem",
-        "engine_port", "host", "max_batch_size", "max_new_tokens", "model", "port", "recognizer", "timestamps",
+        "default_language",
     ),
     "chat": (
         "action_check", "loop_stop",
@@ -162,60 +157,48 @@ OHNE = {
         "berater_check_h", "berater_env", "berater_explain", "berater_ideas", "berater_analyse", "berater_auto_undo", "berater_issue", "berater_me", "berater_notify",
         "berater_off", "bewerten", "bewerten_back", "calendar", "calendar_share", "tasks_share", "tasks_dav", "tasks_link", "calendar_server", "chats_polls", "calendar_find", "calendar_bdays", "away", "calendar_busy", "login_notice", "mail_manage", "mail_later", "mail_delete", "mail_learn", "mail_invites", "contacts_edit", "contacts_server", "chats", "chats_groups", "chats_media", "chats_invite", "chats_private", "chats_verbund", "verbund_media", "verbund_groups", "verbund_mode", "verbund_domain", "chats_calls", "calls_turn", "calls_turn_host", "calls_assistant", "contacts", "datetime", "defaults", "desk",
         "desk_act", "desk_meeting", "desk_view", "desk_operate", "dev_updates_night", "dev_updates_night_at",
-        "direct_read", "hoer_namen", "memory_trim", "tools_parallel", "history_summary", "convo_topics", "sofort", "search_fast", "doc_brief", "doc_make", "pdf_forms", "doc_make_templates", "doc_make_wikipics", "bilder", "bilder_aendern", "musik", "musik_bearbeiten", "dungeon", "dungeon_bilder", "dungeon_gast", "dungeon_pruefung", "dungeon_buecher", "dungeon_tiefe", "dungeon_pruefstand", "dungeon_geschichten", "doc_max_mb", "doc_night", "doc_night_from", "docling", "search_check", "search_check_auto", "search_check_day", "knowledge_book", "knowledge_book_day", "doc_auswertung_day", "doc_audio", "doc_audio_mb", "doc_audio_min", "doc_audio_day_min", "doc_link", "doc_link_mb", "doc_link_day", "doc_youtube", "knowledge_book_sample", "knowledge_map_day", "knowledge_map", "knowledge_ents", "knowledge_ents_day", "knowledge_search", "fund", "mappen", "mappe_token", "hoerstueck", "hoerstueck_day", "hoerstueck_stimmen", "hoerstueck_diskussion", "hoerstueck_klang", "doc_auswertung", "doc_auswertung_auto", "fund_mail", "fund_termine", "fund_kontakte", "fund_chats", "fund_listen", "fund_medien", "fund_schlagworte", "fund_tag_day", "rerank", "rerank_model", "rerank_ms",
+        "direct_read", "hoer_namen", "memory_trim", "tools_parallel", "history_summary", "convo_topics", "sofort", "search_fast", "doc_brief", "doc_make", "pdf_forms", "doc_make_templates", "doc_make_wikipics", "bilder", "bilder_aendern", "musik", "musik_bearbeiten", "dungeon", "dungeon_bilder", "dungeon_gast", "dungeon_pruefung", "dungeon_buecher", "dungeon_tiefe", "dungeon_pruefstand", "dungeon_geschichten", "doc_max_mb", "doc_night", "doc_night_from", "docling", "search_check", "search_check_auto", "search_check_day", "knowledge_book", "knowledge_book_day", "doc_auswertung_day", "doc_audio", "doc_audio_mb", "doc_audio_min", "doc_audio_day_min", "doc_link", "doc_link_mb", "doc_link_day", "doc_youtube", "knowledge_book_sample", "knowledge_map_day", "knowledge_map", "knowledge_ents", "knowledge_ents_day", "knowledge_search", "fund", "mappen", "mappe_token", "hoerstueck", "hoerstueck_day", "hoerstueck_stimmen", "hoerstueck_diskussion", "doc_auswertung", "doc_auswertung_auto", "fund_mail", "fund_termine", "fund_kontakte", "fund_chats", "fund_listen", "fund_medien", "fund_schlagworte", "fund_tag_day", "rerank", "rerank_model", "rerank_ms",
         "doc_night_to", "doc_originals", "doc_pictures", "doc_quota_mb", "doc_semantic", "doc_shared", "documents", "share",
         "esp32", "esp32_ota_http", "esp32_repo", "esp32_stop", "esp32_url", "face", "face_life", "feature_tips", "feature_sentences", "feature_sentences_voice", "gespraech", "show_steps", "tagebuch", "status_voice", "rechnen", "undo_voice", "berater_why",
         "feature_tips_push", "follow_up", "geocode_url", "ha_camera", "ha_events", "ha_live", "ha_loud",
         "ha_voice_rules", "history", "history_live", "history_offline", "history_one", "homeassistant", "images", "iphone", "iphone_panel", "iphone_push",
-        "iphone_update", "iphone_review", "kiwix", "kiwix_books", "kiwix_link_url", "kiwix_url", "klaeren", "klaeren_merken", "klaeren_weg", "learn_fixes", "llm_key_from", "llm_model",
+        "iphone_update", "iphone_review", "kiwix", "kiwix_books", "kiwix_link_url", "kiwix_url", "klaeren", "klaeren_merken", "klaeren_weg", "learn_fixes", 
         "llm_timeout", "mail", "mail_code", "mail_idle", "mail_insight", "mail_style", "mail_tidy", "max_tokens", "note_device", "mcp_own", "mcp_own_jobs", "mcp_own_oauth", "mcp_server",
         "mcp_server_act", "memory", "memory_ask", "memory_check", "memory_note", "memory_stale_months", "memory_topics", "messages_all", "messages_announce", "my_status", "nas_on", "nas_sources", "nas_shared", "nas_max_docs", "nas_sources_every", "nas_drop", "nas_drop_every", "nas_status", "nas_full_pct", "nas_temp_max",
-        "barge_hold", "turn_tone", "turn_tone_use", "deny", "no_self_echo", "stimmdesign", "own_style", "parcels", "pebble", "pebble_health", "terminal", "person_priority",
+        "barge_hold", "turn_tone", "turn_tone_use", "deny", "no_self_echo", "own_style", "parcels", "pebble", "pebble_health", "terminal", "person_priority",
         "person_priority_wait", "prefetch", "presence_penalty", "top_k", "proactive", "remarkable", "remarkable_fresh",
         "remarkable_paper", "remarkable_plus", "remarkable_tasks", "remarkable_send", "reminders", "report_notify", "roles", "room", "room_ha",
         "room_remote", "room_voices", "route_off", "route_unklar", "routing", "search", "search_url",
         "self_echo_mode", "spark_drawer", "spark_help", "spark_suggest", "speaker_code", "speaker_id",
         "speaker_strictness", "storage_folder", "storage_lan", "storage_offload", "storage_own", "storage_root",
-        "svc_watch", "svc_watch_users", "grund_internet", "rundlauf", "rundlauf_min", "wachposten", "wartung", "wartung_auto", "notbetrieb_asr", "notbetrieb_tts", "gehaeuse", "gehaeuse_art", "gehaeuse_wechsel_s", "gehaeuse_hell", "gehaeuse_led_hell", "gehaeuse_nacht", "gehaeuse_nacht_von", "gehaeuse_nacht_bis", "gehaeuse_anzeige", "gehaeuse_drehung", "gehaeuse_seiten_aus", "gehaeuse_reihenfolge", "gehaeuse_luefter_an", "gehaeuse_luefter_aus", "schirm", "schirm_an", "schirm_aus", "schirm_schrift", "modelle_wechseln", "modelle_eigene", "modelle_probetag", "modelle_neu", "modelle_fremd", "werkstatt", "werkstatt_nacht", "werkstatt_stunde", "angriffsprobe", "fernzugang_meldung", "fernzugang_verlauf_tage", "fernzugang_entsperrt_min", "fernzugang_datei_mb", "fernzugang_gross_mb", "fernzugang_ki_zeilen", "spontanhilfe_max_min", "fernzugang_leerlauf_min", "fernzugang_sitzungen", "fernzugang_offline_min", "route_tune", "system_prompt", "systemone", "systemone_berater", "helfer", "helfer_angriff", 
+        "svc_watch", "svc_watch_users", "grund_internet", "rundlauf", "rundlauf_min", "wachposten", "wartung", "notbetrieb_asr", "notbetrieb_tts", "gehaeuse", "gehaeuse_art", "gehaeuse_wechsel_s", "gehaeuse_hell", "gehaeuse_led_hell", "gehaeuse_nacht", "gehaeuse_nacht_von", "gehaeuse_nacht_bis", "gehaeuse_anzeige", "gehaeuse_drehung", "gehaeuse_seiten_aus", "gehaeuse_reihenfolge", "gehaeuse_luefter_an", "gehaeuse_luefter_aus", "schirm", "schirm_an", "schirm_aus", "schirm_schrift", "fernzugang_meldung", "fernzugang_verlauf_tage", "fernzugang_entsperrt_min", "fernzugang_datei_mb", "fernzugang_gross_mb", "fernzugang_ki_zeilen", "spontanhilfe_max_min", "fernzugang_leerlauf_min", "fernzugang_sitzungen", "fernzugang_offline_min", "route_tune", "system_prompt", "systemone", "systemone_berater", "helfer", "helfer_angriff", 
         "systemone_check", "unbelegt_mark", "systemone_klage", "systemone_mail", "systemone_min", "systemone_quality", "systemone_tidy", "tasks", "telegram", "thinking", "tool_thinking", "top_p",
         "usage_count", "usage_quota", "usage_quota_k", "usage_quota_mk", "usage_quota_warn", "usage_quota_wk", "vorgaenge", "weather", "weather_url", "wiki", "wiki_url", "write_apps", "write_help", "wyoming",
         "wyoming_allow", "wyoming_port", "wyoming_voice", "telefon", "telefon_aussen", "telefon_gaeste", "telefon_anrufen", "telefon_ziel", "telefon_alarm", "telefon_max", "telefon_ton",
     ),
-    # Bilder malen (bilder.py, bild_server.py): installed by install.sh, limits nobody tunes from a case
+    # Bilder malen and Musik machen (bilder.py, musik.py): limits per profile, nothing a case tunes; the models
+    # behind them are the endpoints of Einstellungen → Endpunkte
     "image": (
-        "day_limit", "enabled", "engine_port", "idle_min", "max_side", "port", "store_mb", "variant",
+        "day_limit", "max_side", "store_mb",
     ),
-    # Musik machen (musik.py, musik_server.py, musikmodell.py): installed by install.sh, the model and limits the
-    # admin picks after listening (Musik testen), nothing a case tunes
     "music": (
-        "day_limit", "enabled", "engine_port", "idle_min", "max_s", "model", "port", "store_mb", "variant",
-    ),
-    # Eigene Modelle (llm_tor.py, modelle.py): ports, model and the switch come from install and the model commands
-    "llm": (
-        "enabled", "engine_port", "host", "max_body_mb", "modell", "platz", "port", "sehen_leerlauf_min", "sehen_modell",
-        "sehen_port", "helfer_leerlauf_min", "helfer_modell", "helfer_port",
-        "einbetten_modell", "einbetten_port", "nachsortieren_modell", "nachsortieren_port",
+        "day_limit", "max_s", "store_mb",
     ),
     "logs": (
         "keep_days", "live", "live_monitor", "live_names", "live_screens", "max_mb", "trace",
     ),
     "memory": (
-        "guard", "notbremse", "notbremse_gib", "reserve_gib",
+        "reserve_gib",
     ),
     "panel": (
         "allow_lan", "host", "notaus_auto", "notaus_profiles", "session_days", "trust_days", "trusted_proxies",
         "update_night",
     ),
     "tts": (
-        "backend", "calm", "clean_text", "default_instruct", "default_language", "default_voice", "dtype",
-        "enabled", "engine_chunk_adaptive", "engine_decode_batch", "engine_max_model_len", "engine_max_seqs",
-        "engine_mem_code2wav", "engine_mem_talker", "engine_port", "engine_prefix_cache", "host", "klon_enabled",
-        "klon_model", "klon_port",
-        "model", "numbers", "port", "ref_max_s", "seed", "temperature", "top_p", "voicedesign_enabled",
-        "voicedesign_leerlauf_min", "voicedesign_model", "voicedesign_port",
+        "calm", "clean_text", "default_instruct", "numbers",
     ),
     "watch": (
-        "gpu_takt", "warn_gib", "watchdog", "zeitserver",
+        "warn_gib", "watchdog", "zeitserver",
     ),
 }
 OHNE_PROFIL = (

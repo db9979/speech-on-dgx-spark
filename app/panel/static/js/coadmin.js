@@ -8,7 +8,7 @@ function coadmStart(who){ADMIN_BY=who.admin_by||'';ADMIN_ROLE=who.admin_role||nu
   if(!elevated())return;document.body.classList.add('coadm');
   if(ADMIN_BY!=='admin'&&LG.tab==='audit')LG.tab='adm';
   if(ADMIN_BY==='manager'){document.body.classList.add('mgr');
-    document.querySelectorAll('nav button[data-s=cfg]').forEach(b=>b.hidden=true);GROUPS.mon=GROUPS.mon.filter(x=>x[0]!=='test'&&x[0]!=='werk'&&x[0]!=='verb'&&x[0]!=='usage'&&x[0]!=='models'&&x[0]!=='praxis'&&x[0]!=='tech');
+    document.querySelectorAll('nav button[data-s=cfg]').forEach(b=>b.hidden=true);GROUPS.mon=GROUPS.mon.filter(x=>x[0]!=='test'&&x[0]!=='werk'&&x[0]!=='verb'&&x[0]!=='usage'&&x[0]!=='praxis'&&x[0]!=='tech');
     // Funktionen: not for a Verwalter (no settings form; the page of all guides is gone, a guide stands on its Ich page
     // and in the search); the blocks (to lift them) are under Personen und Geräte
     GROUPS.feat=[];document.querySelectorAll('nav button[data-s=feat]').forEach(b=>b.hidden=true)}

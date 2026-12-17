@@ -1098,8 +1098,7 @@ class Table(unittest.TestCase):
         import profiles
         helpers.keep_chat(self, "dungeon", "dungeon_bilder", "bilder")
         helpers.set_config(dungeon=True, dungeon_bilder=True, bilder=True)
-        DingBase._image(self, True)                                       # „Bilder malen“ set up
-        self.addCleanup(DingBase._image, self, False)
+        helpers.endpunkt_an(self, "bild")                                 # „Bilder malen“ set up
         self.assertTrue(db.on())
         uid = next(u for u in profiles.user_ids() if (profiles.by_id(u) or {}).get("name") == "Uitest")
         old_ask = dungeon.ask_model

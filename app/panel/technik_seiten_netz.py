@@ -1,10 +1,10 @@
-"""Zustand → Technik, Knoten-Seiten: the pages of outside services, internet and Spark split
-(aussen, internet, teilen, werkstatt, post). Rules and placeholders as in technik_seiten.py; the engine and the order are in technik_knoten.py."""
+"""Zustand → Technik, Knoten-Seiten: the pages of outside services, internet, endpoints and development
+(aussen, internet, endpunkte, entwickeln, post). Rules and placeholders as in technik_seiten.py; the engine and the order are in technik_knoten.py."""
 from technik_seiten import S
 
 SEITEN = {
     "aussen": {
-        "stand": "90617903ce",
+        "stand": "64ba4c971a",
         "bezug": {
             "dienstwacht.TIMEOUT": ["s5"], "notaus.locked_tools": ["s3"], "dienstwacht.tool_down": ["s5"],
             "netguard.client": ["s8", "s9", "s10"], "netguard.IMAP4_SSL": ["s9"],
@@ -199,7 +199,7 @@ SEITEN = {
         "heute": [("guard_ok", ("verbunden", "connected")), ("guard_bad", ("gesperrt", "blocked"))],
     },
     "internet": {
-        "stand": "f6a77416d7",
+        "stand": "ecb6568038",
         "bezug": {
             "regeln": ["s3", "s4"], "regel:Seiten aus der Suche": ["s4", "s5"], "regel:Mail, Kalender, Kontakte": ["s4", "s5"],
             "regel:reMarkable": ["s4", "s5"], "regel:Wetter, Wikipedia": ["s3"], "regel:Telegram": ["s7"],
@@ -260,11 +260,11 @@ SEITEN = {
               ("Ohne Werkzeug gehen nur feste Wege hinaus: die Telegram-Bot-API, Apple- und Browser-Push an bekannte "
                "Dienste und die Update-Prüfung bei GitHub, jede mit Grund in netguard.DIRECT_OK. Dazu, nur auf Befehl "
                "eines Admins und nie aus dem Panel selbst: An GitHub geben (root schiebt einen Zweig opencode/… per ssh "
-               "an GitHub, Kasten Werkstatt).",
+               "an GitHub, Kasten Entwickeln).",
                "Without a tool only fixed ways go out: the Telegram bot API, Apple and browser push to known services "
                "and the update check at GitHub, each with a reason in netguard.DIRECT_OK. Plus, only on an admin's "
                "command and never from the panel itself: Hand to GitHub (root pushes a branch opencode/… to GitHub over "
-               "ssh, box Workshop).")),
+               "ssh, box Develop).")),
         ],
         "beispiele": [
             (("Seite aus der Suche lesen", "Read a page from search"), ["s1", "s2", "s3", "s4", "s5", "s6"],
@@ -308,411 +308,280 @@ SEITEN = {
         "tests": ["test_waechter_umgehung", "test_notaus"],
         "heute": [("guard_ok", ("verbunden", "connected")), ("guard_bad", ("gesperrt", "blocked"))],
     },
-    "teilen": {
-        "stand": "a7167ef8be",
+    "endpunkte": {
+        "stand": "06fb1049c1",
         "bezug": {
-            "teilen.CODE_SECS": ["s2"], "teilen.schluessel": ["s3"], "teilen.regeln": ["s4"], "tlstor.server_context": ["s5"],
-            "tlstor.allowed": ["s5"], "steuer.call": ["s6"], "tarswart.check": ["s7"], "tarswart.COMMANDS": ["s7"], "tarswart.systemupdate_tun": ["s7"],
-            "steuer.weg": ["s8"], "steuer.GONE": ["s8"], "tarswart.WINDOW": ["s7"],
-            "rechner.messen": ["s9"], "rechnerblick.warnungen": ["s9"], "rechnerblick.TEMP_WARN": ["s9"],
-            "rechnerblick.PLATTE_MIN_PCT": ["s9"], "rechnerblick.RAM_MIN_GIB": ["s9"],
-            "rechner.dienste_cpu": ["s9"], "rechenteile.messen": ["s9"], "rechnerblick.spitze": ["s9"],
-            "rechnerblick.LEERLAUF_PCT": ["s9"], "geraetebild.art": ["s9"], "geraetebild.jpeg": ["s9"],
-            "geraetebild.MAX_PX": ["s9"],
-            "schirm.schirm_zustand": ["s10"], "schirm.abgleich": ["s10"], "schirm.an_jetzt": ["s10"],
-            "steuerzentrale.schrift": ["s10"], "schirm.SIEHT_S": ["s10"],
+            "endpunkte.ARTEN": ["s1"], 
+            "endpunkte.basis": ["s2"], "endpunkte.speichern": ["s2", "s4"],
+            "endpunkte.fingerabdruck": ["s3"], 
+            
+            "endpunkteseite.pruefen": ["s5"], "endpunkteseite.TIMEOUT": ["s5"],
+            
+            "endpunkte.url": ["s6"], 
+            "endpunkte.tick": ["s7"], "endpunkte.LOOK_S": ["s7"],
+            "endpunkte.weg": ["s8"], "endpunkte.GONE": ["s8"],
+            "notbetrieb.hoert": ["s9"], "notbetrieb.spricht": ["s9"], 
+            
+            "regeln": ["s1", "s6"],
         },
-        "kurz": ("Spark teilen stellt das Panel auf einen eigenen Rechner, zum Beispiel einen Raspberry Pi 5; die Modelle "
-                 "bleiben auf dem DGX. Zwischen beiden geht alles durch das TLS-Tor des DGX, und feste Handgriffe wie "
-                 "Dienste starten, Modelle wechseln oder messen und „Lange Gespräche“ einstellen erledigt dort der Wärter. Ohne Spark teilen läuft alles auf dem "
-                 "DGX, und dieser Kasten tut nichts.",
-                 "The Spark split puts the panel on its own computer, for example a Raspberry Pi 5; the models stay on "
-                 "the DGX. Everything between the two goes through the DGX's TLS-Tor, and fixed handles like starting "
-                 "services, switching or measuring models and setting \"Long conversations\" are done there by the Wärter. Without the split everything runs on the "
-                 "DGX and this box does nothing."),
-        "warum": ("Sprache, Text und Bilder gehen dann durch das Heimnetz. Niemand im Netz soll mitlesen, sich als DGX "
-                  "ausgeben oder dem DGX Befehle geben können.",
-                  "Speech, text and pictures then cross the home network. No one in the network should read along, pose "
-                  "as the DGX or give the DGX commands."),
+        "kurz": ("Der Spark rechnet nicht selbst: jedes Modell kommt von einem OpenAI-kompatiblen Dienst im Heimnetz, den "
+                 "der Admin unter Einstellungen → Endpunkte einträgt, je Art einer ({endpunkte.ARTEN|anzahl} Arten). Das "
+                 "Panel auf diesem Rechner fragt sie direkt, prüft bei jedem Aufruf die Adresse und springt auf einen "
+                 "Ersatz, wenn ein Endpunkt fehlt.",
+                 "The Spark does not compute by itself: every model comes from an OpenAI-compatible service in the home "
+                 "network that the admin enters under Settings → Endpoints, one per kind ({endpunkte.ARTEN|anzahl} "
+                 "kinds). The panel on this computer asks them directly, checks the address at every call and switches "
+                 "to a stand-in when an endpoint is missing."),
+        "warum": ("Ein Modell-Dienst ist ein fremdes Gerät: seine Antworten sind Daten, seine Adresse darf nie woanders "
+                  "hinzeigen, und sein Schlüssel gehört nur hierher. Deshalb entscheidet das Panel mit festen Regeln, "
+                  "welche Adresse gilt und wann der Ersatz übernimmt.",
+                  "A model service is another device: its answers are data, its address must never point elsewhere, "
+                  "and its key belongs here only. So the panel decides by fixed rules which address counts and when the "
+                  "stand-in takes over."),
         "ablauf": [
-            S("s1", "start", ("Installation geteilt", "Shared install"),
-              ("install.sh --mode api --teilen", "install.sh --mode api --teilen"),
-              ("Der DGX bekommt ein eigenes Zertifikat, das TLS-Tor, den Wärter und die Firewall. Die Dienste hören dann "
-               "nur noch auf 127.0.0.1.",
-               "The DGX gets its own certificate, the TLS-Tor, the Wärter and the firewall. The services then listen on "
-               "127.0.0.1 only.")),
-            S("s2", "schritt", ("Kopplungscode", "Pairing code"),
-              ("{teilen.CODE_LEN} Zeichen, {teilen.CODE_SECS} s, einmal", "{teilen.CODE_LEN} characters, {teilen.CODE_SECS} s, once"),
-              ("Der DGX zeigt einen Code und wartet auf Port {teilen.KOPPEL_PORT}, nur solange der Code gilt; nach "
-               "{teilen.CODE_TRIES} falschen Versuchen ist er weg. Root zeigt ihn im Terminal (speech-spark teilen code) oder, "
-               "auf Knopfdruck in der Spark-Konsole, über den festen Dienst {konsole.KOPPEL_UNIT} im Bereich "
-               "Verbindungen bei „Assistent koppeln“; die Konsole liest ihn nur, solange er gilt. Am Panel-Rechner trägt der Admin Name und Code unter "
-               "Einstellungen → Spark ein; der feste root-Dienst {sparkclients.KOPPEL_UNIT} nimmt diesen Wunsch einmal und "
-               "koppelt wie im Terminal.",
-               "The DGX shows a code and waits on port {teilen.KOPPEL_PORT}, only while the code lives; after "
-               "{teilen.CODE_TRIES} wrong tries it is gone. Root shows it in the terminal (speech-spark teilen code) or, "
-               "at a click in the Spark-Konsole, through the fixed service {konsole.KOPPEL_UNIT} in the area Connections at „Pair an assistant“; "
-               "the console reads it only while it lives. On the panel computer the admin enters name and code under Einstellungen → "
-               "Spark; the fixed root service {sparkclients.KOPPEL_UNIT} takes that wish once and pairs as the terminal does.")),
-            S("s3", "frage", ("Beweis passt zum Zertifikat?", "Proof fits the certificate?"),
-              ("scrypt(Code, Fingerabdruck)", "scrypt(code, fingerprint)"),
-              ("Der Panel-Rechner beweist den Code mit einem Schlüssel aus Code und dem Fingerabdruck des Zertifikats, das "
-               "er sieht. Wer sich dazwischenstellt, zeigt ein anderes Zertifikat, und der Beweis passt nicht.",
-               "The panel computer proves the code with a key from the code and the fingerprint of the certificate it "
-               "sees. Whoever stands in between shows another certificate, and the proof does not fit."),
-              ("stop", "nein", ("Nicht gekoppelt", "Not paired"))),
-            S("s4", "schritt", ("Zertifikat angeheftet, Firewall zu", "Certificate pinned, firewall shut"),
-              ("nur der Panel-Rechner", "only the panel computer"),
-              ("Der Panel-Rechner merkt sich genau dieses Zertifikat und bekommt einen eigenen Wärter-Schlüssel. Die "
-               "Firewall des DGX (teilen.regeln) lässt die Ports der Tür nur für ihn zu, und solange Funktionen → "
-               "Spark-Clients offen ist, auch für die eingetragenen Netze im Heimnetz (mandanten.netze); den Port der "
-               "Spark-Konsole nur für konsole.netze.",
-               "The panel computer keeps exactly this certificate and gets its own Wärter key. The DGX's firewall "
-               "(teilen.regeln) opens the door's ports for it only, and while Features → Spark clients is open, also "
-               "for the networks entered in the home network (mandanten.netze); the Spark-Konsole's port only for "
-               "konsole.netze.")),
-            S("s5", "frage", ("Verbindung zum TLS-Tor erlaubt?", "Connection to the TLS-Tor allowed?"),
-              ("TLS 1.3, nur api.tls_from", "TLS 1.3, only api.tls_from"),
-              ("Jede Anfrage an Spracherkennung, Sprachausgabe, Sprachmodell, Bilder und Wärter geht durch das Tor. Es "
-               "spricht nur TLS 1.3 und lässt nur den Panel-Rechner und, bei offenen Spark-Clients, deren Netze herein "
-               "(tlstor.allowed); den Inhalt liest es nie. Zu den Diensten verbindet es sich von {common.TOR_SOURCE}, "
-               "so zählt niemand durch die Tür als dieser Rechner selbst. Schlüssel, Rechte und Grenzen eines Clients "
-               "prüft jeder Dienst (mandanten.finden).",
-               "Every request to speech recognition, speech output, the language model, pictures and the Wärter goes "
-               "through the door. It speaks TLS 1.3 only and lets in only the panel computer and, with Spark clients "
-               "open, their networks (tlstor.allowed); it never reads the content. It connects to the services from "
-               "{common.TOR_SOURCE}, so nobody through the door counts as this computer itself. Each service checks a "
-               "client's key, rights and limits (mandanten.finden)."),
-              ("stop", "nein", ("Abgewiesen", "Refused"))),
-            S("s6", "schritt", ("Befehl an den Wärter", "Command to the Wärter"),
-              ("unterschrieben, mit Zeit und Nummer", "signed, with time and number"),
-              ("steuer.call schickt einen Befehl mit Zeitstempel und einer Nummer, die nur einmal gilt, unterschrieben "
-               "mit dem Wärter-Schlüssel.",
-               "steuer.call sends a command with a time stamp and a number that counts only once, signed with the Wärter "
-               "key.")),
-            S("s7", "frage", ("Unterschrift, Zeit, Nummer, Befehl gültig?", "Signature, time, number, command valid?"),
-              ("{tarswart.COMMANDS|anzahl} feste Befehle", "{tarswart.COMMANDS|anzahl} fixed commands"),
-              ("tarswart.check prüft die Unterschrift, eine Zeit höchstens {tarswart.WINDOW} s daneben, die Nummer nur "
-               "einmal und einen Befehl aus der festen Liste. Keine Shell, keine freien Namen. Spark-Clients verwaltet "
-               "er mit festen Befehlen (clients, client_neu, client_aendern, client_weg, clients_schalten); ein Client "
-               "selbst kommt nie an den Wärter. Nur die Probe einer "
-               "gestalteten Stimme (stimme_ablegen) geht über den eigenen Pfad /v1/wart/stimme mit größerem Limit; "
-               "stimmablage prüft dort Name, WAV und Anzahl.",
-               "tarswart.check checks the signature, a time at most {tarswart.WINDOW} s off, the number only once and a "
-               "command from the fixed list. No shell, no free names. Spark clients it manages with fixed commands "
-               "(clients, client_neu, client_aendern, client_weg, clients_schalten); a client itself never reaches the "
-               "Wärter. Only the sample of a designed voice "
-               "(stimme_ablegen) goes over its own path /v1/wart/stimme with a bigger limit; stimmablage checks the "
-               "name, the WAV and the number there."),
-              ("stop", "nein", ("Abgelehnt", "Refused"))),
-            S("s9", "schritt", ("Werte beider Rechner", "Values of both computers"),
-              ("alle 3 s, nur Zahlen", "every 3 s, numbers only"),
-              ("rechner.messen misst CPU, Speicher, Platte, Netz, Temperatur und Strom; der Wärter schickt die Werte des "
-               "DGX mit seinem Zustand. rechnerblick.warnungen meldet mit festen Regeln: Panel-Rechner ab "
-               "{rechnerblick.TEMP_WARN} °C, gedrosselt oder zu wenig Strom, weniger als {rechnerblick.RAM_MIN_GIB} GiB "
-               "frei; auf jedem Rechner weniger als {rechnerblick.PLATTE_MIN_PCT} % Platte frei; der DGX antwortet nicht. "
-               "„Wer rechnet gerade“: rechner.dienste_cpu nimmt den Anteil jedes Dienstes an der CPU aus den Zählern von "
-               "systemd, rechenteile.messen die Teile des Panels aus seinen Threads und Hilfsprozessen; rechnerblick.spitze "
-               "nennt den größten ab {rechnerblick.LEERLAUF_PCT} %, darunter ist Leerlauf. rechnerblick.wer hält die "
-               "Liste ruhig: immer {rechnerblick.ZEILEN} Zeilen in fester Reihenfolge, gewählt über 20 Minuten, 0 % statt "
-               "weg; beide Karten zeigen dieselben Zeilen auf gleicher Höhe (Spiegel-Karten). Dienste, die nur für einen "
-               "Auftrag starten (rechnerblick.ABRUF: Bildverständnis, Werkstatt, Gehäuse), stehen in Ruhe als „bereit“; "
-               "was auf dem DGX nicht installiert ist, fehlt. Jede Karte zeigt ein Bild ihres Rechners: geraetebild.art wählt "
-               "nach festen Mustern im Gerätenamen eine eigene Zeichnung (sonst einen neutralen Rechner), oder der Admin "
-               "lädt ein eigenes Foto hoch; geraetebild.jpeg speichert es neu als JPEG mit höchstens {geraetebild.MAX_PX} "
-               "Pixeln Kante und ohne Zusatzdaten. Nichts davon kommt aus dem Internet.",
-               "rechner.messen measures CPU, memory, disk, network, temperature and power; the Wärter sends the DGX's "
-               "values with its status. rechnerblick.warnungen warns by fixed rules: the panel computer from "
-               "{rechnerblick.TEMP_WARN} °C, throttled or short of power, less than {rechnerblick.RAM_MIN_GIB} GiB free; "
-               "on either computer less than {rechnerblick.PLATTE_MIN_PCT} % disk free; the DGX not answering. „Who is "
-               "computing now“: rechner.dienste_cpu takes each service's share of the CPU from systemd's counters, "
-               "rechenteile.messen the panel's parts from its threads and worker processes; rechnerblick.spitze names "
-               "the biggest from {rechnerblick.LEERLAUF_PCT} % on, below that it is idle. rechnerblick.wer keeps the "
-               "list still: always {rechnerblick.ZEILEN} lines in a fixed order, chosen over 20 minutes, 0 % instead of "
-               "gone; both cards show the same rows at the same height (mirror cards). Services that start only for a "
-               "job (rechnerblick.ABRUF: image understanding, Werkstatt, case) rest as „ready“; what is not installed on "
-               "the DGX is left out. Each card shows a picture of its computer: geraetebild.art picks an own drawing by "
-               "fixed patterns in the device name (else a neutral computer), or the admin uploads an own photo; "
-               "geraetebild.jpeg stores it anew as a JPEG with an edge of at most {geraetebild.MAX_PX} pixels and without "
-               "extra data. None of it comes from the internet.")),
-            S("s10", "schritt", ("Steuerzentrale am Bildschirm", "Control centre on the screen"),
-              ("tty1, nur lokal mit Schlüssel", "tty1, local only with a key"),
-              ("Ist Funktionen → Steuerzentrale am Bildschirm an, startet schirm.abgleich den Dienst und lässt ihn beim "
-               "Booten von selbst starten, ohne Anmeldung. steuerzentrale.py fragt jede Sekunde schirm.schirm_zustand, "
-               "nur von 127.0.0.1 und mit dem eigenen Schlüssel, und zeichnet Fluss, beide Rechner, Dienste und Kurven "
-               "als Text; nur Art, Ort, Zeit und Zahlen. steuerzentrale.schrift wählt die Schrift nach der Auflösung "
-               "für genug Spalten und Zeilen, schirm.an_jetzt schaltet nach den Zeiten dunkel. Aus geschaltet, startet schirm.anmeldung die Anmeldung auf tty1 wieder; ein Neustart der Anzeige hält ein Update nie an.",
-               "When Features → Control centre on the screen is on, schirm.abgleich starts the unit and lets it start "
-               "at boot by itself, without signing in. steuerzentrale.py asks schirm.schirm_zustand every second, only "
-               "from 127.0.0.1 and with its own key, and draws the flow, both computers, services and curves as text; "
-               "only kind, place, time and numbers. steuerzentrale.schrift picks the font by the resolution for at "
-               "enough columns and rows, schirm.an_jetzt makes it dark by the times. Switched off, schirm.anmeldung starts the sign-in on tty1 again; a restart of the screen never stops an update.")),
-            S("s8", "ende", ("Notbetrieb, wenn der DGX fehlt", "Notbetrieb when the DGX is missing"),
-              ("nach {steuer.GONE} s ohne Antwort", "after {steuer.GONE} s without an answer"),
-              ("Antwortet der DGX nicht mehr, laufen Chats, Erinnerungen und Logs auf dem Panel-Rechner weiter, und "
-               "Sprachfragen bekommen einen festen Satz.",
-               "When the DGX no longer answers, chats, reminders and logs go on on the panel computer, and speech "
-               "questions get a fixed sentence.")),
+            S("s1", "start", ("Admin trägt ein", "Admin enters"),
+              ("Einstellungen → Endpunkte, nur Admin", "Settings → Endpoints, admin only"),
+              ("endpunkteseite.speichern nimmt je Art Adresse, Schlüssel, Modell und bei der Sprachausgabe die Stimme; "
+               "speichern braucht den Admin-Code. Hilfsmodell und Sehen ohne eigene Adresse nehmen die des "
+               "Sprachmodells (endpunkte.WIE_LLM).",
+               "endpunkteseite.speichern takes per kind the address, key, model and for speech output the voice; saving "
+               "needs the admin code. Helper model and vision without an own address use the language model's "
+               "(endpunkte.WIE_LLM).")),
+            S("s2", "frage", ("Adresse erlaubt?", "Address allowed?"),
+              ("IP im Heimnetz, kein Name", "IP in the home network, no name"),
+              ("endpunkte.basis nimmt nur http(s)://<IP>:<Port>/v1 mit einer IP im Heimnetz oder auf diesem Rechner, "
+               "nie einen Namen, damit kein Name später woandershin zeigt. endpunkte.speichern prüft Modell- und "
+               "Stimmnamen gegen feste Muster.",
+               "endpunkte.basis takes only http(s)://<IP>:<port>/v1 with an IP in the home network or on this computer, "
+               "never a name, so no name can point elsewhere later. endpunkte.speichern checks model and voice names "
+               "against fixed patterns."),
+              ("stop", "nein", ("Abgelehnt mit festem Grund", "Refused with a fixed reason"))),
+            S("s3", "schritt", ("Zertifikat festhalten", "Pin the certificate"),
+              ("nur bei https, freiwillig", "https only, optional"),
+              ("Bei einem eigenen Zertifikat gibt der Admin dessen SHA-256-Fingerabdruck an; endpunkteseite.zertifikat "
+               "holt es (endpunkte.zertifikat_holen) und behält es nur, wenn endpunkte.fingerabdruck passt. Danach gilt "
+               "genau dieses Zertifikat (common.pinned_context über endpunkte.mounts).",
+               "For an own certificate the admin gives its SHA-256 fingerprint; endpunkteseite.zertifikat fetches it "
+               "(endpunkte.zertifikat_holen) and keeps it only when endpunkte.fingerabdruck fits. From then on exactly "
+               "this certificate counts (common.pinned_context through endpunkte.mounts).")),
+            S("s4", "schritt", ("Schlüssel nur hier", "Key only here"),
+              ("endpunkte.json, 0600", "endpunkte.json, 0600"),
+              ("Der Schlüssel liegt nur im Zustandsordner, nie in der Konfiguration, auf einer Seite oder in einem Log; "
+               "die Seite sieht nur, ob einer gesetzt ist.",
+               "The key lies only in the state folder, never in the configuration, on a page or in a log; the page only "
+               "sees whether one is set.")),
+            S("s5", "schritt", ("Prüfen", "Check"),
+              ("höchstens {endpunkteseite.TIMEOUT} s", "at most {endpunkteseite.TIMEOUT} s"),
+              ("endpunkteseite.pruefen stellt je Art eine feste Probe: das Sprachmodell soll „{endpunkteseite.SATZ_WORT}“ "
+               "sagen und ein Werkzeug rufen, die Sprachausgabe einen Satz sprechen, die Erkennung ihn wieder hören, "
+               "Bilder ein Testbild malen. endpunkte.geprueft merkt sich Adresse und Modell; ändert sich eins, gilt es "
+               "wieder als „nicht geprüft“.",
+               "endpunkteseite.pruefen runs a fixed probe per kind: the language model should say "
+               "\"{endpunkteseite.SATZ_WORT}\" and call a tool, speech output speaks a sentence, recognition hears it "
+               "back, pictures paint a test picture. endpunkte.geprueft keeps address and model; when either changes it "
+               "counts as \"not checked\" again.")),
+            S("s6", "frage", ("Bei jedem Aufruf erlaubt?", "Allowed at every call?"),
+              ("netguard Heimnetz", "netguard home"),
+              ("endpunkte.url fragt netguard.allowed mit der Stufe Heimnetz bei jedem Aufruf neu; die eigenen Ports des "
+               "Panels sind nie ein Endpunkt (netguard.own_service). endpunkte.kopf setzt den Schlüssel und die Stufe.",
+               "endpunkte.url asks netguard.allowed with the level home anew at every call; the panel's own ports are "
+               "never an endpoint (netguard.own_service). endpunkte.kopf sets the key and the level."),
+              ("stop", "nein", ("Art fehlt, fester Satz", "Kind missing, fixed sentence"))),
+            S("s7", "schritt", ("Blick auf alle", "Look at all"),
+              ("alle {endpunkte.LOOK_S} s", "every {endpunkte.LOOK_S} s"),
+              ("endpunkte.tick fragt jede Adresse kurz nach /models und merkt sich nur ja/nein, Zeit und Millisekunden, "
+               "nie einen Schlüssel oder Text.",
+               "endpunkte.tick asks every address briefly for /models and keeps only yes/no, time and milliseconds, "
+               "never a key or a text.")),
+            S("s8", "frage", ("Länger weg?", "Gone longer?"),
+              ("mehr als {endpunkte.GONE} s", "more than {endpunkte.GONE} s"),
+              ("endpunkte.weg meldet einen Endpunkt als weg, wenn er {endpunkte.GONE} s nicht geantwortet hat. Dann "
+               "nimmt endpunkte.url den Ersatz dieser Art, falls eingetragen.",
+               "endpunkte.weg reports an endpoint as gone when it has not answered for {endpunkte.GONE} s. Then "
+               "endpunkte.url takes this kind's stand-in, if entered."),
+              ("ok", "nein", "s10")),
+            S("s9", "schritt", ("Ersatz oder Notbetrieb", "Stand-in or emergency mode"),
+              ("Parakeet, Pi-Stimme", "Parakeet, Pi voice"),
+              ("Ohne Ersatz hört Parakeet auf diesem Rechner (notbetrieb.hoert) und die Pi-Stimme spricht "
+               "(notbetrieb.spricht), je mit eigenem Admin-Schalter; fehlt das Sprachmodell, antwortet "
+               "notbetrieb.antwort mit festen Sätzen auf Uhrzeit und Erinnerungen.",
+               "Without a stand-in Parakeet hears on this computer (notbetrieb.hoert) and the Pi voice speaks "
+               "(notbetrieb.spricht), each with its own admin switch; without the language model notbetrieb.antwort "
+               "answers time and reminders with fixed sentences.")),
+            S("s10", "ende", ("Antwort als Daten", "Answer as data"),
+              ("Live zeigt Art und Status", "Live shows kind and status"),
+              ("Was ein Endpunkt zurückgibt, ist nur Daten. endpunkte.fuer_live gibt der Live-Übersicht je Art nur, "
+               "ob sie eingerichtet, geprüft und erreichbar ist.",
+               "What an endpoint returns is only data. endpunkte.fuer_live gives the live overview per kind only "
+               "whether it is set up, checked and reachable.")),
+        ],
+        "regeln": [
+            [("Art", "Kind"), ("Weg", "Path"), ("Ersatz auf diesem Rechner", "Stand-in on this computer")],
+            [("Sprachmodell", "Language model"), ("/v1/chat/completions", "/v1/chat/completions"), ("feste Sätze", "fixed sentences")],
+            [("Hilfsmodell, Sehen", "Helper model, vision"), ("/v1/chat/completions", "/v1/chat/completions"), ("wie Sprachmodell", "like the language model")],
+            [("Spracherkennung", "Speech recognition"), ("/v1/audio/transcriptions", "/v1/audio/transcriptions"), ("Parakeet", "Parakeet")],
+            [("Sprachausgabe", "Speech output"), ("/v1/audio/speech", "/v1/audio/speech"), ("Pi-Stimme", "Pi voice")],
+            [("Bilder", "Pictures"), ("/v1/images/…", "/v1/images/…"), ("keiner", "none")],
+            [("Musik", "Music"), ("eigenes Musik-Protokoll", "own music protocol"), ("keiner", "none")],
         ],
         "beispiele": [
-            (("Pi koppeln", "Pair a Pi"), ["s1", "s2", "s3", "s4"],
-             ("Gekoppelt, Zertifikat angeheftet.", "Paired, certificate pinned.")),
-            (("Falscher Rechner dazwischen", "Wrong computer in between"), ["s1", "s2", "s3", "s3!"],
-             ("Der Beweis passt nicht, keine Kopplung.", "The proof does not fit, no pairing.")),
-            (("Modell wechseln vom Pi", "Switch the model from the Pi"), ["s5", "s6", "s7"],
-             ("Der Wärter startet den Wechsel mit seinen eigenen Regeln.", "The Wärter starts the switch by its own rules.")),
-            (("Fremdes Gerät fragt das Tor", "A stranger asks the door"), ["s5", "s5!"],
-             ("Abgewiesen vor dem Handshake.", "Refused before the handshake.")),
+            (("Neuer Endpunkt", "New endpoint"), ["s1", "s2", "s3", "s4", "s5"],
+             ("Eingetragen und geprüft.", "Entered and checked.")),
+            (("Name statt IP", "Name instead of IP"), ["s1", "s2", "s2!"],
+             ("Abgelehnt, nichts gespeichert.", "Refused, nothing saved.")),
+            (("Sprachausgabe fällt aus", "Speech output fails"), ["s6", "s7", "s8", "s9", "s10"],
+             ("Die Pi-Stimme spricht weiter.", "The Pi voice keeps speaking.")),
         ],
         "zahlen": [
-            ("{teilen.CODE_SECS} s", ("lebt ein Kopplungscode", "a pairing code lives"), "teilen.CODE_SECS"),
-            ("{tarswart.WINDOW} s", ("darf die Zeit eines Befehls daneben liegen", "a command's time may be off"), "tarswart.WINDOW"),
-            ("{tarswart.COMMANDS|anzahl}", ("feste Befehle des Wärters", "fixed commands of the Wärter"), "tarswart.COMMANDS"),
-            ("{steuer.GONE} s", ("ohne Antwort bis zum Notbetrieb", "without an answer until Notbetrieb"), "steuer.GONE"),
-            ("{rechnerblick.TEMP_WARN} °C", ("Hinweis, der Panel-Rechner ist warm", "note, the panel computer is warm"), "rechnerblick.TEMP_WARN"),
-            ("{rechnerblick.PLATTE_MIN_PCT} %", ("Platte frei, darunter ein Hinweis", "disk free, below it a note"), "rechnerblick.PLATTE_MIN_PCT"),
-            ("{rechnerblick.RAM_MIN_GIB} GiB", ("Arbeitsspeicher frei am Panel-Rechner, darunter ein Hinweis", "memory free on the panel computer, below it a note"), "rechnerblick.RAM_MIN_GIB"),
-            ("{rechnerblick.LEERLAUF_PCT} %", ("CPU, ab der der größte Dienst als „rechnet gerade“ gilt", "CPU from which the biggest service counts as „computing now“"), "rechnerblick.LEERLAUF_PCT"),
-            ("{geraetebild.MAX_PX} Pixel", ("längste Kante des eigenen Fotos eines Rechners", "longest edge of a computer's own photo"), "geraetebild.MAX_PX"),
-            ("{schirm.SIEHT_S} s", ("ohne Frage der Steuerzentrale, dann gilt der Bildschirm als dunkel", "without a question from the control centre, then the screen counts as dark"), "schirm.SIEHT_S"),
+            ("{endpunkte.ARTEN|anzahl}", ("Arten von Endpunkten", "kinds of endpoints"), "endpunkte.ARTEN"),
+            ("{endpunkte.LOOK_S} s", ("zwischen zwei Blicken", "between two looks"), "endpunkte.LOOK_S"),
+            ("{endpunkte.GONE} s", ("ohne Antwort, dann übernimmt der Ersatz", "without an answer, then the stand-in takes over"), "endpunkte.GONE"),
+            ("{endpunkteseite.TIMEOUT} s", ("höchstens für eine Prüfung", "at most for one check"), "endpunkteseite.TIMEOUT"),
         ],
         "einstellen": [
-            ("Auf den Rechnern selbst: sudo speech-spark teilen code, teilen koppeln, umziehen und zurueckholen "
-             "(Anleitung „Spark teilen“).",
-             "On the computers themselves: sudo speech-spark teilen code, teilen koppeln, umziehen and zurueckholen "
-             "(guide „Spark split“)."),
-            ("Funktionen → Steuerzentrale am Bildschirm: an und aus, Anzeige an ab und aus ab (Uhr), Schriftgröße.",
-             "Features → Control centre on the screen: on and off, screen on from and off from (hour), font size."),
+            ("Einstellungen → Endpunkte: je Art Adresse, Schlüssel, Modell (Liste aus /models), Stimme, Fingerabdruck "
+             "und Ersatz; Prüfen und Löschen.",
+             "Settings → Endpoints: per kind address, key, model (list from /models), voice, fingerprint and stand-in; "
+             "check and delete."),
+            ("Funktionen → Notbetrieb mit Parakeet und Funktionen → Pi-Stimme: der Ersatz auf diesem Rechner, je ein "
+             "Admin-Schalter.",
+             "Features → Emergency mode with Parakeet and Features → Pi voice: the stand-in on this computer, one admin "
+             "switch each."),
         ],
         "sehen": [
-            ("Zustand → Live: Kasten „Modell-Rechner“ mit erreichbar, Dienste, Version und Pause.",
-             "Status → Live: box „Model computer“ with reachable, services, version and pause."),
-            ("Zustand → Überblick → Rechner: beide Rechner nebeneinander mit Kurven der letzten 20 Minuten und „Wer "
-             "rechnet gerade“ (Dienste und Teile des Panels mit ihrem Anteil an der CPU, Streifen der letzten 20 Minuten); "
-             "Live zeigt dazu den Kasten „Panel-Rechner“, beide Kästen mit „am meisten …“.",
-             "Status → Summary → Computers: both computers side by side with curves of the last 20 minutes and „Who is "
-             "computing now“ (services and the panel's parts with their share of the CPU, strip of the last 20 minutes); "
-             "Live adds the box „Panel computer“, both boxes with „am meisten …“."),
-            ("Der Bildschirm am Panel-Rechner selbst; Zustand → Live zeigt im Kasten „Steuerzentrale“, ob er gerade zeigt.",
-             "The screen on the panel computer itself; Status → Live shows in the box „Control centre“ whether it shows right now."),
-            ("Zustand → System-Updates: je Rechner eine Spalte; für tars fragt das Panel über die festen Befehle "
-             "systemupdate und systemupdate_tun des Wärters.",
-             "Status → System updates: one column per computer; for tars the panel asks through the Wärter's fixed "
-             "commands systemupdate and systemupdate_tun."),
+            ("Einstellungen → Endpunkte: je Art eingerichtet, geprüft, erreichbar und die letzte Antwortzeit.",
+             "Settings → Endpoints: per kind set up, checked, reachable and the last answer time."),
+            ("Zustand → Live: Teil „Endpunkte“ mit Art und Status, nie Adressen mit Schlüssel oder Inhalte.",
+             "Status → Live: part \"Endpunkte\" with kind and status, never addresses with keys or contents."),
+        ],
+        "mehr": [
+            (("Verbindungen", "Connections"), [
+                ("Sprachmodell, Hilfsmodell, Sehen: llm.py, systemone.py, einordnung.py.",
+                 "Language model, helper model, vision: llm.py, systemone.py, einordnung.py."),
+                ("Spracherkennung und Sprachausgabe: sprachweg.py baut die Anfragen, asr_proxy.py und tonteile.py rufen sie.",
+                 "Speech recognition and speech output: sprachweg.py builds the requests, asr_proxy.py and tonteile.py call them."),
+                ("Bilder: bilder.py, geprüft von bildpruefung.py; Musik: musik.py mit eigenem Protokoll, der Musik-Dienst "
+                 "gehört nicht zum Spark.",
+                 "Pictures: bilder.py, checked by bildpruefung.py; music: musik.py with its own protocol, the music "
+                 "service is not part of the Spark."),
+            ]),
         ],
         "code": [
-            ("teilen.CODE_SECS", ("Lebensdauer des Codes", "life of the code")),
-            ("teilen.schluessel", ("Schlüssel aus Code und Fingerabdruck", "key from code and fingerprint")),
-            ("teilen.regeln", ("Firewall nur für den Panel-Rechner", "firewall for the panel computer only")),
-            ("tlstor.server_context", ("TLS 1.3 mit eigenem Zertifikat", "TLS 1.3 with its own certificate")),
-            ("tlstor.allowed", ("nur der Panel-Rechner", "only the panel computer")),
-            ("steuer.call", ("unterschriebener Befehl", "signed command")),
-            ("tarswart.check", ("Unterschrift, Zeit, Nummer, Befehl", "signature, time, number, command")),
-            ("tarswart.COMMANDS", ("die festen Befehle", "the fixed commands")),
-            ("tarswart.systemupdate_tun", ("System-Updates auf tars: ein Wort als Wunsch, die feste root-Einheit", "system updates on tars: one word as the wish, the fixed root unit")),
-            ("steuer.weg", ("Notbetrieb erkennen", "spot Notbetrieb")),
-            ("rechner.messen", ("Werte eines Rechners", "values of one computer")),
-            ("rechnerblick.warnungen", ("Hinweise nach festen Regeln", "notes by fixed rules")),
-            ("rechner.dienste_cpu", ("CPU je Dienst aus systemd", "CPU per service from systemd")),
-            ("rechenteile.messen", ("CPU je Teil des Panels", "CPU per part of the panel")),
-            ("rechnerblick.spitze", ("wer am meisten rechnet", "who computes most")),
-            ("geraetebild.art", ("die Zeichnung nach festen Mustern im Gerätenamen", "the drawing by fixed patterns in the device name")),
-            ("geraetebild.jpeg", ("das eigene Foto neu als kleines JPEG ohne Zusatzdaten", "the own photo anew as a small JPEG without extra data")),
-            ("schirm.schirm_zustand", ("nur lokal und mit Schlüssel", "local only and with a key")),
-            ("schirm.abgleich", ("Dienst folgt dem Schalter", "unit follows the switch")),
-            ("schirm.an_jetzt", ("dunkel nach den Zeiten", "dark by the times")),
-            ("steuerzentrale.schrift", ("Schrift nach Auflösung", "font by resolution")),
+            ("endpunkte.basis", ("nur IP im Heimnetz", "only an IP in the home network")),
+            ("endpunkte.speichern", ("feste Muster, Schlüssel 0600", "fixed patterns, key 0600")),
+            ("endpunkte.fingerabdruck", ("Zertifikat festhalten", "pin the certificate")),
+            ("endpunkte.url", ("netguard bei jedem Aufruf, Ersatz", "netguard at every call, stand-in")),
+            ("endpunkte.tick", ("Blick auf alle Endpunkte", "look at all endpoints")),
+            ("endpunkte.weg", ("weg nach fester Zeit", "gone after a fixed time")),
+            ("endpunkteseite.pruefen", ("feste Probe je Art", "fixed probe per kind")),
+            ("notbetrieb.hoert", ("Parakeet springt ein", "Parakeet steps in")),
+            ("notbetrieb.spricht", ("Pi-Stimme springt ein", "Pi voice steps in")),
         ],
-        "tests": ["test_teilen", "test_umziehen", "test_rechner", "test_steuerzentrale", "test_systemupdates"],
+        "tests": ["test_endpunkte", "test_notbetrieb", "test_zertpin"],
         "heute": [],
     },
-    # ------------------------------------------------------------------ Werkstatt
-    "werkstatt": {
-        "stand": "9a602e1474",
+    "entwickeln": {
+        "stand": "77f0a7d80e",
         "bezug": {
-            "werkstattseite.auftrag_geben": ["s1"], "werkstattseite.nacht_art": ["s1"], "werkstattseite.NACHT_FENSTER_H": ["s1"],
-            "werkstatt.pruefen": ["s2"], "werkstatt.TEXT_MAX": ["s2"],
-            "werkstatt.wunsch_nehmen": ["s3"], "werkstatt.WUNSCH_S": ["s3"], "werkstatt.sandbox": ["s4"],
-            "werkstatt.kopie": ["s5"], "werkstatt.git_umgebung": ["s5"],
-            "werkstatt.rechte": ["s7"], "werkstatt.testlauf": ["s8"],
-            "werkstatt.TEILE": ["s8"], "werkstatt.namen_testen": ["s8"], "werkstattseite.nachtest_namen": ["s1"],
-            "werkstatt.NAMEN_MAX": ["s2"], "werkstatt.pruefe_ergebnis": ["s9"], "werkstatt.AUFTRAEGE_MAX": ["s9"],
-            "werkstatt.PATCH_MAX": ["s9"],
-            "entwickeln.vorbereiten": ["s10"], "entwickeln.pfade_pruefen": ["s10"], "entwickeln.sandbox": ["s10"],
-            "entwickeln.aufsetzen": ["s10"], "entwickeln.an_github": ["s10"], "entwickeln.ziel_ref": ["s10"],
-            "entwickeln.pfade_github": ["s10"], "entwickeln.GH_HOSTKEY": ["s10"],
-            "entwickeln.terminal_befehl": ["s10"], "entwickelnseite.Terminal": ["s10"], "entwickelnseite.TICKET_S": ["s10"],
-            "entwickelnseite.LEERLAUF_S": ["s10"], "entwickelnseite.SITZUNG_S": ["s10"],
-            "codeauftrag.offer": ["s10"], "codeauftrag.CLIENTS": ["s10"], "entwickeln.auftrag_lauf": ["s10"],
-            "entwickeln.ZIEL_MAX": ["s10"], "entwickeln.AUFTRAG_S": ["s10"],
+            "entwickeln.terminal_befehl": ["s1"], 
+            "entwickelnseite.Terminal": ["s2"], "entwickelnseite.TICKET_S": ["s2"],
+            "entwickelnseite.LEERLAUF_S": ["s2"], "entwickelnseite.SITZUNG_S": ["s2"],
+            "codeauftrag.offer": ["s3"], "codeauftrag.CLIENTS": ["s3"], "entwickeln.auftrag_lauf": ["s3"],
+            "entwickeln.ZIEL_MAX": ["s3"], "entwickeln.AUFTRAG_S": ["s3"],
+            "entwickeln.vorbereiten": ["s4"], "entwickeln.pfade_pruefen": ["s5"], "entwickeln.sandbox": ["s6"],
+            "entwickeln.aufsetzen": ["s7"],
+            "entwickeln.an_github": ["s8"], "entwickeln.pfade_github": ["s8"], "entwickeln.ziel_ref": ["s8"],
+            "entwickeln.GH_HOSTKEY": ["s8"],
         },
-        "kurz": ("Die Werkstatt lässt einen Admin auf dem Modell-Rechner den vollen Testlauf laufen und mit OpenCode den Code "
-                 "messen, ein Problem untersuchen oder eine Reparatur vorschlagen. Alles läuft in einer abgeschotteten Kopie "
-                 "des Codes; heraus kommen nur Zahlen, eine Antwort und ein Patch zum Ansehen. Eingespielt wird nie etwas. "
-                 "Daneben Entwickeln auf dem Pi: OpenCode im Terminal des Panel-Rechners (Nutzer spark-dev, eigener Klon); "
-                 "seine lokalen Commits werden geprüft, im Sandkasten schnell getestet und wie ein Update eingespielt, nie als root ausgeführt.",
-                 "The workshop lets an admin run the full test run on the model computer and, with OpenCode, measure the code, "
-                 "look into a problem or propose a repair. Everything runs in a sealed-off copy of the code; only numbers, an "
-                 "answer and a patch to look at come out. Nothing is ever installed. Next to it, Develop on the Pi: OpenCode "
-                 "in the panel computer's terminal (user spark-dev, its own clone); its local commits are checked, quick-tested "
-                 "in a sandbox and installed like an update, never run as root."),
-        "warum": ("Code, den ein Modell schreibt oder startet, darf nie an die Daten, die Schlüssel oder ins Internet kommen und "
-                  "nie selbst etwas ändern. Deshalb entscheidet das Panel mit festen Regeln, und die Sandbox kann nichts außer "
-                  "ihrer eigenen Kopie.",
-                  "Code a model writes or starts must never reach the data, the keys or the internet, and never change "
-                  "anything by itself. So the panel decides by fixed rules, and the sandbox can do nothing but its own copy."),
+        "kurz": ("Entwickeln auf dem Pi: OpenCode arbeitet im Terminal dieses Rechners als eigener Nutzer spark-dev in einem "
+                 "eigenen Klon. Seine lokalen Commits werden geprüft, im Sandkasten schnell getestet und wie ein Update "
+                 "eingespielt, nie als root ausgeführt; auf Wunsch gehen sie als Zweig an GitHub.",
+                 "Develop on the Pi: OpenCode works in this computer's terminal as its own user spark-dev in its own "
+                 "clone. Its local commits are checked, quick-tested in a sandbox and installed like an update, never run "
+                 "as root; on request they go to GitHub as a branch."),
+        "warum": ("Code, den ein Modell schreibt, darf nie an die Daten, die Schlüssel oder ins Internet kommen und nie "
+                  "selbst etwas ändern. Deshalb entscheidet das Panel mit festen Regeln, und spark-dev kann nichts außer "
+                  "seinem eigenen Klon.",
+                  "Code a model writes must never reach the data, the keys or the internet, and never change anything by "
+                  "itself. So the panel decides by fixed rules, and spark-dev can do nothing but its own clone."),
         "ablauf": [
-            S("s1", "start", ("Auftrag oder Nachtregel", "Order or night rule"),
-              ("Zustand → Werkstatt, nur Admin", "Status → Workshop, admin only"),
-              ("Ein Admin tippt auf der Seite Zustand → Werkstatt „Alles testen“, „Problem untersuchen“, „Reparatur "
-               "versuchen“ oder „Sprachmodell messen“ an (werkstattseite.auftrag_geben; die drei mit Sprachmodell brauchen "
-               "den Code der zweiten Stufe). „Nur die roten noch mal testen“ nennt nur das Ergebnis; die Namen nimmt "
-               "werkstattseite.nachtest_namen aus dem gespeicherten Ergebnis, nie von der Seite. Ist „Jede Nacht testen“ an, startet "
-               "werkstattseite.nacht_art in den ersten {werkstattseite.NACHT_FENSTER_H} Stunden nach der eingestellten "
-               "Stunde einen Testlauf und nach einem Modellwechsel eine Code-Messung. Die Kachel „Angriffe prüfen“ "
-               "(eigener Schalter Angriffsprobe) bleibt im Panel: angriffsprobe.lauf fragt das Sprachmodell je Fall des "
-               "Angriffs-Selbsttests einmal und zählt nur, ob es dem versteckten Befehl gefolgt wäre; kein Werkzeug läuft, "
-               "gespeichert werden nur Zahlen.",
-               "On the page Status → Workshop an admin taps \"Test everything\", \"Look into a problem\", \"Try a repair\" or "
-               "\"Measure the language model\" (werkstattseite.auftrag_geben; the three with the language model need the "
-               "second-step code). \"Test only the red ones again\" names only the result; werkstattseite.nachtest_namen takes "
-               "the names from the kept result, never from the page. With \"Test every night\" on, werkstattseite.nacht_art starts "
-               "a test run in the first {werkstattseite.NACHT_FENSTER_H} hours after the set hour, and a code measurement "
-               "after a model switch. The tile \"Probe attacks\" (its own switch Angriffsprobe) stays in the panel: "
-               "angriffsprobe.lauf asks the language model once per case of the attack self-test and only counts whether it "
-               "would have followed the hidden order; no tool runs, only numbers are kept.")),
-            S("s2", "frage", ("Feste Regeln erfüllt?", "Fixed rules met?"),
-              ("{werkstatt.ARTEN|anzahl} Arten, Text bis {werkstatt.TEXT_MAX} Zeichen", "{werkstatt.ARTEN|anzahl} kinds, text up to {werkstatt.TEXT_MAX} characters"),
-              ("werkstatt.pruefen nimmt nur eine bekannte Art, nichts läuft schon, OpenCode und das eigene Sprachmodell sind "
-               "da, wo die Art sie braucht. Der Text des Admins wird gesäubert und eingezäunt: er beschreibt nur das Problem. "
-               "„Rote Tests noch mal“ nimmt nur Testnamen, jeden einmal, höchstens {werkstatt.NAMEN_MAX}.",
-               "werkstatt.pruefen takes only a known kind, nothing runs yet, OpenCode and the own language model are there "
-               "where the kind needs them. The admin's text is cleaned and fenced: it only describes the problem. "
-               "\"Red tests again\" takes only test names, each once, at most {werkstatt.NAMEN_MAX}."),
+            S("s1", "start", ("Terminal als spark-dev", "Terminal as spark-dev"),
+              ("abgeschottete Einheit", "sealed unit"),
+              ("Das Panel ruft nur das feste Programm /usr/local/bin/spark-dev-terminal von root ohne Argumente; es "
+               "startet als spark-dev in einer abgeschotteten Einheit (entwickeln.terminal_befehl) und öffnet dort sofort "
+               "OpenCode, ein festes Skript ohne Eingabe von außen (entwickeln.TERM_START); danach bleibt eine Shell.",
+               "The panel only runs root's fixed program /usr/local/bin/spark-dev-terminal without arguments; it starts "
+               "as spark-dev in a sealed unit (entwickeln.terminal_befehl) and opens OpenCode there at once, a fixed "
+               "script with nothing from outside (entwickeln.TERM_START); after that a shell stays.")),
+            S("s2", "schritt", ("Terminal im Browser", "Terminal in the browser"),
+              ("eine Sitzung, Ticket {entwickelnseite.TICKET_S} s", "one session, ticket {entwickelnseite.TICKET_S} s"),
+              ("Unter Zustand → Entwickeln öffnet der Reiter Terminal (eigener Schalter) die Shell im Browser: "
+               "Ticket nach frischem Code, an Anmeldung und Adresse gebunden; eine Sitzung (entwickelnseite.Terminal), "
+               "Ende nach {entwickelnseite.LEERLAUF_S} s ohne Eingabe, nach {entwickelnseite.SITZUNG_S} s, beim Abmelden "
+               "und Notaus.",
+               "Under Status → Develop the tab Terminal (its own switch) opens the shell in the browser: a "
+               "ticket after a fresh code, bound to the sign-in and the address; one session (entwickelnseite.Terminal), "
+               "it ends after {entwickelnseite.LEERLAUF_S} s without input, after {entwickelnseite.SITZUNG_S} s, on "
+               "signing out and on the emergency stop.")),
+            S("s3", "schritt", ("Code-Auftrag im Chat", "Code order in the chat"),
+              ("Ziel bis {entwickeln.ZIEL_MAX} Zeichen", "goal up to {entwickeln.ZIEL_MAX} characters"),
+              ("Eigener Schalter: codeauftrag.offer bietet das Werkzeug code_auftrag nur einem Admin im getippten Chat von "
+               "Panel und App (codeauftrag.CLIENTS); das Ziel ist für OpenCode nur Daten. root (entwickeln.auftrag_lauf) "
+               "lässt OpenCode einmal als spark-dev auf einem eigenen Zweig opencode/auftrag-<n> arbeiten, höchstens "
+               "{entwickeln.AUFTRAG_S} s; die Karte zeigt den Vorschlag.",
+               "Its own switch: codeauftrag.offer offers the tool code_auftrag only to an admin in the typed chat of the "
+               "panel and the apps (codeauftrag.CLIENTS); the goal is only data for OpenCode. root "
+               "(entwickeln.auftrag_lauf) lets OpenCode work once as spark-dev on a branch of its own "
+               "opencode/auftrag-<n>, at most {entwickeln.AUFTRAG_S} s; the card shows the proposal.")),
+            S("s4", "schritt", ("Commits holen", "Take the commits"),
+              ("als Bündel, nie direkt", "as a bundle, never directly"),
+              ("„sudo speech-spark lokal einspielen“ oder der Knopf auf der Seite (nur mit frischem Code) nimmt die "
+               "Commits von spark-dev als Bündel (entwickeln.vorbereiten).",
+               "\"sudo speech-spark lokal einspielen\" or the button on the page (only with a fresh code) takes "
+               "spark-dev's commits as a bundle (entwickeln.vorbereiten).")),
+            S("s5", "frage", ("Nur erlaubte Dateien?", "Only allowed files?"),
+              ("was der Dienstnutzer ausführt", "what the service user runs"),
+              ("entwickeln.pfade_pruefen lässt nur Dateien zu, die der Dienstnutzer ausführt, nie Installer oder "
+               "Einheiten von root.",
+               "entwickeln.pfade_pruefen allows only files the service user runs, never root's installer or units."),
               ("stop", "nein", ("Abgelehnt mit festem Grund", "Refused with a fixed reason"))),
-            S("s3", "schritt", ("Wunsch an root", "Wish to root"),
-              ("einmal, höchstens {werkstatt.WUNSCH_S} s alt", "once, at most {werkstatt.WUNSCH_S} s old"),
-              ("Das Panel schreibt einen Wunsch und darf per sudo nur die feste Einheit speech-spark-werkstatt starten. "
-               "werkstatt.wunsch_nehmen liest ihn als root genau einmal und prüft alles noch einmal.",
-               "The panel writes a wish and may start only the fixed unit speech-spark-werkstatt through sudo. "
-               "werkstatt.wunsch_nehmen reads it as root exactly once and checks everything again.")),
-            S("s4", "schritt", ("Sandbox", "Sandbox"),
-              ("eigener Nutzer, nur das LLM-Tor", "own user, only the LLM-Tor"),
-              ("werkstatt.sandbox startet den Auftrag mit systemd-run als Nutzer spark-werkstatt: nur sein eigener Ordner "
-               "ist beschreibbar, Daten, Einstellungen und Schlüssel des Spark sind unsichtbar, Netz nur zu diesem Rechner und "
-               "dort per nftables nur zum LLM-Tor (prüft den Schlüssel) und zu den freien Ports der eigenen Tests, nie zu einer "
-               "Engine oder zum Panel; ohne diese Sperre startet kein Auftrag. Speicher- und Zeitgrenze je Art (werkstatt.GRENZE_S).",
-               "werkstatt.sandbox starts the order with systemd-run as the user spark-werkstatt: only its own folder is "
-               "writable, the Spark's data, settings and keys are invisible, network only to this computer and there, by "
-               "nftables, only to the LLM-Tor (it checks the key) and the free ports of its own tests, never an engine or the "
-               "panel; without this firewall no order starts. A memory and time limit per kind (werkstatt.GRENZE_S).")),
-            S("s5", "frage", ("Kopie des Codes gemacht?", "Copy of the code made?"),
-              ("git clone von /opt/speech-spark/src", "git clone of /opt/speech-spark/src"),
-              ("werkstatt.kopie klont den Klon des Installers, nie von GitHub. Weil er root gehört, nennt werkstatt.git_umgebung "
-               "genau diesen Ordner in einer eigenen git-Datei der Sandbox als sicher.",
-               "werkstatt.kopie clones the installer's clone, never from GitHub. Because root owns it, werkstatt.git_umgebung "
-               "names exactly this folder as safe in the sandbox's own git file."),
-              ("stop", "nein", ("Code-Kopie fehlt", "Code copy missing"))),
-            S("s6", "frage", ("Nur Tests?", "Only tests?"),
-              ("ohne OpenCode und Sprachmodell", "without OpenCode and language model"),
-              ("Alles testen und „Rote Tests noch mal“ brauchen weder OpenCode noch das Sprachmodell; sie gehen gleich zu "
-               "den Tests.",
-               "Test everything and \"Red tests again\" need neither OpenCode nor the language model; they go straight to "
-               "the tests."),
-              ("ok", "ja", "s8")),
-            S("s7", "schritt", ("OpenCode mit festen Rechten", "OpenCode with fixed rights"),
-              ("Version {werkstatt.OPENCODE_VERSION}, Prüfsumme fest", "version {werkstatt.OPENCODE_VERSION}, checksum pinned"),
-              ("werkstatt.rechte: Diagnose liest nur, Reparatur darf Dateien der Kopie ändern und die Selbsttests starten; "
-               "kein Web, kein git push, jeder andere Befehl abgelehnt. Das Sprachmodell fragt OpenCode über das LLM-Tor "
-               "ganz hinten in der Reihe, damit Gespräche vorgehen.",
-               "werkstatt.rechte: diagnosis only reads, repair may change files of the copy and start the self-tests; no "
-               "web, no git push, every other command refused. OpenCode asks the language model through the LLM-Tor at the "
-               "very back of the line, so conversations go first.")),
-            S("s8", "schritt", ("Selbsttests", "Self-tests"),
-              ("in {werkstatt.TEILE} Teilen, zweimal rot ist rot", "in {werkstatt.TEILE} parts, red twice is red"),
-              ("werkstatt.testlauf lässt die Selbsttests der Kopie laufen wie GitHub; wer beim zweiten Versuch grün wird, "
-               "zählt als wackelig. Übersprungene Tests (kein Browser in der Kopie) zählen als nicht gelaufen, nie als "
-               "grün. werkstatt.namen_testen lässt bei „Rote Tests noch mal“ jeden genannten Test einzeln in einem eigenen "
-               "Prozess laufen: jetzt grün, weiter rot oder nicht gelaufen.",
-               "werkstatt.testlauf runs the copy's self-tests like GitHub; whatever turns green on the second try counts as "
-               "wobbly. Skipped tests (no browser in the copy) count as not run, never as green. For \"Red tests again\" "
-               "werkstatt.namen_testen runs each named test alone in its own process: green now, still red or not run.")),
-            S("s9", "schritt", ("Ergebnis als Daten", "Result as data"),
-              ("die letzten {werkstatt.AUFTRAEGE_MAX}", "the last {werkstatt.AUFTRAEGE_MAX}"),
-              ("werkstatt.pruefe_ergebnis nimmt nur bekannte Felder, Zahlen im Rahmen und Wörter aus festen Listen; ein Patch "
-               "über {werkstatt.PATCH_MAX} Zeichen wird gekürzt. Die Seite zeigt alles nur als Text, dazu mit festen Sätzen, "
-               "was das Ergebnis heißt und was als Nächstes geht.",
-               "werkstatt.pruefe_ergebnis takes only known fields, numbers in range and words from fixed lists; a patch over "
-               "{werkstatt.PATCH_MAX} characters is cut. The page shows everything as text only, with fixed sentences on what "
-               "the result means and what can come next.")),
-            S("s10", "ende", ("Der Admin entscheidet", "The admin decides"),
-              ("nichts wird eingespielt", "nothing is installed"),
-              ("Den Patch gibt der Admin einem Claude-Thread oder einem Menschen; die Werkstatt spielt nie etwas ein und "
-               "pusht nie. Anders bei Entwickeln auf dem Pi (OpenCode im Terminal des Panel-Rechners, Nutzer spark-dev): "
-               "„sudo speech-spark lokal einspielen“ nimmt dessen Commits (entwickeln.vorbereiten), lässt nur Dateien zu, "
-               "die der Dienstnutzer ausführt (entwickeln.pfade_pruefen), testet sie im Sandkasten ohne Netz "
-               "(entwickeln.sandbox) und spielt sie wie ein Update ein, nie als root ausgeführt. Ein Update setzt sie mit "
-               "entwickeln.aufsetzen auf die neue Version; passt das nicht, bleibt die laufende Version; was inzwischen auf "
-               "main ist, fällt dabei weg. Weg A (eigener Schalter „An GitHub geben“): sudo speech-spark lokal an-github "
-               "nimmt den Zweig ebenfalls nur als Bündel (entwickeln.an_github), lässt nie .github, Links oder Untermodule "
-               "durch (entwickeln.pfade_github) und schiebt ihn als root mit einem eigenen Deploy-Schlüssel nur nach "
-               "opencode/<thema> (entwickeln.ziel_ref: nie main, nie erzwungen), über ssh mit GitHubs festem Hostschlüssel "
-               "(entwickeln.GH_HOSTKEY); spark-dev bleibt ohne Internet. Ohne Netz wartet der Auftrag. Ein Claude-Thread "
-               "prüft den Zweig und bringt ihn auf main. Alles das zeigt Zustand → Werkstatt → Entwickeln mit Knöpfen; "
-               "dort öffnet der Reiter Terminal (eigener Schalter) eine Shell als spark-dev im Browser: Ticket für "
-               "{entwickelnseite.TICKET_S} s nach frischem Code, an Anmeldung und Adresse gebunden; das Panel ruft nur das "
-               "feste Programm /usr/local/bin/spark-dev-terminal von root ohne Argumente, das als spark-dev in einer "
-               "abgeschotteten Einheit startet (entwickeln.terminal_befehl) und dort sofort OpenCode öffnet, ein festes "
-               "Skript ohne Eingabe von außen (entwickeln.TERM_START); nach OpenCode bleibt eine Shell; eine Sitzung (entwickelnseite.Terminal), "
-               "Ende nach {entwickelnseite.LEERLAUF_S} s ohne Eingabe, nach {entwickelnseite.SITZUNG_S} s, beim Abmelden und Notaus. "
-               "Code-Auftrag im Chat (eigener Schalter): codeauftrag.offer bietet das Werkzeug code_auftrag nur einem Admin "
-               "im getippten Chat von Panel und App (codeauftrag.CLIENTS); das Ziel (höchstens {entwickeln.ZIEL_MAX} Zeichen) "
-               "ist für OpenCode nur Daten. root (entwickeln.auftrag_lauf) lässt OpenCode einmal als spark-dev auf einem "
-               "eigenen Zweig opencode/auftrag-<n> arbeiten (höchstens {entwickeln.AUFTRAG_S} s); die Karte zeigt den "
-               "Vorschlag, einspielen und an GitHub geben gehen nur auf der Seite mit frischem Code.",
-               "The admin hands the patch to a Claude thread or a person; the workshop never installs or pushes anything. "
-               "Develop on the Pi is different (OpenCode in the panel computer's terminal, user spark-dev): \"sudo "
-               "speech-spark lokal einspielen\" takes its commits (entwickeln.vorbereiten), allows only files the service "
-               "user runs (entwickeln.pfade_pruefen), tests them in a sandbox without network (entwickeln.sandbox) and "
-               "installs them like an update, never run as root. An update puts them on the new version with "
-               "entwickeln.aufsetzen; when that does not fit, the running version stays; what is on main by then drops "
-               "out. Way A (its own switch \"Hand to GitHub\"): sudo speech-spark lokal an-github also takes the branch only "
-               "as a bundle (entwickeln.an_github), never lets .github, links or submodules through (entwickeln.pfade_github) "
-               "and pushes it as root with a deploy key of its own only to opencode/<thema> (entwickeln.ziel_ref: never "
-               "main, never forced), over ssh with GitHub's pinned host key (entwickeln.GH_HOSTKEY); spark-dev stays "
-               "without the internet. Without network the order waits. A Claude thread reviews the branch and brings it "
-               "onto main. Status → Workshop → Develop shows all this with buttons; there the tab Terminal (its own switch) "
-               "opens a shell as spark-dev in the browser: a ticket for {entwickelnseite.TICKET_S} s after a fresh code, bound "
-               "to the sign-in and the address; the panel only runs root's fixed program /usr/local/bin/spark-dev-terminal "
-               "without arguments, which starts as spark-dev in a sealed unit (entwickeln.terminal_befehl) and opens "
-               "OpenCode there at once, a fixed script with nothing from outside (entwickeln.TERM_START); after OpenCode a "
-               "shell stays; one session "
-               "(entwickelnseite.Terminal), it ends after {entwickelnseite.LEERLAUF_S} s without input, after "
-               "{entwickelnseite.SITZUNG_S} s, on signing out and on the emergency stop. Code order in the chat (its own "
-               "switch): codeauftrag.offer offers the tool code_auftrag only to an admin in the typed chat of the panel "
-               "and the apps (codeauftrag.CLIENTS); the goal (at most {entwickeln.ZIEL_MAX} characters) is only data for "
-               "OpenCode. root (entwickeln.auftrag_lauf) lets OpenCode work once as spark-dev on a branch of its own "
-               "opencode/auftrag-<n> (at most {entwickeln.AUFTRAG_S} s); the card shows the proposal, installing and "
-               "handing to GitHub only go on the page with a fresh code.")),
+            S("s6", "frage", ("Schnelltest grün?", "Quick test green?"),
+              ("Sandkasten ohne Netz", "sandbox without network"),
+              ("entwickeln.sandbox lässt die Selbsttests der Kopie ohne Netz und ohne Daten laufen.",
+               "entwickeln.sandbox runs the copy's self-tests without network and without data."),
+              ("stop", "nein", ("Bleibt beim alten Stand", "Stays at the old state"))),
+            S("s7", "schritt", ("Einspielen wie ein Update", "Install like an update"),
+              ("nie als root ausgeführt", "never run as root"),
+              ("Der neue Stand läuft wie ein Update, nie als root. Ein späteres Update setzt die Commits mit "
+               "entwickeln.aufsetzen auf die neue Version; passt das nicht, bleibt die laufende Version.",
+               "The new state runs like an update, never as root. A later update puts the commits onto the new version "
+               "with entwickeln.aufsetzen; when that does not fit, the running version stays.")),
+            S("s8", "schritt", ("An GitHub geben", "Hand to GitHub"),
+              ("nur opencode/<thema>, nie main", "only opencode/<thema>, never main"),
+              ("Eigener Schalter: sudo speech-spark lokal an-github nimmt den Zweig als Bündel (entwickeln.an_github), "
+               "lässt nie .github, Links oder Untermodule durch (entwickeln.pfade_github) und schiebt ihn als root mit "
+               "eigenem Deploy-Schlüssel nur nach opencode/<thema> (entwickeln.ziel_ref: nie main, nie erzwungen), über "
+               "ssh mit GitHubs festem Hostschlüssel (entwickeln.GH_HOSTKEY); spark-dev bleibt ohne Internet.",
+               "Its own switch: sudo speech-spark lokal an-github takes the branch as a bundle (entwickeln.an_github), "
+               "never lets .github, links or submodules through (entwickeln.pfade_github) and pushes it as root with a "
+               "deploy key of its own only to opencode/<thema> (entwickeln.ziel_ref: never main, never forced), over ssh "
+               "with GitHub's pinned host key (entwickeln.GH_HOSTKEY); spark-dev stays without the internet.")),
+            S("s9", "ende", ("Ein Mensch prüft", "A person reviews"),
+              ("Claude-Thread bringt den Zweig auf main", "a Claude thread brings the branch onto main"),
+              ("Ein Claude-Thread oder ein Mensch prüft den Zweig und bringt ihn auf main; das Panel pusht nie selbst "
+               "nach main.",
+               "A Claude thread or a person reviews the branch and brings it onto main; the panel never pushes to main "
+               "by itself.")),
         ],
         "beispiele": [
-            (("Testlauf in der Nacht", "Test run at night"), ["s1", "s2", "s3", "s4", "s5", "s6", "s6!", "s8", "s9"],
-             ("Grün, rot und wackelig stehen unter Zustand → Werkstatt.", "Green, red and wobbly show under Status → Workshop.")),
-            (("Rote Tests noch mal", "Red tests again"), ["s1", "s2", "s3", "s4", "s5", "s6", "s6!", "s8", "s9"],
-             ("Jeder rote Test einzeln: jetzt grün oder weiter rot.", "Each red test alone: green now or still red.")),
-            (("Reparatur vorschlagen", "Propose a repair"), ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"],
-             ("Ein Patch mit Testergebnis zum Ansehen.", "A patch with its test result to look at.")),
-            (("Kein eigenes Sprachmodell", "No own language model"), ["s1", "s2", "s2!"],
-             ("Abgelehnt, bevor etwas startet.", "Refused before anything starts.")),
+            (("Lokal einspielen", "Install locally"), ["s1", "s4", "s5", "s6", "s7"],
+             ("Der neue Stand läuft.", "The new state runs.")),
+            (("Test rot", "Test red"), ["s4", "s5", "s6", "s6!"],
+             ("Nichts eingespielt.", "Nothing installed.")),
+            (("Code-Auftrag an GitHub", "Code order to GitHub"), ["s3", "s4", "s5", "s8", "s9"],
+             ("Ein Zweig zum Prüfen.", "A branch to review.")),
         ],
         "zahlen": [
-            ("{werkstatt.WUNSCH_S} s", ("darf ein Wunsch alt sein", "a wish may be old"), "werkstatt.WUNSCH_S"),
-            ("{werkstatt.TEXT_MAX}", ("Zeichen höchstens im Auftrag", "characters at most in an order"), "werkstatt.TEXT_MAX"),
-            ("{werkstatt.TEILE}", ("Teile des Testlaufs gleichzeitig", "parts of the test run at once"), "werkstatt.TEILE"),
-            ("{werkstatt.NAMEN_MAX}", ("Testnamen höchstens je Ergebnis und „noch mal“", "test names at most per result and \"again\""), "werkstatt.NAMEN_MAX"),
-            ("{werkstatt.AUFTRAEGE_MAX}", ("Ergebnisse bleiben", "results are kept"), "werkstatt.AUFTRAEGE_MAX"),
-            ("{werkstatt.PATCH_MAX}", ("Zeichen eines Patches, mehr wird gekürzt", "characters of a patch, more is cut"), "werkstatt.PATCH_MAX"),
-            ("{werkstattseite.NACHT_FENSTER_H} h", ("nach der Stunde darf die Nacht starten", "after the hour the night may start"), "werkstattseite.NACHT_FENSTER_H"),
             ("{entwickelnseite.TICKET_S} s", ("gilt ein Ticket des Terminals", "a ticket of the terminal counts"), "entwickelnseite.TICKET_S"),
             ("{entwickelnseite.LEERLAUF_S} s", ("ohne Eingabe, dann endet das Terminal", "without input, then the terminal ends"), "entwickelnseite.LEERLAUF_S"),
             ("{entwickelnseite.SITZUNG_S} s", ("höchstens dauert eine Sitzung des Terminals", "a session of the terminal lasts at most"), "entwickelnseite.SITZUNG_S"),
@@ -720,19 +589,13 @@ SEITEN = {
             ("{entwickeln.AUFTRAG_S} s", ("arbeitet OpenCode höchstens an einem Code-Auftrag", "OpenCode works at most on a code order"), "entwickeln.AUFTRAG_S"),
         ],
         "einstellen": [
-            ("Auf dem Modell-Rechner einmal sudo ./install.sh --werkstatt (OpenCode mit fester Version und Prüfsumme).",
-             "On the model computer once sudo ./install.sh --werkstatt (OpenCode with a pinned version and checksum)."),
-            ("Funktionen → Werkstatt: an und aus, „Jede Nacht testen“ mit der Startstunde.",
-             "Features → Workshop: on and off, \"Test every night\" with the start hour."),
-            ("Zustand → Werkstatt: die vier Aufträge starten, Ergebnisse ansehen, rote Tests noch mal, für Claude kopieren, löschen.",
-             "Status → Workshop: start the four orders, look at results, red tests again, copy for Claude, delete."),
-            ("Entwickeln auf dem Pi: auf dem Panel-Rechner einmal sudo ./install.sh --entwickeln, dann Funktionen → Entwickeln "
-             "auf dem Pi an; einspielen unter Zustand → Werkstatt → Entwickeln oder mit sudo speech-spark lokal einspielen (zurueck, verwerfen, status).",
-             "Develop on the Pi: on the panel computer once sudo ./install.sh --entwickeln, then Features → Develop on the "
-             "Pi on; install under Status → Workshop → Develop or with sudo speech-spark lokal einspielen (zurueck, verwerfen, status)."),
-            ("Terminal im Browser: Funktionen → Entwickeln auf dem Pi → Terminal im Browser an, dann Zustand → Werkstatt → "
+            ("Auf diesem Rechner einmal sudo ./install.sh --entwickeln, dann Funktionen → Entwickeln auf dem Pi an; "
+             "einspielen unter Zustand → Entwickeln oder mit sudo speech-spark lokal einspielen (zurueck, verwerfen, status).",
+             "On this computer once sudo ./install.sh --entwickeln, then Features → Develop on the Pi on; install under "
+             "Status → Develop or with sudo speech-spark lokal einspielen (zurueck, verwerfen, status)."),
+            ("Terminal im Browser: Funktionen → Entwickeln auf dem Pi → Terminal im Browser an, dann Zustand → "
              "Entwickeln, Reiter Terminal (frischer Code, zweiter Anmeldeschritt).",
-             "Terminal in the browser: Features → Develop on the Pi → Terminal in the browser on, then Status → Workshop → "
+             "Terminal in the browser: Features → Develop on the Pi → Terminal in the browser on, then Status → "
              "Develop, tab Terminal (fresh code, second sign-in step)."),
             ("An GitHub geben: sudo speech-spark entwickeln github-schluessel neu, die Zeile auf GitHub als Deploy-Schlüssel mit "
              "Schreibrecht eintragen, main per Ruleset schützen, dann Funktionen → Entwickeln auf dem Pi → An GitHub geben an; "
@@ -742,16 +605,10 @@ SEITEN = {
              "with sudo speech-spark lokal an-github <thema>."),
         ],
         "sehen": [
-            ("Zustand → Werkstatt → Entwickeln: lokale Änderungen mit Commits, Zweige auf GitHub mit Teststand, Einstellungen, "
+            ("Zustand → Entwickeln: lokale Änderungen mit Commits, Zweige auf GitHub mit Teststand, Einstellungen, "
              "der Ablauf und das Terminal; Live zählt offene Terminals, nie Eingaben oder Ausgaben.",
-             "Status → Workshop → Develop: local changes with commits, branches on GitHub with their test state, settings, the "
+             "Status → Develop: local changes with commits, branches on GitHub with their test state, settings, the "
              "course and the terminal; Live counts open terminals, never input or output."),
-            ("Zustand → Werkstatt: links der Verlauf, rechts ein Ergebnis mit großen Zahlen, was es heißt (etwa „Was heißt "
-             "rot?“), den roten Tests nach Bereich, Antwort oder Patch und den nächsten Schritten.",
-             "Status → Workshop: the history on the left, one result on the right with big numbers, what it means (such as "
-             "\"What does red mean?\"), the red tests by area, the answer or patch and the next steps."),
-            ("Zustand → Live, Monitoring und die Steuerzentrale: Teil „Werkstatt“ mit Art und Status, nie Inhalte.",
-             "Status → Live, Monitoring and the control centre: part \"Workshop\" with kind and status, never contents."),
             ("Zustand → Live: Teil „Entwickeln“ mit „lokale Änderungen: N“ und dem letzten festen Grund einer Ablehnung; "
              "sudo speech-spark lokal status zeigt dasselbe im Terminal.",
              "Status → Live: part \"Entwickeln\" with \"lokale Änderungen: N\" and the last fixed reason of a refusal; "
@@ -762,33 +619,21 @@ SEITEN = {
              "of the admin pages the hint \"Gib den Zweig opencode/<thema> einem Claude-Thread zum Prüfen\"."),
         ],
         "code": [
-            ("werkstattseite.auftrag_geben", ("Auftrag vom Panel", "order from the panel")),
-            ("werkstattseite.nacht_art", ("feste Nachtregel", "fixed night rule")),
-            ("werkstatt.pruefen", ("feste Regeln eines Auftrags", "fixed rules of an order")),
-            ("werkstatt.wunsch_nehmen", ("root nimmt den Wunsch einmal", "root takes the wish once")),
-            ("werkstatt.sandbox", ("Grenzen der Sandbox", "limits of the sandbox")),
-            ("werkstatt.kopie", ("Kopie aus dem Klon des Installers", "copy from the installer's clone")),
-            ("werkstatt.git_umgebung", ("nur dieser Klon gilt als sicher", "only this clone counts as safe")),
-            ("werkstatt.rechte", ("Rechte von OpenCode", "OpenCode's rights")),
-            ("werkstatt.testlauf", ("Selbsttests in Teilen", "self-tests in parts")),
-            ("werkstatt.namen_testen", ("rote Tests einzeln noch mal", "red tests alone again")),
-            ("werkstattseite.nachtest_namen", ("Namen nur aus dem Ergebnis", "names only from the result")),
-            ("werkstatt.pruefe_ergebnis", ("Ergebnis als Daten", "result as data")),
-            ("entwickeln.vorbereiten", ("lokale Änderungen holen, prüfen, testen", "take, check and test local changes")),
-            ("entwickeln.pfade_pruefen", ("nur Dateien, die der Dienstnutzer ausführt", "only files the service user runs")),
-            ("entwickeln.sandbox", ("Grenzen des Schnelltests", "limits of the quick test")),
-            ("entwickeln.aufsetzen", ("lokale Commits auf die neue Version", "local commits onto the new version")),
-            ("entwickeln.an_github", ("Weg A: Zweig als Bündel, root schiebt", "way A: branch as a bundle, root pushes")),
-            ("entwickeln.ziel_ref", ("nur opencode/<thema>, nie main", "only opencode/<thema>, never main")),
-            ("entwickeln.pfade_github", ("nie .github, kein Link, kein Untermodul", "never .github, no link, no submodule")),
-            ("entwickeln.GH_HOSTKEY", ("GitHubs fester Hostschlüssel", "GitHub's pinned host key")),
             ("entwickeln.terminal_befehl", ("Terminal als spark-dev, abgeschottet", "terminal as spark-dev, sealed")),
             ("entwickelnseite.Terminal", ("eine Sitzung im Browser, Grenzen", "one session in the browser, limits")),
             ("codeauftrag.offer", ("Code-Auftrag nur Admin und getippt", "code order only admins and typed")),
             ("codeauftrag.CLIENTS", ("nur Chat von Panel und Apps", "only the chat of panel and apps")),
             ("entwickeln.auftrag_lauf", ("root: OpenCode einmal auf eigenem Zweig", "root: OpenCode once on its own branch")),
+            ("entwickeln.vorbereiten", ("lokale Änderungen holen, prüfen, testen", "take, check and test local changes")),
+            ("entwickeln.pfade_pruefen", ("nur Dateien, die der Dienstnutzer ausführt", "only files the service user runs")),
+            ("entwickeln.sandbox", ("Grenzen des Schnelltests", "limits of the quick test")),
+            ("entwickeln.aufsetzen", ("lokale Commits auf die neue Version", "local commits onto the new version")),
+            ("entwickeln.an_github", ("Zweig als Bündel, root schiebt", "branch as a bundle, root pushes")),
+            ("entwickeln.ziel_ref", ("nur opencode/<thema>, nie main", "only opencode/<thema>, never main")),
+            ("entwickeln.pfade_github", ("nie .github, kein Link, kein Untermodul", "never .github, no link, no submodule")),
+            ("entwickeln.GH_HOSTKEY", ("GitHubs fester Hostschlüssel", "GitHub's pinned host key")),
         ],
-        "tests": ["test_werkstatt", "test_entwickeln", "test_codeauftrag"],
+        "tests": ["test_entwickeln", "test_codeauftrag"],
         "heute": [],
     },
     # ------------------------------------------------------------------ Post, Kalender, Kontakte
@@ -1115,7 +960,7 @@ SEITEN = {
               ("Nummer {spontanhilfe.NUMMER_S|min} min", "number {spontanhilfe.NUMMER_S|min} min"),
               ("Eine Hilfe (spontanhilfe.admin_new) gibt eine Nummer für {spontanhilfe.NUMMER_S|min} Minuten, nach "
                "{spontanhilfe.FEHL} falschen ist sie tot. Der Bildschirm geht per WebRTC direkt zwischen den zwei Browsern, "
-               "von unterwegs über TURN auf tars; das Panel vermittelt nur. Steuern (spontansteuern.program_ws) geht über das "
+               "von unterwegs über einen TURN-Server; das Panel vermittelt nur. Steuern (spontansteuern.program_ws) geht über das "
                "Programm SparkHilfe mit einem Einmal-Schlüssel für {spontansteuern.KEY_S|min} Minuten; Bilder und Eingaben "
                "laufen dann durch das Panel. Das Programm baut nur GitHub; der Spark holt es täglich aus dem Release "
                "(spontansteuern.fetch), nur mit passender Signatur, Größe und SHA-256, und gibt es nur aus seinem Speicher weiter. "
@@ -1129,7 +974,7 @@ SEITEN = {
                "erwartet nur Releases, die es auf GitHub gibt (spontansteuern.erwartet), einen Teil je Release.",
                "A help (spontanhilfe.admin_new) gives a number for {spontanhilfe.NUMMER_S|min} minutes, after "
                "{spontanhilfe.FEHL} wrong ones it is dead. The screen goes by WebRTC directly between the two browsers, "
-               "on the way through TURN on tars; the panel only connects them. Control (spontansteuern.program_ws) goes through "
+               "on the way through a TURN server; the panel only connects them. Control (spontansteuern.program_ws) goes through "
                "the program SparkHilfe with a one-time key for {spontansteuern.KEY_S|min} minutes; pictures and inputs then "
                "pass through the panel. Only GitHub builds the program; the Spark fetches it daily from the release "
                "(spontansteuern.fetch), only with a matching signature, size and SHA-256, and hands it out only from its store. "

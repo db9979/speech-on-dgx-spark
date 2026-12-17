@@ -34,7 +34,7 @@ function settings() {
   var s = {};
   try { s = JSON.parse(localStorage.getItem('settings') || '{}'); } catch (e) { s = {}; }
   return {
-    server: String(s.server || 'http://tars:31080').replace(/\/+$/, ''),
+    server: String(s.server || 'http://spark:31080').replace(/\/+$/, ''),
     // the address for on the road, https only (the key travels through the internet there)
     out: /^https:\/\/[A-Za-z0-9.\-]+(:\d{1,5})?\/?$/.test(String(s.server_out || '')) ? String(s.server_out).replace(/\/+$/, '') : '',
     key: String(s.device_key || '').trim(),
@@ -352,7 +352,7 @@ function feed(j) {
 
 // ------------------------------------------------------------ setting up with a code from the panel
 
-// The panel (Ich → Pebble-Uhr → Pebble koppeln) gives a line like "http://tars:31080#pebble=CODE", with an
+// The panel (Ich → Pebble-Uhr → Pebble koppeln) gives a line like "http://spark:31080#pebble=CODE", with an
 // address for on the road "…&aussen=https://spark.example".
 function pair(line, done) {
   var m = /^\s*(https?:\/\/[A-Za-z0-9.\-]+(?::\d{1,5})?)\/?#pebble=([A-Za-z0-9_\-]{20,40})(?:&aussen=(https:\/\/[A-Za-z0-9.\-]+(?::\d{1,5})?)\/?)?\s*$/.exec(line || '');

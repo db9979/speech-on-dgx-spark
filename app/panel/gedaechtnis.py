@@ -738,7 +738,7 @@ async def assign_topics(uid, now=None):
     _topic_tried[uid] = now
     todo = untagged(uid)[:TOPIC_MAX]
     ccfg = load_config().get("chat", {})
-    if not todo or not ccfg.get("llm_url"):
+    if not todo or not llm.eingerichtet():
         return 0
     lines = "\n".join(f"{f['id']}: {str(f.get('text') or '')[:200]}" for f in todo)
     try:

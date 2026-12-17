@@ -21,7 +21,7 @@ No flood of notes:
 - everything that changes in one round is one note per admin; a note that does not get out (no internet for the
   iPhone's push) waits and goes with the next one, with times; at night (the profile's own switch) notes wait
   until 7 o'clock and come as one summary;
-- nothing while the Spark updates, while it starts, or just after the watchdog restarted Hören or Sprechen.
+- nothing while the Spark updates or while it starts.
 
 Who hears it: the admin profiles (notaus.admin_uids: every profile with the role Admin, the main one first) whose own
 preference svc_note is not switched off, on the device they chose (svc_device, push.send to=...). The words are fixed: the
@@ -49,7 +49,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 import features
 import guard
-import llm
+import endpunkte
 import netguard
 import profiles
 import wartung
@@ -65,7 +65,6 @@ OK_N = 2                  # back: this many good probes in a row
 REPEAT = 30 * 60          # at most one outage note per service in this time
 TIMEOUT, MOST = 5, 64 * 1024
 START_GRACE = 180         # after the panel started: services may still be loading
-RESTART_GRACE = 300       # after the watchdog restarted Hören or Sprechen
 KEEP_LOG = 7 * 86400
 MAX_LOG, MAX_PARTS, MAX_QUEUE = 300, 10, 30
 RETRY_GAP = 300           # a note that did not get out is tried again after this long
@@ -124,9 +123,9 @@ SVC = {
                  "rundlauf"),
     # Docling-Server (doclingdienst.py): /health needs no key
     "docling": ("Docling-Server", "Docling server", "Dokumente liest nur der Spark selbst, bis er zurück ist.", SLOW, "docling"),
-    # Bilder malen (bild_server.py on 127.0.0.1): the service, not the engine; an engine unloaded after idling is no outage
+    # Bilder malen: the Bild-Endpunkt (bilder.health)
     "bild": ("Bilder malen", "Painting pictures", "Bilder malen geht gerade nicht; alles andere läuft weiter.", EVERY, "bild"),
-    # Musik machen (musik_server.py on 127.0.0.1): the service while it is installed; an unloaded engine is no outage
+    # Musik machen: the Musik-Endpunkt (own protocol) while it is set; an unloaded engine is no outage
     "musik": ("Musik machen", "Making music", "Musik machen geht gerade nicht; alles andere läuft weiter.", SLOW, "musik"),
     # Chats mit anderen Sparks (verbund.py): the own address as other Sparks see it (its /.well-known/spark-verbund)
     "verbund": ("Erreichbar für andere Sparks", "Reachable for other Sparks",
@@ -148,7 +147,7 @@ TOOL_SVC = {"archive_search": "kiwix", "web_search": "web",
             "weather": "inet", "parcels": "inet", "wikipedia": "inet", "read_page": "inet"}
 WORD = {"ok": "läuft", "wobble": "wackelt", "down": "antwortet nicht", "inet": "wegen Internet", "off": "nicht geprüft",
         "held": "Notaus: nicht geprüft", "blocked": "Prüfung vom Wächter nicht erlaubt", "new": "noch nicht geprüft",
-        "misch": "aus im Mischbetrieb", "pause": "Wartungspause"}
+        "pause": "Wartungspause"}
 STARTED = time.time()
 
 profiles.NO_PRESET.update({"svc_night", "svc_device"})   # the admin's presets never set who hears what, and where
@@ -292,18 +291,10 @@ def active(c=None, cfg=None):
     cfg = cfg or load_config()
     c = cfg.get("chat", {}) if c is None else c
     out = {}
-    url = str(c.get("llm_url") or "").rstrip("/")
-    try:   # a foreign model service answers now (llm.fremd: „Für alle“, or „Ersatz“ in Notbetrieb and Mischbetrieb):
-        fremd = llm.fremd(c)   # the language model is that one, so that one is looked at (home network, netguard)
-    except Exception:
-        fremd = None
-    if fremd and _origin(fremd.get("url")):
-        out["qwen"] = {"fremd": {"url": str(fremd["url"]).rstrip("/") + "/models", "level": netguard.HOME, "verify": True}}
-    elif url.startswith(("http://", "https://")):
-        out["qwen"] = {"llm": {"url": url + "/models", "key": llm.key(c, cfg)}}
-    for name in ("asr", "tts"):
-        if (cfg.get(name) or {}).get("enabled", True) and (cfg.get(name) or {}).get("port"):
-            out[name] = {"own": {"name": name}}
+    for sid, art in (("qwen", "llm"), ("asr", "asr"), ("tts", "tts")):   # the endpoints (Einstellungen → Endpunkte)
+        if endpunkte.eingerichtet(art):
+            host = urlsplit(str((endpunkte.eintrag(art) or {}).get("url") or "")).hostname or ""
+            out[sid] = {"endpunkt": {"art": art, "host": host}}   # host: the device (_wo), never asked by itself
     out["inet"] = {_key(u): {"url": u, "level": netguard.PUBLIC, "verify": True, "any": True} for u in INET}
     surl = str(c.get("search_url") or "").strip().rstrip("/")
     if features.admin_on("search", c) and _origin(surl):
@@ -415,7 +406,7 @@ def active(c=None, cfg=None):
         pass
     if features.admin_on("bilder", c):
         out["bild"] = {"own": {"bild": True}}
-    if (c.get("music") or {}).get("enabled"):   # Musik machen, stage M0: installed on the model computer
+    if endpunkte.eingerichtet("musik"):   # Musik machen: the Musik-Endpunkt is set
         out["musik"] = {"own": {"musik": True}}
     try:
         import nasquelle
@@ -477,21 +468,12 @@ async def _http(p):
         return Probe(False)
 
 
-async def _llm(p):
-    # the language model lives on this machine's ports, which netguard refuses on purpose (like admin.llm_models)
-    headers = {"Authorization": f"Bearer {p['key']}"} if p.get("key") else {}
-    try:
-        async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False, trust_env=False) as c:
-            async with c.stream("GET", p["url"], headers=headers) as r:
-                return Probe(r.status_code < 500)
-    except (httpx.HTTPError, OSError, ValueError):
+async def _endpunkt(p):
+    """An endpoint of Einstellungen → Endpunkte answers (any answer below 500, like its own look)."""
+    e = endpunkte.eintrag(p["art"])
+    if not e or not e.get("url"):
         return Probe(False)
-
-
-async def _own(p, cfg):
-    from monitor import service_health
-    h = await service_health(p["name"], cfg)
-    return Probe(isinstance(h, dict) and h.get("status") not in ("blocked", "error"))
+    return Probe(bool(await asyncio.to_thread(endpunkte._blick, e, TIMEOUT)))
 
 
 async def _imap(p):
@@ -537,10 +519,8 @@ async def _tcp(p):
 async def probe(sid, key, p, cfg):
     token = netguard.QUIET.set(True)   # a probe is no request: not on the Wächter list, no Selbst-Notaus
     try:
-        if sid == "qwen" and "level" not in p:   # the own model; a foreign service goes through _http (netguard)
-            return await _llm(p)
-        if sid in ("asr", "tts"):
-            return await _own(p, cfg)
+        if p.get("art"):     # an endpoint: GET /models with its key, the HOME check of netguard (endpunkte._blick)
+            return await _endpunkt(p)
         if p.get("bild"):
             import bilder
             return Probe((await bilder.health()).get("status") in ("off", "starting", "ready", "busy"))
@@ -609,28 +589,14 @@ def _maintained(sid):
 
 
 def _absicht(sid, parts):
-    """Why a service that does not answer is off on purpose now, a state word, else "": "misch" while the model
-    computer is in Mischbetrieb (its own language model off, Hören and Sprechen given away), "pause" in a Wartungspause.
-    A foreign service that answers for the language model (part "fremd") is never off on purpose."""
-    if "fremd" in parts or not _maintained(sid):
+    """Why a service that does not answer is off on purpose now, a state word, else "": "pause" in a Wartungspause."""
+    if not _maintained(sid):
         return ""
     try:
         part = next(k for k, v in wartung.PARTS.items() if v[0] == sid)
-        if wartung._pause(part):
-            return "pause"
-        return "misch" if part == "llm" and wartung.mischbetrieb() or part in ("asr", "tts") and wartung.stimme_frei() else "pause"
+        return "pause" if wartung._pause(part) else ""
     except Exception:
         return "pause"
-
-
-def _restarted(sid, now):
-    if sid not in ("asr", "tts"):
-        return False
-    try:
-        import health
-        return any(str(e.get("unit", "")).lower().startswith(sid) and now - e.get("t", 0) < RESTART_GRACE for e in health.events)
-    except Exception:
-        return False
 
 
 def saw(sid, ok=False):
@@ -712,13 +678,11 @@ async def round_once(now=None, force=False):
             e.update(st="held" if held else "blocked", fails=0, oks=0, told=False)
             continue
         why = "" if good else _absicht(sid, parts)
-        if why:   # off on purpose (Mischbetrieb, Wartungspause): an outage from before ends here, no note, no „back“ later;
+        if why:   # off on purpose (Wartungspause): an outage from before ends here, no note, no „back“ later;
             if e["st"] == "down":   # it stayed „antwortet nicht seit …“ for days before (Dominik 2026-12-01)
                 _close(sid, now)
                 print(f"dienstwacht: {sid} aus mit absicht {why}", flush=True)
             e.update(st=why, fails=0, oks=0, told=False)
-            continue
-        if not good and _restarted(sid, now):
             continue
         if good:
             e["oks"] += 1
@@ -1050,7 +1014,7 @@ def for_live(now=None):
     svc, hints = {}, []
     act = active()                                   # not set up or taken off the list: no dot, no line (Live shows only what exists)
     dot = {"ok": "ok", "wobble": "load", "down": "down", "inet": "down", "held": "off", "blocked": "off", "new": "load", "off": "off",
-           "misch": "off", "pause": "pause"}
+           "pause": "pause"}
     rank = {"down": 3, "load": 2, "pause": 1, "off": 1, "ok": 0}   # two services at one node (Chats: verbund, turn): the worse
     for sid, e in _read()["svc"].items():
         if sid not in act:

@@ -50,8 +50,8 @@ Rules (fixed, Sicherheits-Checkliste):
   place, on logout and at the Notaus; a running shell goes on until Trennen or idle. Locked, GET shows nothing of the
   systems. The own iPhone app (its key made after the second step) is unlocked the same way, with its own code or
   passkey in the app, for that app's key only (_tor; V01.1.254: before, it kept its view without unlocking).
-- Stage 2b, „Frag den Assistenten“ (chat.fernzugang_hilfe under the Fernzugang switch, off): the own language model
-  only (llm.own_tor), no tool. It gets the question, the system's name and OS, the last HILFE_BEFEHLE own commands and,
+- Stage 2b, „Frag den Assistenten“ (chat.fernzugang_hilfe under the Fernzugang switch, off): the language model
+  endpoint only (Einstellungen → Endpunkte, home network), no tool. It gets the question, the system's name and OS, the last HILFE_BEFEHLE own commands and,
   only with „Bildschirm mitschicken“ (per session, off), the last lines of the screen (chat.fernzugang_ki_zeilen, the
   drawer offers KI_ZEILEN_WAHL, at most KI_ZEICHEN characters); all but the
   question inside chat.wrap_outside's data block. Its answer is text for the page; a command in it is inserted only
@@ -267,8 +267,8 @@ WORDS = ("koppeln_code", "koppeln", "koppeln_datei", "bestaetigt", "anker_auf", 
          "web_verbindung", "web_websocket", "dateien_als",
          "sshtermy_code", "sshtermy_koppeln", "sshtermy_systeme", "sshtermy_entsperrt", "sshtermy_kanal", "sshtermy_zu",
          "sshtermy_trennen", "sshtermy_entfernen", "schluessel")
-# „Frag den Assistenten“ beside the terminal (stage 2b, Dominik 2026-10-28): the own language model only (llm.own_tor),
-# no tool, its answer is text for the person; the panel never types it. What goes to the model: the question, the
+# „Frag den Assistenten“ beside the terminal (stage 2b, Dominik 2026-10-28): the language model endpoint only (home
+# network), no tool, its answer is text for the person; the panel never types it. What goes to the model: the question, the
 # system's name and OS, the last HILFE_BEFEHLE own commands and, only with „Bildschirm mitschicken“, the last
 # lines of the screen (KI_ZEILEN, at most KI_ZEICHEN characters, the newest kept), all of it but the question inside a
 # data block. „Ziel“ (Dominik 2026-10-29 08:38): the question pinned as a goal; after each command the page sends the
@@ -2482,9 +2482,9 @@ async def admin_help(request: Request):
         s.ziel_hash = h
     import llm
     ccfg = load_config("chat")
-    if not llm.own_tor(ccfg):
-        log(word, "fremdes modell", 0)
-        raise HTTPException(409, "Der Assistent im Fernzugang fragt nur das eigene Sprachmodell (LLM-Tor).")
+    if not llm.eingerichtet():
+        log(word, "kein modell", 0)
+        raise HTTPException(409, "Es ist kein Sprachmodell eingerichtet (Admin: Einstellungen → Endpunkte).")
     data = _material(s, befehle, schirm)
     t0 = time.time()
     try:

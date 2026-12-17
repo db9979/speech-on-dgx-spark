@@ -648,8 +648,7 @@ async def vektoren_due(now):
             vecs = await docembed.embed([t for _, t in miss], "passage")
         except Exception as e:
             print("wissen: no vectors:", type(e).__name__, str(e)[:120], flush=True)
-            from common import model_local
-            if "free memory" in str(e) and not model_local():   # V01.0.660: on the Pi not again every 20 s
+            if "free memory" in str(e):   # V01.0.660: on the Pi not again every 20 s
                 _last["vec_hold"] = now + VEC_HOLD_S
             return HALT
         await asyncio.to_thread(documents.set_vectors, uid, [(i, v) for (i, _), v in zip(miss, vecs)])
@@ -700,7 +699,7 @@ def admin_state():
         out["shared"] = [{"owner": uid, "who": (profiles.by_id(uid) or {}).get("name", "?"), "id": d["id"], "name": d["name"]}
                          for uid in profiles.user_ids() if on(uid, "shared") for d in documents.list_shared(uid)]
     if on_["semantic"]:
-        out["model"] = dict(docembed.status(), mib=docembed.memory_mib(), need_gib=docembed.need_gib(),
+        out["model"] = dict(docembed.status(), mib=docembed.memory_mib(), need_gib=docembed.MIN_FREE_GIB,
                             stop_min=docembed.IDLE_STOP // 60)
     return out
 

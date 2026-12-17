@@ -15,7 +15,7 @@ struct PanelBridgeView: View {
     @State private var open: PanelPlace?
 
     static let spark: [(LocalizedStringKey, String)] = [
-        (LocalizedStringKey("Überblick"), "go=mon"), (LocalizedStringKey("Prüfen"), "go=test"), (LocalizedStringKey("Werkstatt"), "go=werk"), (LocalizedStringKey("Logs"), "go=logs"), (LocalizedStringKey("Einstellungen"), "go=cfg"),
+        (LocalizedStringKey("Überblick"), "go=mon"), (LocalizedStringKey("Prüfen"), "go=test"), (LocalizedStringKey("Entwickeln"), "go=werk"), (LocalizedStringKey("Logs"), "go=logs"), (LocalizedStringKey("Einstellungen"), "go=cfg"),
         (LocalizedStringKey("Funktionen"), "cfg=feat"), (LocalizedStringKey("Update und Sicherung"), "cfg=upd"), (LocalizedStringKey("Personen und Geräte"), "go=prof"),
         (LocalizedStringKey("Fernzugang"), "go=fern"),
     ]

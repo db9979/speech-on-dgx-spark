@@ -67,16 +67,6 @@ def profile(name, pin="2468"):
     return c, uid
 
 
-def section(name, **kw):
-    """The picture or music model's section of the config (features.READY: installed), put back by the caller."""
-    with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-        c = json.load(f)
-    old = dict(c.get(name) or {})
-    c.setdefault(name, {}).update(kw)
-    helpers.write_config(c)
-    return old
-
-
 def disk(uid):
     data = b""
     for ext in ("", "-wal", "-shm"):
@@ -376,9 +366,8 @@ class Listen(Base):
 
 class Medien(Base):
     def test_pictures_and_songs_by_their_words(self):
-        for name in ("image", "music"):   # the models installed (features.READY)
-            old = section(name, enabled=True)
-            self.addCleanup(lambda n=name, o=old: section(n, **dict(o, enabled=o.get("enabled", False))))
+        for art in ("bild", "musik"):   # an endpoint set for each (features.READY)
+            helpers.endpunkt_an(self, art)
         bilder._save_index(self.uid, [{"id": "a" * 12, "t": NOW, "wish": "Leuchtturm im Sturm", "prompt": "lighthouse"},
                                       {"id": "b" * 12, "t": NOW - 5, "wish": "", "prompt": "", "art": "foto", "src": "foto"}])
         musik._save_index(self.uid, [{"id": "c" * 12, "t": NOW, "wish": "Lied über unsere Katze", "caption": "ruhig",

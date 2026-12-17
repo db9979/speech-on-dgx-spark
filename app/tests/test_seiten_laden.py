@@ -103,7 +103,10 @@ class Static(unittest.TestCase):
         self.assertIn("lzSkelIn($('lvroot')", body)
 
     def test_chains_load_side_by_side(self):
-        self.assertIn("Promise.all([api('/api/config')", read("js", "admin.js"))
+        adm = read("js", "admin.js")
+        body = adm[adm.index("async function loadInt"):adm.index("\n", adm.index("async function loadInt"))]
+        self.assertEqual(body.count("api("), 1, "loadInt asks one thing (its config) since the voices list went with "
+                                                 "the own speech output (V01.1.540); a second ask goes side by side")
         who = read("js", "who.js")
         body = who[who.index("async function loadWho"):who.index("function whoGuest")]
         self.assertNotIn("await loadCfg()", body)

@@ -24,11 +24,6 @@ STUFEN = ("kritisch", "hoch", "mittel", "niedrig", "unbekannt")
 GHSA_STUFE = {"CRITICAL": "kritisch", "HIGH": "hoch", "MODERATE": "mittel", "MEDIUM": "mittel", "LOW": "niedrig"}
 VERSION = re.compile(r"^v?(\d+(?:\.\d+)*)(?:[-_.]?(a|b|c|rc|alpha|beta)[-_.]?(\d*))?(?:[-_.]?post[-_.]?(\d*))?"
                      r"(?:[-_.]?dev[-_.]?(\d*))?(?:\+[A-Za-z0-9.]+)?$", re.I)
-# what the Spark pins outside the lock files, read by both sides: the engines' versions in install.sh (one line each,
-# as install.sh reads them; the name on PyPI) and the age after which a model's Docker image is named
-ENGINE = re.compile(r"^(VLLM|VLLM_OMNI|VLLM_LLM)_VERSION=([0-9][0-9A-Za-z.+!\-]{0,39})$", re.M)
-ENGINE_NAME = {"VLLM": "vllm", "VLLM_OMNI": "vllm-omni", "VLLM_LLM": "vllm"}
-DOCKER_TAGE = 90
 FIX = re.compile(r"[0-9][0-9A-Za-z.+!\-]{0,39}")
 
 
@@ -108,16 +103,6 @@ def apps(root):
             seen.add((x[1], x[2], x[3]))
             uniq.append(x)
     return uniq
-
-
-def motoren(text):
-    """{name: version} of the engines pinned in install.sh's text. A second vLLM with another version than
-    VLLM_VERSION is asked as "vllm <version>" (the name sent to OSV is the first word)."""
-    out = {}
-    for var, ver in ENGINE.findall(text):
-        name = ENGINE_NAME[var]
-        out[name if out.get(name, ver) == ver else f"{name} {ver}"] = ver
-    return out
 
 
 def antwort(pak, raw):

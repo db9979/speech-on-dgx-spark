@@ -1,4 +1,4 @@
-"""Admin pages: status, configuration, services, logs, tests, cloned voices, benchmark, profiles and devices."""
+"""Admin pages: status, configuration, the stand-in services, logs, tests, cloned voices, profiles and devices."""
 import asyncio
 import json
 import os
@@ -10,7 +10,6 @@ import time
 import zipfile
 
 import httpx
-import psutil
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
@@ -24,42 +23,33 @@ import satzende  # noqa: E402
 import intent  # noqa: E402
 import vorab  # noqa: E402
 import guard  # noqa: E402
-import llm  # noqa: E402
 import kiwix  # noqa: E402
 import health  # noqa: E402
 import coadmin  # noqa: E402
 import features  # noqa: E402
-import fremdmodell  # noqa: E402
 import mfa  # noqa: E402
 import speakers  # noqa: E402
 import wyoming  # noqa: E402
 import telefon  # noqa: E402
 import profiles  # noqa: E402
-from common import (CONFIG_PATH, MODEL_CHOICE, MODEL_ID, ON_DEMAND_UNITS, OWN_LLM_UNITS, einheiten_stand, estimate_gib,  # noqa: E402
-                    klon_noetig, load_config, model_local, model_url, write_json)
-import modelle  # noqa: E402
+from common import CONFIG_PATH, journal, load_config, run, write_json  # noqa: E402
+import endpunkte  # noqa: E402
+import sprachweg  # noqa: E402
 from core import (  # noqa: E402
     json_body,
-    spawn,
-    ASR_ENGINE_KEYS,
     ADMIN_IDLE,
     COOKIE,
     DEFAULTS,
     FACES,
-    DESIGN_KEYS,
-    KLON_KEYS,
-    ENGINE_KEYS,
     LANGS,
     LOG_UNITS,
     SERVICES,
-    UNITS,
     VOICES_DIR,
     _session_token,
     admin_cookie_ok,
     acting_profile,
     admin_code,
     admin_code_fresh,
-    api_headers,
     assistant,
     auth,
     main_auth,
@@ -67,11 +57,8 @@ from core import (  # noqa: E402
     password_set,
     store_password)
 from monitor import history, service_health, system_stats  # noqa: E402
-import modellgenau  # noqa: E402
 import rechnerblick  # noqa: E402
 import rundlauf  # noqa: E402
-import steuer  # noqa: E402
-from steuer import unit_state  # noqa: E402
 from chat import web_search  # noqa: E402
 
 router = APIRouter()
@@ -419,92 +406,27 @@ async def change_password(request: Request):
 
 @router.get("/api/status", dependencies=[Depends(auth)])
 async def status():
-    """Zustand. The health checks run together, everything that calls systemctl, nvidia-smi or reads /proc
+    """Zustand. The stand-ins' health checks run together, everything that calls systemctl or reads /proc
     in a worker thread (V01.0.405: these calls held the event loop, every 3 seconds per open Zustand tab)."""
     cfg = load_config()
     healths = await asyncio.gather(*(service_health(name, cfg) for name in SERVICES))
     return await asyncio.to_thread(_status, cfg, dict(zip(SERVICES, healths)))
 
 
-@router.get("/api/admin/modellgenau", dependencies=[Depends(auth)])
-def modellgenau_ansicht(request: Request, zeit: str = "20m"):
-    """Zustand → Überblick → Modell-Rechner genau (modellgenau.py): numbers and fixed words only, no content."""
-    guard.limit(request, "modellgenau", admin=True)
-    return modellgenau.ansicht(zeit if zeit in modellgenau.ZEITEN else "20m")
-
-
-# the model services of this computer for the Spark-Konsole's overview (Dominik 2026-11-18: „hier fehlen die anderen
-# zugänge der restlichen modelle“): the own language model, the LLM-Tor, vision, the helper model, pictures and music,
-# only those installed here (systemctl LoadState), with their port from the config; never started or stopped from here
-def _modell_dienste(cfg):
-    llm_cfg = cfg.get("llm") if isinstance(cfg.get("llm"), dict) else {}
-    # the engines of modelle.ROLLEN (language model, image understanding, helper, Einbetten, Nachsortieren) with
-    # their ports and models, the LLM-Tor, pictures and music
-    port = {"llmtor": llm_cfg.get("port", 31006), "bild": (cfg.get("image") or {}).get("port", 31005),
-            "musik": (cfg.get("music") or {}).get("port", 31004),
-            **{art: llm_cfg.get(feld_port, std) for art, (_, feld_port, std) in modelle.ROLLEN.items()}}
-    modell = {art: llm_cfg.get(feld) for art, (feld, _, _) in modelle.ROLLEN.items()}
-    units = {**OWN_LLM_UNITS, "bild": ON_DEMAND_UNITS["bild"], "musik": ON_DEMAND_UNITS["musik"]}
-    stand = einheiten_stand(list(units.values()))
-    out = {}
-    for name, unit in units.items():
-        st = stand.get(unit) or {}
-        if not st.get("da") or (name in modelle.POOL_ARTEN and not modell.get(name)):   # Einbetten / Nachsortieren: only loaded
-            continue
-        out[name] = {"unit": unit, "state": st.get("state", "unknown"), "port": port[name] if isinstance(port[name], int) else None}
-        if isinstance(modell.get(name), str) and modell[name]:
-            out[name]["model"] = modell[name]
-    return out
+def unit_state(unit):
+    """systemctl's one word for a unit of this computer ("unknown" for anything else)."""
+    out = run(["systemctl", "is-active", unit])[1].split("\n")[0].strip()
+    return out if out.replace("-", "").isalpha() and out.islower() else "unknown"
 
 
 def _status(cfg, healths):
-    services = {}
-    for name, unit in SERVICES.items():
-        services[name] = {"unit": unit, "state": unit_state(unit), "enabled": cfg[name]["enabled"],
-                          "port": cfg[name]["port"], "estimate_gib": estimate_gib(cfg[name]["model"]),
-                          "health": healths.get(name)}
-    sysd = system_stats()
-    # the engines' shares are of the memory of the computer they run on: with the models on tars the Pi's 8 GB read as
-    # "geschätzt ~2.2 GiB" while the TTS engine reserved ~11.8 (2026-10-16); None (no estimate) while tars does not answer
-    total_gib = sysd["mem_total_gib"] if sysd.get("mem_von") == "modell-rechner" else psutil.virtual_memory().total / 2**30
-
-    def share(frac):
-        return round(frac * total_gib + 1.5, 1) if total_gib else None
-    a = cfg["asr"]
-    if a.get("recognizer") == "parakeet":
-        services["asr"]["estimate_gib"] = modelle.eintrag("parakeet-primeline")["need_gib"]  # CPU model, no engine
-    elif a.get("backend") == "vllm":
-        gib = share(a["engine_mem"])
-        services["asr"]["backend"] = "vllm"
-        services["asr"]["estimate_gib"] = gib
-        services["asr"]["engines"] = [
-            {"name": "asr-engine", "kind": "vLLM", "unit": UNITS["asr-engine"], "state": unit_state(UNITS["asr-engine"]),
-             "model": a["model"], "port": a["engine_port"], "estimate_gib": gib}]
-    t = cfg["tts"]
-    if t.get("backend") == "vllm-omni":
-        per_engine = share(t["engine_mem_talker"] + t["engine_mem_code2wav"])
-        services["tts"]["backend"] = "vllm-omni"
-        services["tts"]["estimate_gib"] = per_engine and round(per_engine * (1 + bool(t.get("voicedesign_enabled"))
-                                                                         + klon_noetig(t)), 1)
-        services["tts"]["engines"] = [
-            {"name": "tts-engine", "kind": "vllm-omni", "unit": UNITS["tts-engine"], "state": unit_state(UNITS["tts-engine"]),
-             "model": t["model"], "port": t["engine_port"], "estimate_gib": per_engine}]
-        if t.get("voicedesign_enabled") or unit_state(UNITS["tts-design"]) != "inactive":
-            services["tts"]["engines"].append(
-                {"name": "tts-design", "kind": "vllm-omni", "unit": UNITS["tts-design"], "state": unit_state(UNITS["tts-design"]),
-                 "model": t["voicedesign_model"], "port": t["voicedesign_port"], "estimate_gib": per_engine})
-        if klon_noetig(t) or unit_state(UNITS["tts-klon"]) != "inactive":
-            services["tts"]["engines"].append(
-                {"name": "tts-klon", "kind": "vllm-omni", "unit": UNITS["tts-klon"], "state": unit_state(UNITS["tts-klon"]),
-                 "model": t.get("klon_model", ""), "port": t.get("klon_port", 31019), "estimate_gib": per_engine})
-    if os.environ.get("SPEECH_SPARK_KONSOLE") == "1":   # konsole.ENV: the console on the model computer shows its models too
-        services.update(_modell_dienste(cfg))
-    return {"time": time.time(), "system": sysd, "gpu": steuer.gpu(),
-            "services": services, "history": list(history),
-            "alerts": health.alerts(), "watchdog": health.events[-10:], "glance": glance(cfg),
-            "rechner": rechnerblick.fuer_status(),   # both computers when the models run apart (Zustand → Überblick → Rechner)
-            "rundlauf": rundlauf.fuer_status(),      # the last round trip through the models (Zustand → Überblick → Rundlauf)
-            "genau": modellgenau.fuer_live(True),    # the chat model in numbers (Spark-Konsole → Überblick, line to „Modell genau“)
+    """The stand-ins of this computer (Parakeet, Pi-Stimme: core.SERVICES) with their state, the endpoints as the page
+    Einstellungen → Endpunkte shows them (never a key), this computer's numbers and the warnings."""
+    services = {name: {"unit": unit, "state": unit_state(unit), "health": healths.get(name)} for name, unit in SERVICES.items()}
+    return {"time": time.time(), "system": system_stats(), "services": services, "endpunkte": endpunkte.zeigen(),
+            "history": list(history), "alerts": health.alerts(), "glance": glance(cfg),
+            "rechner": rechnerblick.fuer_status(),   # this computer's card (Zustand → Überblick → Rechner)
+            "rundlauf": rundlauf.fuer_status(),      # the last round trip through the endpoints (Zustand → Überblick → Rundlauf)
             "fernzugang": _fernzugang()}             # paired servers, online, sessions (Zustand → Überblick → Fernzugang), numbers only
 
 
@@ -533,26 +455,10 @@ def glance(cfg):
            "answers": day.get("n", 0), "first_sound": day.get("median"), "slower": lat["warn"] is not None,
            "hours": lat["hours"],
            "background": vorrang.today(), "aktiv": aktiv.zahlen()}
-    out["fremd"] = _fremd_glance(features.admin_on("fremdmodelle", cfg.get("chat", {})))
     if features.admin_on("esp32", cfg.get("chat", {})):
         import esp32
         out["speakers"] = {"known": len(esp32.clients()), "online": len(esp32._live)}
     return out
-
-
-def _fremd_glance(an):
-    """The foreign model service that answers instead of the own language model (fremdmodell.ziel: „Für alle“, or
-    „Ersatz“ while the model computer is gone or in Mischbetrieb), with its last look (fremdseite.status_tick), for the
-    tile „Sprachmodell“: the live check only asks the own model, whose old result would show a red tile although the
-    chat answers through the foreign one (Dominik 2026-11-30). Also a service whose last look failed (the chat then
-    falls back to the own one, the tile says the chosen one does not answer). Name, model and numbers, never the
-    address or the key. None while the own model answers. an: the admin switch Fremde Modell-Dienste (glance)."""
-    x = fremdmodell.ziel(an, steuer.weg() or steuer.mischbetrieb(), status={})
-    if x is None:
-        return None
-    st = fremdmodell.STATUS.get(x["id"]) or {}
-    return {"name": x["name"], "modell": x.get("modell", ""), "ok": st.get("ok"), "ms": st.get("ms"),
-            "tok_s": st.get("tok_s"), "t": st.get("t")}
 
 
 @router.get("/api/admin/prompt", dependencies=[Depends(auth)])
@@ -563,66 +469,6 @@ def prompt_preview():
         default = json.load(f)["chat"]
     ccfg = dict(default, **load_config().get("chat", {}))
     return {"parts": chat.prompt_parts(ccfg), "default": default["system_prompt"]}
-
-
-# The models the configured LLM server offers, for the choice under Einstellungen -> Sprachmodell. The request
-# goes only to the stored address (never one from the request: no way to make the panel call elsewhere), with
-# the stored key, no redirects, 5 seconds and 256 KB at most; at most 50 names of up to 200 plain characters.
-# Not through netguard: that refuses this machine's ports 30000-31099, the Spark's own services. Kept 60 seconds.
-LLM_MODELS_TTL, LLM_MODELS_MAX, LLM_MODELS_BYTES = 60, 50, 256 * 1024
-_llm_list = {}                    # url -> (time, models)
-_MODEL_ID = re.compile(r"^[\w.:/@+-]{1,200}$")
-
-
-async def _fetch_llm_models(url, key):
-    headers = {"Authorization": f"Bearer {key}"} if key else {}
-    async with httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False) as c:
-        async with c.stream("GET", url + "/models", headers=headers) as r:
-            if r.status_code in (401, 403):
-                raise ValueError("Der Server lehnt den Schlüssel ab.")
-            if r.status_code != 200:
-                raise ValueError(f"Der Server antwortet mit HTTP {r.status_code}.")
-            body = b""
-            async for part in r.aiter_bytes():
-                body += part
-                if len(body) > LLM_MODELS_BYTES:
-                    raise ValueError("Die Antwort des Servers ist zu groß.")
-    data = json.loads(body).get("data")
-    if not isinstance(data, list):
-        raise ValueError("Der Server meldet keine Modellliste.")
-    out = []
-    for m in data:
-        mid = m.get("id") if isinstance(m, dict) else None
-        if isinstance(mid, str) and _MODEL_ID.match(mid) and mid not in out:
-            out.append(mid)
-        if len(out) >= LLM_MODELS_MAX:
-            break
-    return out
-
-
-@router.get("/api/admin/llm-models", dependencies=[Depends(auth)])
-async def llm_models(request: Request, fresh: bool = False):
-    """{models, current, error}: the names /v1/models of the configured address lists (empty with error
-    when it cannot be read; the page then keeps the free text field)."""
-    guard.limit(request, "llmmodels", admin=True)
-    ccfg = load_config().get("chat", {})
-    url = str(ccfg.get("llm_url") or "").rstrip("/")
-    current = str(ccfg.get("llm_model") or "")
-    if not url.startswith(("http://", "https://")):
-        return {"models": [], "current": current, "error": "Keine gültige Adresse eingestellt."}
-    hit = _llm_list.get(url)
-    if hit and not fresh and time.monotonic() - hit[0] < LLM_MODELS_TTL:
-        return {"models": hit[1], "current": current, "error": ""}
-    try:
-        models = await _fetch_llm_models(url, llm.key(ccfg))
-    except httpx.HTTPError as e:
-        return {"models": [], "current": current, "error": f"Server nicht erreichbar ({type(e).__name__})."}
-    except (ValueError, AttributeError) as e:   # also an answer that is no JSON object
-        msg = str(e) if type(e) is ValueError else "Der Server meldet keine Modellliste."
-        return {"models": [], "current": current, "error": msg}
-    _llm_list.clear()             # only the configured address is kept
-    _llm_list[url] = (time.monotonic(), models)
-    return {"models": models, "current": current, "error": ""}
 
 
 @router.get("/api/config", dependencies=[Depends(auth)])
@@ -668,29 +514,11 @@ def validate(new):
             # every switch: its type comes from config.default.json, the one list (Richtlinie Teil 17)
             if isinstance(defaults[sec][k], bool) and not isinstance(new[sec][k], bool):
                 raise HTTPException(400, f"{k} must be true or false")
-    if not re.fullmatch(r"[A-Za-z0-9_\-]*", new["api"]["key"]):
-        raise HTTPException(400, "API key: letters, digits, _ and - only")
-    if not new["api"]["key"] and not all(new[s].get("host") in ("127.0.0.1", "::1", "localhost") for s in ("asr", "tts")):
-        raise HTTPException(400, "API key: required while speech recognition or output listen in the network "
-                                 "(host not 127.0.0.1); press Erzeugen")
-    # the model computer and the TLS-Tor (plan Raspberry-Pi split, B1/B2): set only by install.sh and the pairing,
-    # never from the panel, so a stolen login can not send speech to another computer; once the models run on
-    # another computer the key is a must (the connection is https with the pinned certificate, common.model_url)
     # Entwickeln auf dem Pi: the developer key's hash only from `speech-spark entwickeln schluessel` (app/entwickeln.py)
-    for sec, keys in (("models", ("host", "cert")), ("api", ("tls_listen", "tls_from")), ("entwickeln", ("schluessel_sha256",))):
-        for k in keys:
-            if k in old.get(sec, {}):
-                new[sec][k] = old[sec][k]
-            else:
-                new[sec].pop(k, None)
-    if not new["api"]["key"] and not model_local(new):
-        raise HTTPException(400, "API key: required while the models run on another computer; press Erzeugen")
-    # which model runs is then the model computer's (B4c, common.MODEL_CHOICE): the panel only shows it
-    if not model_local(new):
-        for sec, keys in MODEL_CHOICE.items():
-            for k in keys:
-                if k in old.get(sec, {}):
-                    new[sec][k] = old[sec][k]
+    if "schluessel_sha256" in old.get("entwickeln", {}):
+        new["entwickeln"]["schluessel_sha256"] = old["entwickeln"]["schluessel_sha256"]
+    else:
+        new["entwickeln"].pop("schluessel_sha256", None)
     ch = new["chat"]
     if ch.get("search_url") and not re.fullmatch(r"https?://\S+", ch["search_url"]):
         raise HTTPException(400, "SearXNG address must start with http:// or https://")
@@ -737,10 +565,6 @@ def validate(new):
             raise HTTPException(400, f"{k}: {lo} bis {hi}")
     import gehaeuse
     why = gehaeuse.check(ch)
-    if why:
-        raise HTTPException(400, why)
-    import werkstattseite
-    why = werkstattseite.check(ch)
     if why:
         raise HTTPException(400, why)
     import fernzugang
@@ -797,58 +621,14 @@ def validate(new):
     a = new["asr"]
     if not isinstance(a.get("context", ""), str) or len(a.get("context", "")) > 2000:
         raise HTTPException(400, "ASR context: text up to 2000 characters")
-    if a.get("recognizer", "qwen") not in ("qwen", "parakeet"):
-        raise HTTPException(400, "recognizer must be qwen or parakeet")
-    if a.get("backend") != old["asr"].get("backend"):
-        raise HTTPException(400, "the ASR backend is chosen at install time: sudo ./install.sh --asr-backend ...")
-    if not isinstance(a["engine_mem"], (int, float)) or not 0.01 <= a["engine_mem"] <= 0.5:
-        raise HTTPException(400, "asr engine_mem must be a share of the memory pool between 0.01 and 0.5")
-    if a.get("backend") == "vllm" and "1.7B" in a["model"] and a["engine_mem"] < 0.055:
-        raise HTTPException(400, "Qwen3-ASR-1.7B needs an engine share of at least 0.055 (0.6B: 0.035)")
-    if not isinstance(a["engine_max_seqs"], int) or not 1 <= a["engine_max_seqs"] <= 256:
-        raise HTTPException(400, "asr engine_max_seqs must be 1..256")
+    if a.get("default_language", "auto") not in LANGS:
+        raise HTTPException(400, "default_language: " + ", ".join(LANGS))
     t = new["tts"]
-    if t.get("backend") != old["tts"].get("backend"):
-        raise HTTPException(400, "the TTS backend is chosen at install time: sudo ./install.sh --tts-backend ...")
-    for k in ("engine_mem_talker", "engine_mem_code2wav"):
-        if not isinstance(t[k], (int, float)) or not 0.01 <= t[k] <= 0.5:
-            raise HTTPException(400, f"{k} must be a share of the memory pool between 0.01 and 0.5")
-    if not isinstance(t["engine_max_model_len"], int) or not 512 <= t["engine_max_model_len"] <= 65536:
-        raise HTTPException(400, "engine_max_model_len must be 512..65536")
-    if not isinstance(t.get("temperature"), (int, float)) or not 0.05 <= t["temperature"] <= 2:
-        raise HTTPException(400, "temperature must be 0.05..2")
-    if not isinstance(t.get("top_p"), (int, float)) or not 0.05 <= t["top_p"] <= 1:
-        raise HTTPException(400, "top_p must be 0.05..1")
-    if not isinstance(t.get("initial_chunk_frames"), int) or not 0 <= t["initial_chunk_frames"] <= 25:
-        raise HTTPException(400, "Speech output start (first audio block): a whole number of frames from 0 to 25")
-    if t.get("engine_decode_batch") not in (1, 2, 4) or isinstance(t.get("engine_decode_batch"), bool):
-        raise HTTPException(400, "Several voices at once (decoder): 1, 2 or 4")
-    if not isinstance(t.get("engine_prefix_cache"), bool):
-        raise HTTPException(400, "engine_prefix_cache must be true or false")
-    if not isinstance(t.get("engine_chunk_adaptive", False), bool):
-        raise HTTPException(400, "engine_chunk_adaptive must be true or false")
-    if t.get("ref_max_s") not in (0, 8, 10, 15) or isinstance(t.get("ref_max_s"), bool):
-        raise HTTPException(400, "Shorten the voice reference: 0 (off), 8, 10 or 15 seconds")
     if t.get("numbers") not in ("off", "words", "blocks", "digits"):
         raise HTTPException(400, "numbers must be off, words, blocks or digits")
-    if not isinstance(t.get("seed"), int) or t["seed"] < -1:
-        raise HTTPException(400, "seed must be a whole number, -1 = random")
-    if not isinstance(t["engine_max_seqs"], int) or not 1 <= t["engine_max_seqs"] <= 64:
-        raise HTTPException(400, "engine_max_seqs must be 1..64")
-    if not MODEL_ID.fullmatch(str(t["voicedesign_model"])):
-        raise HTTPException(400, "VoiceDesign: only Qwen's own speech models (Qwen/Qwen3-TTS-...)")
-    vl = t.get("voicedesign_leerlauf_min", 5)
-    if not isinstance(vl, int) or isinstance(vl, bool) or not 0 <= vl <= 120:
-        raise HTTPException(400, "VoiceDesign idle minutes: 0 (always loaded) to 120")
-    if not isinstance(t.get("klon_enabled", False), bool):
-        raise HTTPException(400, "klon_enabled must be true or false")
-    if not MODEL_ID.fullmatch(str(t.get("klon_model", ""))) or not str(t.get("klon_model", "")).endswith("-Base"):
-        raise HTTPException(400, "Own voices: only Qwen's Base speech models (Qwen/Qwen3-TTS-...-Base)")
-    ports = [new["asr"]["port"], t["port"], new["panel"]["port"]]
-    if a.get("backend") == "vllm":
-        ports.append(a["engine_port"])
-    if t.get("backend") == "vllm-omni":
-        ports += [t["engine_port"], t["voicedesign_port"], t.get("klon_port", 31019)]
+    if not isinstance(t.get("default_instruct", ""), str) or len(t.get("default_instruct", "")) > sprachweg.INSTRUCTIONS_MAX:
+        raise HTTPException(400, f"default_instruct: text up to {sprachweg.INSTRUCTIONS_MAX} characters")
+    ports = [new["panel"]["port"]]
     sd = new["panel"].get("session_days", 30)
     if not isinstance(sd, int) or isinstance(sd, bool) or not 7 <= sd <= 90:
         raise HTTPException(400, "session_days must be 7..90")
@@ -867,51 +647,24 @@ def validate(new):
             raise HTTPException(400, f"invalid port {p}")
     if len(set(ports)) != len(ports):
         raise HTTPException(400, "ports must differ")
-    # Bilder malen (bild_server.py): whether it is installed, which model and its ports are chosen by install.sh
-    # (sudo ./install.sh --bild ...); the panel only sets the limits, read live by the service
-    im, oim = new["image"], old.get("image", {})
-    for k in ("enabled", "variant", "port", "engine_port"):
-        if k in oim:
-            im[k] = oim[k]
-        else:
-            im.pop(k, None)
-    for k, lo, hi in (("idle_min", 1, 120), ("day_limit", 1, 500), ("store_mb", 50, 20000), ("max_side", 512, 1408)):
+    # Bilder malen and Musik machen (Einstellungen → Endpunkte): the panel only sets the limits
+    im = new["image"]
+    for k, lo, hi in (("day_limit", 1, 500), ("store_mb", 50, 20000), ("max_side", 512, 1408)):
         v = im.get(k)
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
             raise HTTPException(400, f"image {k}: {lo} bis {hi}")
     if im["max_side"] % 64:
         raise HTTPException(400, "image max_side: a multiple of 64")
-    # Musik machen (musik_server.py): whether it is installed, its variant and ports come from install.sh
-    # (sudo ./install.sh --musik ...); the panel picks the model per song among the installed ones and sets the limits
-    mu, omu = new["music"], old.get("music", {})
-    for k in ("enabled", "variant", "port", "engine_port", "idle_min"):
-        if k in omu:
-            mu[k] = omu[k]
-        else:
-            mu.pop(k, None)
-    import musik
-    if mu.get("model", "") not in ("",) + tuple(musik.VARIANTS):
-        raise HTTPException(400, "music model: " + ", ".join(musik.VARIANTS) + " or empty")
+    mu = new["music"]
     for k, lo, hi in (("day_limit", 1, 100), ("store_mb", 50, 20000), ("max_s", 30, 600)):
         v = mu.get(k)
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
             raise HTTPException(400, f"music {k}: {lo} bis {hi}")
-    mem = new["memory"]   # Notbremse (llm_tor.bremse_runde): a switch and a limit in GiB, nothing else
-    if not isinstance(mem.get("notbremse", False), bool):
-        raise HTTPException(400, "memory notbremse must be true or false")
-    nb = mem.get("notbremse_gib", 6)
-    if isinstance(nb, bool) or not isinstance(nb, (int, float)) or not 2 <= nb <= 32:
-        raise HTTPException(400, "Notbremse: 2 bis 32 GiB")
     w = new["watch"]
-    if not isinstance(w.get("warn_gib"), (int, float)) or not 2 <= w["warn_gib"] <= 64:
-        raise HTTPException(400, "watch warn_gib must be 2..64")
     import offline   # Zeitserver im Heimnetz: empty, or one private IPv4 address (install.sh checks it the same way)
     if not isinstance(w.get("zeitserver", ""), str) or (w.get("zeitserver", "").strip() and not offline.zeitserver(w["zeitserver"])):
         raise HTTPException(400, "Zeitserver im Heimnetz: eine IP-Adresse im Heimnetz wie 192.168.178.1, oder leer.")
     w["zeitserver"] = offline.zeitserver(w.get("zeitserver", ""))
-    import gputakt   # GPU-Taktgrenze: only the fixed values, root reads it again itself (speech-spark gputakt intern)
-    if w.get("gpu_takt", "aus") not in gputakt.STUFEN:
-        raise HTTPException(400, "GPU-Taktgrenze: " + ", ".join(gputakt.STUFEN))
     lg = new["logs"]
     if not isinstance(lg["max_mb"], int) or not 50 <= lg["max_mb"] <= 20000:
         raise HTTPException(400, "logs max_mb must be 50..20000")
@@ -919,9 +672,6 @@ def validate(new):
         raise HTTPException(400, "logs keep_days must be 1..365")
     if isinstance(lg.get("live_screens", 3), bool) or not isinstance(lg.get("live_screens", 3), int) or not 1 <= lg.get("live_screens", 3) <= 5:
         raise HTTPException(400, "logs live_screens must be 1..5")
-    ch = new["chat"]
-    if not re.fullmatch(r"https?://[^\s]+", str(ch["llm_url"])):
-        raise HTTPException(400, "chat llm_url must start with http:// or https://")
     if not isinstance(ch.get("wyoming_port", 31003), int) or not 1024 <= ch.get("wyoming_port", 31003) <= 65535:
         raise HTTPException(400, "Wyoming port must be 1024..65535")
     try:
@@ -930,8 +680,7 @@ def validate(new):
         raise HTTPException(400, f"Wyoming: „{e}“ ist keine Adresse. Erlaubt sind Adressen wie 192.168.1.20 oder Netze wie 192.168.1.0/24.")
     if ch.get("wyoming") and not nets:
         raise HTTPException(400, "Wyoming braucht mindestens eine erlaubte Adresse: die deines Home Assistant, z. B. 192.168.1.20.")
-    if ch.get("wyoming_port", 31003) in (new.get("asr", {}).get("port"), new.get("tts", {}).get("port"),
-                                         new.get("panel", {}).get("port"), new.get("panel", {}).get("https_port")):
+    if ch.get("wyoming_port", 31003) in (new.get("panel", {}).get("port"), new.get("panel", {}).get("https_port")):
         raise HTTPException(400, "Wyoming port is already used by another service")
     if not isinstance(ch.get("wyoming_voice", ""), str) or len(ch.get("wyoming_voice", "")) > 64:
         raise HTTPException(400, "Wyoming voice: invalid")
@@ -1041,22 +790,14 @@ def validate(new):
     if not isinstance(d, list) or len(d) > len(hoerstueck.SPRECHER) \
             or any(not isinstance(x, str) or not (x == "-" or hoerstueck.VOICE.fullmatch(x)) for x in d):
         raise HTTPException(400, "hoerstueck_stimmen: up to 3 voice names or -")
-    d = ch.get("hoerstueck_klang", [])   # Hörstück als Diskussion: the admin's description per role, a number of its list
-    import hoerstueck_diskussion
-    if not isinstance(d, list) or len(d) > len(hoerstueck.SPRECHER) or any(
-            not isinstance(x, str) or not re.fullmatch(r"\d", x) or int(x) >= len(hoerstueck_diskussion.klaenge(sp))
-            for x, sp in zip(d, hoerstueck.SPRECHER)):
-        raise HTTPException(400, "hoerstueck_klang: up to 3 numbers of the lists")
     d = ch.get("fund_tag_day", 200)   # Finden, Schlagworte vom Modell (fund.tag_day_limit)
     if not isinstance(d, int) or isinstance(d, bool) or not 5 <= d <= 500:
         raise HTTPException(400, "fund_tag_day: 5 to 500")
     r = ch.get("rerank_ms", 800)
     if not isinstance(r, int) or isinstance(r, bool) or not 300 <= r <= 2000:
         raise HTTPException(400, "rerank_ms: 300 to 2000")
-    rm = ch.get("rerank_model", "klein")     # or an own re-ranking model of the catalog (modelle.klein_vorschlag)
-    if rm not in ("klein", "gross") and not (isinstance(rm, str) and rm.startswith("eigen-") and modelle.ID.match(rm)
-                                             and (modelle.zur_variante("klein", rm) or {}).get("eigen")):
-        raise HTTPException(400, "rerank_model: klein, gross or an own small model")
+    if ch.get("rerank_model", "klein") not in ("klein", "gross"):
+        raise HTTPException(400, "rerank_model: klein or gross")
     import verbrauch
     for z, (_de, _en, key, top) in verbrauch.ZEITRAEUME.items():   # Kontingent: 0 = no limit in this period
         uq = ch.get(key, verbrauch.QUOTA_DEFAULT_K[z])
@@ -1074,25 +815,16 @@ def validate(new):
         raise HTTPException(400, "systemone_min: " + ", ".join(str(x) for x in systemone.ROUTE_STEPS))
     if ch.get("route_model", "off") not in ("off", "on", "lean", "systemone"):
         raise HTTPException(400, "route_model: off, on, lean or systemone")
-    for sec in ("asr", "tts"):      # Qwen's own, an own one of this catalog, or the one the model computer switched to
-        v = str(new[sec]["model"])
-        if not (MODEL_ID.fullmatch(v) or modelle.sprach_eigen(sec, v) or v == str((get_config().get(sec) or {}).get("model"))):
-            raise HTTPException(400, f"{sec}: only Qwen's own speech models (Qwen/Qwen3-ASR-... or Qwen/Qwen3-TTS-...)")
-    if not MODEL_ID.fullmatch(str(new["asr"].get("aligner_model", "Qwen/Qwen3-ForcedAligner-0.6B"))):
-        raise HTTPException(400, "aligner: only Qwen's own models")
-        if new[sec]["dtype"] not in ("bfloat16", "float16", "float32"):
-            raise HTTPException(400, "dtype must be bfloat16, float16 or float32")
     return old
 
 
-SENSITIVE = [("api", "key"), ("chat", "llm_url"), ("chat", "llm_key"), ("chat", "telegram_api"),
+SENSITIVE = [("chat", "telegram_api"),
              ("chat", "search_url"), ("chat", "kiwix_url"), ("chat", "kiwix_link_url"), ("chat", "openwebui"), ("chat", "openwebui_url"), ("chat", "openwebui_link_url"), ("chat", "public"), ("chat", "esp32_url"), ("chat", "telegram_panel_url"), ("chat", "esp32_ota_http"), ("chat", "esp32_repo"),
              ("chat", "mfa"), ("chat", "mcp_server"), ("chat", "mcp_server_extern"), ("chat", "mcp_server_act"), ("chat", "llm_api"), ("chat", "llm_api_extern"), ("chat", "llm_api_assistant"),
              ("chat", "mcp_own"), ("chat", "mcp_own_oauth"), ("chat", "report"), ("chat", "report_repo"), ("chat", "report_direct"), ("chat", "report_madeup"),
              ("chat", "chats_verbund"), ("chat", "verbund_media"), ("chat", "verbund_groups"), ("chat", "verbund_mode"), ("chat", "verbund_domain"),
              ("chat", "calls_turn"), ("chat", "calls_turn_host"),
-             ("panel", "trusted_proxies"), ("panel", "allow_lan"), ("panel", "notaus_auto"), ("panel", "update_night"), ("chat", "system_updates_night_panel"), ("chat", "system_updates_night_models"), ("panel", "session_days"), ("panel", "trust_days"), ("asr", "model"), ("asr", "aligner_model"),
-             ("tts", "model"), ("tts", "voicedesign_model")]
+             ("panel", "trusted_proxies"), ("panel", "allow_lan"), ("panel", "notaus_auto"), ("panel", "update_night"), ("chat", "system_updates_night_panel"), ("panel", "session_days"), ("panel", "trust_days")]
 
 
 @router.put("/api/config", dependencies=[Depends(auth)])
@@ -1113,9 +845,7 @@ async def put_config(request: Request):
         # runs: a stolen login alone must not be enough (second step, when it is on)
         await admin_code(request)
         guard.log("config_sensitive", detail=", ".join(touched))
-    if new.get("chat", {}).get("llm_key") != old.get("chat", {}).get("llm_key"):
-        new["chat"].pop("llm_key_from", None)  # typed by hand: updates keep it as is
-    # systemctl restarts take up to a minute: in a worker thread, the panel keeps answering meanwhile
+    # in a worker thread, one save at a time (_save_lock)
     return await asyncio.to_thread(_save, new, old, _by(request))
 
 
@@ -1128,8 +858,8 @@ _save_lock = threading.Lock()
 
 
 def _save(new, old, by):
-    """Writes a checked config, keeps what may be undone (undo.py) and starts or stops the services it touches.
-    Runs in worker threads (saving and undoing): one at a time."""
+    """Writes a checked config and keeps what may be undone (undo.py); every setting is read where it is used, only
+    a change of the panel section needs a restart of the panel. Runs in worker threads (saving and undoing): one at a time."""
     with _save_lock:
         return _save_locked(new, old, by)
 
@@ -1137,58 +867,7 @@ def _save(new, old, by):
 def _save_locked(new, old, by):
     write_json(CONFIG_PATH, new, indent=2)
     undo.record(old, new, by, SENSITIVE)
-    # models on another computer (Spark teilen): it takes the speech settings before its units restart below
-    handed = steuer.einstellen(new) if steuer.remote(new) else True
-    if not steuer.remote(new):   # GPU-Taktgrenze on this computer (with the models apart, the Wärter starts it)
-        import gputakt
-        gputakt.anwenden(old, new)
-    if (old.get("chat") or {}).get("spark_clients") is True and (new.get("chat") or {}).get("spark_clients") is not True:
-        steuer.clients_zu()   # Funktionen → Spark-Clients off: the services close for the clients too
-    # the API key is read per request, so changing it needs no restart
-    ohne_bremse = lambda m: {k: v for k, v in (m or {}).items() if k not in ("notbremse", "notbremse_gib")}  # noqa: E731
-    mem_changed = ohne_bremse(new["memory"]) != ohne_bremse(old.get("memory"))   # the Notbremse is read each round
-    actions = {}  # unit name -> start | stop | restart
-    for n in SERVICES:
-        if new[n] != old[n] or mem_changed:
-            actions[n] = "restart" if new[n]["enabled"] else "stop"
-    a, oa = new["asr"], old["asr"]
-    if a.get("backend") == "vllm":
-        if not a["enabled"] or (a.get("recognizer") == "parakeet" and oa.get("recognizer") != "parakeet"):
-            actions["asr-engine"] = "stop"  # Parakeet runs inside the ASR service, the engine frees its memory
-        elif a.get("recognizer") == "parakeet":
-            pass
-        elif oa.get("recognizer") == "parakeet":
-            actions["asr-engine"] = "restart"
-        elif any(a.get(k) != oa.get(k) for k in ASR_ENGINE_KEYS) or mem_changed or not oa["enabled"]:
-            actions["asr-engine"] = "restart"
-    t, ot = new["tts"], old["tts"]
-    if t.get("backend") == "vllm-omni":
-        changed = lambda keys: any(t.get(k) != ot.get(k) for k in keys)  # noqa: E731
-        if not t["enabled"]:
-            actions["tts-engine"] = actions["tts-design"] = actions["tts-klon"] = "stop"
-        else:
-            if changed(ENGINE_KEYS) or mem_changed or not ot["enabled"]:
-                actions["tts-engine"] = "restart"
-            if not t["voicedesign_enabled"]:
-                if ot.get("voicedesign_enabled"):
-                    actions["tts-design"] = "stop"
-            elif changed(DESIGN_KEYS) or mem_changed or not ot["enabled"]:
-                # on demand (voicedesign_leerlauf_min > 0) only stopped: the next request starts it with the new values
-                actions["tts-design"] = "stop" if t.get("voicedesign_leerlauf_min", 5) else "restart"
-            if not klon_noetig(t):         # off, or the main model is a Base model and clones by itself
-                if klon_noetig(ot):
-                    actions["tts-klon"] = "stop"
-            elif changed(KLON_KEYS) or mem_changed or not ot["enabled"] or not klon_noetig(ot):
-                actions["tts-klon"] = "restart"
-    errors = []
-    for n, action in actions.items():
-        code, out = steuer.systemctl(action, UNITS[n])
-        if code != 0:
-            errors.append(f"{UNITS[n]}: {out}")
-    if not handed:
-        errors.append("Modell-Rechner: Einstellungen nicht übertragen, sie folgen, sobald er antwortet")
-    return {"saved": True, "restarted": [n for n, a in actions.items() if a == "restart"],
-            "stopped": [n for n, a in actions.items() if a == "stop"], "errors": errors,
+    return {"saved": True, "restarted": [], "stopped": [], "errors": [],
             "panel_restart_needed": new["panel"] != old["panel"]}
 
 
@@ -1228,18 +907,6 @@ async def admin_switch(request: Request):
     undo.record(old, new, _by(request), SENSITIVE)
     guard.log("config_switch", detail=f"chat.{key}={'on' if on else 'off'}")
     return {"key": key, "on": on}
-
-
-def chat_setzen(request, key, wert, detail):
-    """One chat setting from another page's fixed rules (Zustand → Modelle: the re-ranking model), saved like the
-    settings page: one write at a time, validate() and Rückgängig."""
-    with _save_lock:   # one config write at a time (_save)
-        new = get_config()
-        new["chat"][key] = wert
-        old = validate(new)
-        write_json(CONFIG_PATH, new, indent=2)
-    undo.record(old, new, _by(request), SENSITIVE)
-    guard.log("config_switch", detail=detail)
 
 
 # Grundausstattung (features.GRUNDAUSSTATTUNG, Dominik 2026-10-17): the card on Funktionen and in the iPhone app.
@@ -1315,11 +982,13 @@ def undo_one(uid: str, request: Request):
 
 @router.post("/api/service/{name}/{action}", dependencies=[Depends(auth)])
 def service_action(name: str, action: str):
-    if name not in UNITS or action not in ("start", "stop", "restart"):
+    """Starts, stops or restarts one of this computer's stand-ins (core.SERVICES: Parakeet, Pi-Stimme), nothing else."""
+    if name not in SERVICES or action not in ("start", "stop", "restart"):
         raise HTTPException(400, "bad service or action")
-    code, out = steuer.systemctl(action, UNITS[name])
+    code, out = run(["sudo", "-n", "/usr/bin/systemctl", action, SERVICES[name]], timeout=60)
+    print(f"notbetrieb: dienst {action} {name} {'ok' if code == 0 else 'fehler'}", flush=True)
     if code != 0:
-        raise HTTPException(500, out or f"systemctl {action} failed")
+        raise HTTPException(500, f"systemctl {action} failed")
     return {"ok": True}
 
 
@@ -1327,10 +996,10 @@ def service_action(name: str, action: str):
 def logs(name: str, lines: int = 200):
     if name not in LOG_UNITS:
         raise HTTPException(400, "bad service")
-    text = steuer.logs(name, LOG_UNITS[name], min(lines, 2000))
+    text = journal(LOG_UNITS[name], max(1, min(lines, 2000)), "short-iso")
     if not any(x.strip() and not x.startswith("-- ") for x in text.splitlines()):
-        # an on-demand unit that has not run yet (Bildverständnis, Modellwechsel): a fixed line instead of an empty page
-        text = f"{LOG_UNITS[name]}: noch keine Einträge (der Dienst lief noch nicht; Bildverständnis und Modellwechsel laufen nur bei Bedarf)\n"
+        # a unit that has not run yet (a stand-in that is off, the update): a fixed line instead of an empty page
+        text = f"{LOG_UNITS[name]}: noch keine Einträge (der Dienst lief noch nicht)\n"
     return Response(text, media_type="text/plain")
 
 
@@ -1440,7 +1109,7 @@ async def _test_asr(request, file, language, wake, room, opened="", heard=None):
     # voices are only told apart for a signed-in profile or device: a guest page gets no token that
     # could open someone's data, and a token only works where it was issued
     me = profiles.current(request)
-    form = {"language": language, "response_format": "verbose_json"}
+    form = sprachweg.asr_form(language, fmt="verbose_json")
     if wake and not me and not admin_cookie_ok(request):
         raise HTTPException(403, "the wake word is for profiles only")
     # Namen fürs Hören (hoerwoerter.py): the names this profile may use, the wake phrase and the admin's own context
@@ -1451,8 +1120,8 @@ async def _test_asr(request, file, language, wake, room, opened="", heard=None):
     if game:
         ctx = (", ".join(game) + ". " + ctx).strip()[:hoerwoerter.MAX_CHARS]
     if ctx and (wake or hoerwoerter.on(cfg) or game):
-        form["prompt"] = ctx
-    # speaker identification runs on the CPU while the GPU transcribes
+        form["prompt"] = ctx[:500]
+    # speaker identification runs on the CPU while the endpoint transcribes
     spk = None
     th = speakers.STRICTNESS.get(cfg.get("chat", {}).get("speaker_strictness"), 0.75)
     if cfg.get("chat", {}).get("speaker_id", False) and not wake and me:
@@ -1466,19 +1135,18 @@ async def _test_asr(request, file, language, wake, room, opened="", heard=None):
         if room_mode.needs_voice(me["id"], room):
             rv = _quiet(asyncio.create_task(asyncio.to_thread(speakers.identify, data, th)))
     # a microphone the page opened by itself (barge-in, follow-up window, hands-free) takes only a known voice,
-    # never the TV (fremdstimme.py; only with a taught voice), checked on the CPU while the GPU transcribes
+    # never the TV (fremdstimme.py; only with a taught voice), checked on the CPU while the endpoint transcribes
     how = fremdstimme.opened(opened)
     fv = None
     if me and not wake and not room and fremdstimme.applies(cfg, me["id"], how):
         fv = _quiet(asyncio.create_task(asyncio.to_thread(fremdstimme.check, me["id"], data, th)))
-    # silence never becomes words (stille.py): how much of the recording is voice, measured while the GPU listens
+    # silence never becomes words (stille.py): how much of the recording is voice, measured while the endpoint listens
     quiet = _quiet(asyncio.create_task(asyncio.to_thread(stille.measure, data)))
     try:
         async with httpx.AsyncClient(timeout=600) as c:
             import stufe   # priority for people: the profile's own recording goes first (not at shared speakers)
-            r = await c.post(model_url("asr", "/v1/audio/transcriptions", cfg),
-                             files={"file": (file.filename or "audio.wav", data)},
-                             data=form, headers=dict(api_headers(), **stufe.headers(stufe.asr_level(request))))
+            r = await c.post(sprachweg.asr_url(), files={"file": (file.filename or "audio.wav", data)},
+                             data=form, headers=sprachweg.asr_kopf(stufe.asr_level(request)))
     except (httpx.ConnectError, httpx.ConnectTimeout):
         for task in (spk, rv, quiet, fv):
             if task is not None:
@@ -1562,12 +1230,29 @@ async def _test_asr(request, file, language, wake, room, opened="", heard=None):
     return out
 
 
+def _tts_body(body, stream=False):
+    """The test page's request as the OpenAI speech request: its text, a voice of the endpoint's list, the format;
+    nothing else from the page goes along (the endpoint's model and voice are the admin's)."""
+    if not isinstance(body, dict):
+        raise HTTPException(400, "a JSON object")
+    t = str(body.get("input") or "")[:4000]
+    if not t.strip():
+        raise HTTPException(400, "input: the text to say")
+    fmt = body.get("response_format", "wav")
+    return sprachweg.tts_body(t, voice=str(body.get("voice") or ""), speed=body.get("speed"),
+                              fmt="pcm" if stream else (fmt if fmt in sprachweg.FORMATS else "wav"), stream=stream,
+                              instructions=str(body.get("instructions") or "")[:sprachweg.INSTRUCTIONS_MAX],
+                              sprache=str(body.get("language") or ""))
+
+
 @router.post("/api/test/tts", dependencies=[Depends(auth)])
 async def test_tts(request: Request):
-    cfg = load_config()
-    async with httpx.AsyncClient(timeout=600) as c:
-        r = await c.post(model_url("tts", "/v1/audio/speech", cfg), json=await request.json(),
-                         headers=api_headers())
+    body = await json_body(request, 64 * 1024)
+    try:
+        async with httpx.AsyncClient(timeout=600) as c:
+            r = await c.post(sprachweg.tts_url(), json=_tts_body(body), headers=sprachweg.tts_kopf())
+    except httpx.ConnectError:
+        raise HTTPException(503, "tts_down: the speech output endpoint does not answer")
     return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type"),
                     headers={k: v for k, v in r.headers.items() if k.lower() == "x-processing-seconds"})
 
@@ -1575,12 +1260,13 @@ async def test_tts(request: Request):
 @router.post("/api/test/tts-stream", dependencies=[Depends(auth)])
 async def test_tts_stream(request: Request):
     """Passes the SSE stream through so the test page hears audio as it is generated."""
-    cfg = load_config()
-    body = await request.json()
-    body.update(stream=True, response_format="pcm")
+    body = _tts_body(await json_body(request, 64 * 1024), stream=True)
     c = httpx.AsyncClient(timeout=600)
-    up = await c.send(c.build_request("POST", model_url("tts", "/v1/audio/speech", cfg),
-                                      json=body, headers=api_headers()), stream=True)
+    try:
+        up = await c.send(c.build_request("POST", sprachweg.tts_url(), json=body, headers=sprachweg.tts_kopf()), stream=True)
+    except httpx.ConnectError:
+        await c.aclose()
+        raise HTTPException(503, "tts_down: the speech output endpoint does not answer")
     if up.status_code != 200:
         content = await up.aread()
         await up.aclose(); await c.aclose()
@@ -1596,7 +1282,7 @@ async def test_tts_stream(request: Request):
 
 
 @router.get("/api/search-test", dependencies=[Depends(auth)])
-async def search_test(q: str = "DGX Spark", url: str = ""):
+async def search_test(q: str = "Wetter Berlin", url: str = ""):
     """Tests the address in the form (url), so it works before saving; else the saved one."""
     cfg = load_config()
     ccfg = cfg.get("chat", {})   # with the shipped defaults (common.load_config)
@@ -1615,37 +1301,14 @@ async def search_test(q: str = "DGX Spark", url: str = ""):
     return {"results": len(sources), "first": sources[:3], "seconds": round(time.time() - t, 2)}
 
 
-# The TTS names its voices only while its engine answers: while it loads, restarts or is busy for a moment
-# the list is empty, and a profile could only pick "Standard". The last list it gave stands in meanwhile
-# (same model only); a Base model's voices are the cloned recordings, which the panel can list itself.
-_last_voices = {}   # model -> the TTS's last non-empty answer
-
-
-def _voice_names(v):
-    return [x for x in (v.get("voices") or []) if isinstance(x, str) and 0 < len(x) <= 64][:200]
-
-
+# The voices are the names the Sprachausgabe endpoint offers (Einstellungen → Endpunkte, endpunkte.stimmen): the
+# admin's list, filled from the service where it lists them; the default voice first.
 @router.get("/api/tts/voices", dependencies=[Depends(auth)])
-async def tts_voices():
-    cfg = load_config()
-    model = str(cfg.get("tts", {}).get("model", ""))
-    try:
-        async with httpx.AsyncClient(timeout=5) as c:
-            # with the key: the front end's size gate turns away keyless /v1/ calls even from here (401)
-            v = (await c.get(model_url("tts", "/v1/voices", cfg), headers=api_headers())).json()
-        if not isinstance(v, dict):
-            raise ValueError("not a JSON object")
-    except Exception:
-        v = {"model_kind": None, "voices": [], "languages": []}
-    if _voice_names(v):
-        _last_voices.clear()
-        _last_voices[model] = dict(v, voices=_voice_names(v))
-        return v
-    if model in _last_voices:
-        return dict(_last_voices[model], stale=True)
-    if model.lower().endswith("-base"):
-        return dict(v, model_kind="base", voices=clone_voices(), stale=True)
-    return v
+def tts_voices():
+    names = endpunkte.stimmen()
+    first = endpunkte.stimme()
+    voices = ([first] if first else []) + [v for v in names if v != first]
+    return {"model_kind": "endpunkt", "voices": voices, "languages": [], "default": first}
 
 
 @router.get("/api/clone-voices", dependencies=[Depends(auth)])
@@ -1662,7 +1325,7 @@ async def add_clone_voice(name: str = Form(...), text: str = Form(""), file: Upl
     data = await file.read(60 * 1024**2 + 1)   # the size limit in front of the panel says the same
     if len(data) > 60 * 1024**2:
         raise HTTPException(413, "the recording is larger than 60 MB")
-    if not data.startswith(b"RIFF"):  # mp3, m4a, webm, ...: the engine expects WAV
+    if not data.startswith(b"RIFF"):  # mp3, m4a, webm, ...: kept as WAV
         p = await asyncio.create_subprocess_exec(
             "ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-i", "pipe:0", "-t", "120", "-ac", "1", "-ar", "24000",
             "-f", "wav", "pipe:1",
@@ -1786,43 +1449,6 @@ async def import_clone_voices(file: UploadFile = File(...), conflict: str = Form
         have.add(target)
         done.append({"name": name, "result": "imported", "as": target})
     return {"voices": done}
-
-
-# ---------------------------------------------------------------- measuring
-bench_state = {"running": False, "log": []}
-
-
-@router.get("/api/bench", dependencies=[Depends(auth)])
-def bench_status():
-    import bench
-    out = {"running": bench_state["running"], "log": bench_state["log"][-40:], "result": None, "report": None,
-           "rating": None}
-    try:
-        with open(bench.RESULT) as f:
-            out["result"] = json.load(f)
-        out["report"] = bench.report(out["result"])
-        out["rating"] = bench.rate(out["result"], out["result"].get("previous"))
-    except Exception:
-        pass
-    return out
-
-
-@router.post("/api/bench", dependencies=[Depends(auth)])
-async def bench_start():
-    import bench
-    if bench_state["running"]:
-        raise HTTPException(409, "a measurement is already running")
-    bench_state.update(running=True, log=["starting"])
-
-    async def go():
-        try:
-            await bench.Bench(log=bench_state["log"].append).run()
-        except Exception as e:
-            bench_state["log"].append(f"failed: {type(e).__name__}: {e}")
-        finally:
-            bench_state["running"] = False
-    spawn(go())
-    return {"started": True}
 
 
 # ---------------------------------------------------------------- Sicherheit auf einen Blick (V01.0.262)

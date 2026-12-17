@@ -402,11 +402,12 @@ def traces(uid, staff, minutes, now=None, tid=None):
 def system():
     """Version, services and a few numbers (no names, no addresses)."""
     import core
-    import steuer
+    import endpunkte
     out = [f"Version: {core.app_version() or '?'}"]
-    try:
-        for k in ("asr", "tts", "asr-engine", "tts-engine"):
-            out.append(f"Dienst {k}: {steuer.unit_state(core.UNITS[k])}")
+    try:   # the endpoints: set, answering or gone (never an address or a key)
+        for art in endpunkte.ARTEN:
+            if endpunkte.eingerichtet(art):
+                out.append(f"Endpunkt {art}: {'weg' if endpunkte.weg(art) else 'an'}")
     except Exception:
         pass
     try:

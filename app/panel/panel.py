@@ -1,4 +1,4 @@
-"""Speech on DGX Spark: web panel for config and monitoring.
+"""Speech: web panel for config and monitoring.
 
 This file starts the app and serves the page; the API lives in modules next to it:
 core (paths, logins), monitor (samples), account (login and the profile's own data),
@@ -21,9 +21,7 @@ from common import TLS_DIR, BodyLimit, load_config, quiet_access_log  # noqa: E4
 from core import spawn, ADMIN_IDLE, COOKIE, SERVICES, STATIC, admin_cookie_ok, app_version, renewed_admin_cookie  # noqa: E402
 from core import main_loop  # noqa: E402
 from monitor import history, service_health, system_stats  # noqa: E402
-import steuer  # noqa: E402
 import loopwacht  # noqa: E402  (the Hänge-Wächter: systemd restarts a panel whose loop stands still, WatchdogSec=)
-import konsole  # noqa: E402  (Spark-Konsole: the same process as the model computer's own page, ../konsole.py)
 from chat import LEARN_EVERY, learn_once  # noqa: E402
 from update import update_lock  # noqa: E402
 import account  # noqa: E402
@@ -47,7 +45,6 @@ import documents  # noqa: E402,F401  (registers its routes)
 import health  # noqa: E402
 import push  # noqa: E402
 import proactive  # noqa: E402
-import modellgenau  # noqa: E402
 import rechnerblick  # noqa: E402
 import room  # noqa: E402
 import roomlive  # noqa: E402
@@ -118,7 +115,6 @@ import fund  # noqa: E402
 import mappen  # noqa: E402
 import auswertung  # noqa: E402
 import hoerstueck  # noqa: E402
-import stimmdesign  # noqa: E402
 import abschrift  # noqa: E402
 import doklink  # noqa: E402
 import dungeon  # noqa: E402
@@ -172,7 +168,6 @@ import nasablage  # noqa: E402
 import naszustand  # noqa: E402
 import gehaeuse  # noqa: E402
 import systemupdates  # noqa: E402
-import sparkclients  # noqa: E402
 import schwachstellen  # noqa: E402
 import geraetebild  # noqa: E402
 import schirm  # noqa: E402
@@ -191,10 +186,9 @@ import chatsec  # noqa: E402
 import anrufe  # noqa: E402
 import verbund  # noqa: E402
 import verbrauch  # noqa: E402
-import modellseite  # noqa: E402
-import fremdseite  # noqa: E402
-import werkstattseite  # noqa: E402
 import entwickelnseite  # noqa: E402
+import endpunkte  # noqa: E402
+import endpunkteseite  # noqa: E402
 import weiche_abstimmen  # noqa: E402
 import weiche_unklar  # noqa: E402
 import praxistest  # noqa: E402
@@ -222,8 +216,8 @@ import dungeon_endpunkte  # noqa: E402
 import tempotest  # noqa: E402
 
 # no /docs, /redoc or /openapi.json: a map of every path for guests, and Swagger from a CDN
-app = FastAPI(title="Speech on DGX Spark", docs_url=None, redoc_url=None, openapi_url=None)
-for _module in (account, admin, chat, chats, chatsec, verbund, anrufe, update, system, proactive, room, roomlive, tidy, mailstil, fuerdich, ichweiss, weather, contacts, parcels, spaeter, abwesenheit, umfrage, terminfinden, formular, sparkclients, telegram, tasks, esp32, iphone, pebblewatch, terminal, android, appupdate, appmerken, pruefzugang, apns, logfilter, agent, auftragsplan, images, messages, intent, wissen, tracelog, lokal, features, remarkable, rmplus, rmpapier, join, onboard, hintergrund, stufe, today, offsite, doclingdienst, suchpruefung, wissensmessung, wissensbuch, fund, mappen, auswertung, hoerstueck, stimmdesign, abschrift, doklink, gemerkt, meinedaten, siegel, dungeon_dingbild, dungeon_musik, dungeon_echt, dungeon_lied, dungeon_knapp, dungeon_fluestern, dungeon_wunsch, dungeon_rast, dungeon_chronik, dungeon_buch, dungeon_regelseite, dungeon_pruefstand, dungeon_erzaehlstand, dungeon_import, dungeon_geschichten, dungeon_endpunkte, dungeon_karte, dungeon_gesicht, dungeon_wappen, wissenskarte, wissensdoppelt, mcpserver, llmapi, openwebui, meinmcp, live, hamelden, notaus, hilfe, tipps, saetze, spickzettel, schreib, begleiter, fernsicht, systemone, geraeteupdate, meldung, ghtoken, docmake, weiche, weiche_abstimmen, weiche_unklar, dienstwacht, offline, wartung, faelle, berater, speicher, nashilfe, nas, nasquelle, auslassen, nasablage, naszustand, gehaeuse, systemupdates, schwachstellen, geraetebild, schirm, verlauf, klaeren, technik, bilder, musik, verbrauch, modellseite, fremdseite, werkstattseite, entwickelnseite, praxistest, telefon, telefon_ich, kalenderserver, kontaktserver, einladung, zustellung, geteilt, vorgaenge, mailansicht, mitschreiblink, mitteilungen, fernzugang, spontanhilfe, spontansteuern, ferndateien, fernbild, fernweb, fernanker, fernnotiz, fernordner, fernals, fernsshtermy, ferngross, tempotest):
+app = FastAPI(title="Speech", docs_url=None, redoc_url=None, openapi_url=None)
+for _module in (account, admin, chat, chats, chatsec, verbund, anrufe, update, system, proactive, room, roomlive, tidy, mailstil, fuerdich, ichweiss, weather, contacts, parcels, spaeter, abwesenheit, umfrage, terminfinden, formular, telegram, tasks, esp32, iphone, pebblewatch, terminal, android, appupdate, appmerken, pruefzugang, apns, logfilter, agent, auftragsplan, images, messages, intent, wissen, tracelog, lokal, features, remarkable, rmplus, rmpapier, join, onboard, hintergrund, stufe, today, offsite, doclingdienst, suchpruefung, wissensmessung, wissensbuch, fund, mappen, auswertung, hoerstueck, abschrift, doklink, gemerkt, meinedaten, siegel, dungeon_dingbild, dungeon_musik, dungeon_echt, dungeon_lied, dungeon_knapp, dungeon_fluestern, dungeon_wunsch, dungeon_rast, dungeon_chronik, dungeon_buch, dungeon_regelseite, dungeon_pruefstand, dungeon_erzaehlstand, dungeon_import, dungeon_geschichten, dungeon_endpunkte, dungeon_karte, dungeon_gesicht, dungeon_wappen, wissenskarte, wissensdoppelt, mcpserver, llmapi, openwebui, meinmcp, live, hamelden, notaus, hilfe, tipps, saetze, spickzettel, schreib, begleiter, fernsicht, systemone, geraeteupdate, meldung, ghtoken, docmake, weiche, weiche_abstimmen, weiche_unklar, dienstwacht, offline, wartung, faelle, berater, speicher, nashilfe, nas, nasquelle, auslassen, nasablage, naszustand, gehaeuse, systemupdates, schwachstellen, geraetebild, schirm, verlauf, klaeren, technik, bilder, musik, verbrauch, endpunkteseite, entwickelnseite, praxistest, telefon, telefon_ich, kalenderserver, kontaktserver, einladung, zustellung, geteilt, vorgaenge, mailansicht, mitschreiblink, mitteilungen, fernzugang, spontanhilfe, spontansteuern, ferndateien, fernbild, fernweb, fernanker, fernnotiz, fernordner, fernals, fernsshtermy, ferngross, tempotest):
     app.include_router(_module.router)
 app.middleware("http")(update_lock)
 
@@ -375,28 +369,6 @@ async def slow_reads(request: Request, call_next):
     return response
 
 
-# Spark-Konsole (../konsole.py, plan spark-entkoppeln E4): started with SPEECH_SPARK_KONSOLE=1 this process is the model
-# computer's own page. The outermost check: only this machine and konsole.netze, only the paths of konsole.WEGE; any
-# other answer is 404 before a route reads the request. The assistant's background work does not start (KONSOLE_START).
-KONSOLE = konsole.aktiv()
-KONSOLE_START = ("sampler",)
-
-
-@app.middleware("http")
-async def konsole_tor(request: Request, call_next):
-    if not KONSOLE:
-        if not konsole.nur_konsole(request.url.path):
-            return await call_next(request)
-        r = JSONResponse({"detail": "not found"}, status_code=404)   # the console's own pages exist only there
-        protect(request, r)
-        return r
-    if not konsole.erlaubt(request.client.host if request.client else "") or not konsole.weg_ok(request.url.path):
-        r = JSONResponse({"detail": "not found"}, status_code=404)
-        protect(request, r)
-        return r
-    return await call_next(request)
-
-
 @app.exception_handler(notaus.NotausAktiv)
 async def held_off(request: Request, exc: notaus.NotausAktiv):
     """An action the Notaus held off deep down (the last line of defence): said plainly, never a 500."""
@@ -412,15 +384,12 @@ async def sampler():
         while True:
             try:
                 cfg = load_config()
-                # nvidia-smi and psutil block for a moment: off the event loop; both health checks at once
-                g, s = await asyncio.to_thread(lambda: (steuer.gpu() or {}, system_stats()))
-                await asyncio.to_thread(rechnerblick.probe)     # both computers' cards when the models run apart
-                await asyncio.to_thread(modellgenau.probe, g or None, cfg)   # Zustand → Überblick → Modell-Rechner genau
+                # psutil blocks for a moment: off the event loop; both stand-in health checks at once
+                s = await asyncio.to_thread(system_stats)
+                await asyncio.to_thread(rechnerblick.probe)     # this computer's card
                 h = dict(zip(SERVICES, await asyncio.gather(*(service_health(n, cfg) for n in SERVICES))))
-                health.check_memory(s["mem_avail_gib"], cfg)
                 live.services(h, cfg)
-                history.append({"t": time.time(), "gpu": g.get("util"), "cpu": s["cpu"],
-                                "avail": s["mem_avail_gib"], "temp": g.get("temp"), "power": g.get("power"),
+                history.append({"t": time.time(), "cpu": s["cpu"], "avail": s["mem_avail_gib"],
                                 "asr_req": (h["asr"] or {}).get("requests"),
                                 "tts_req": (h["tts"] or {}).get("requests")})
             except Exception as e:
@@ -431,15 +400,8 @@ async def sampler():
 
 @app.on_event("startup")
 async def stability():
-    """Watchdog, daily backup and the live check after an update."""
-    async def watchdog():
-        while True:
-            await asyncio.sleep(health.WATCH_EVERY)
-            try:
-                await health.watch_once(update.update_running)
-            except Exception as e:
-                print("watchdog:", type(e).__name__, e, flush=True)
-
+    """Daily backup and the live check after an update (the stand-ins have their Dienst-Wächter, the endpoints
+    endpunkte.tick_loop)."""
     async def backups():
         while True:
             try:
@@ -502,18 +464,6 @@ async def stability():
                     await proactive.due_once()
                 except Exception as e:
                     print("proactive:", type(e).__name__, e, flush=True)
-                try:   # Probetag nach dem Wechsel (probetag.py): a new language model gets the fixed test
-                    modellseite.probetag_schritt()
-                except Exception as e:
-                    print("modelle: probetag", type(e).__name__, flush=True)
-                try:   # Neu verfügbar (modelleneu.py): once a day the new models of fixed publishers
-                    modellseite.neu_schritt()
-                except Exception as e:
-                    print("modelle: neu", type(e).__name__, flush=True)
-                try:   # Modellsätze: the next switch of a set being brought back (modellseite.satz_schritt)
-                    await asyncio.to_thread(modellseite.satz_schritt)
-                except Exception as e:
-                    print("modelle: satz", type(e).__name__, flush=True)
                 try:   # Meldung ans genutzte Gerät: a note nobody saw comes once to the phone app (zustellung.py)
                     await zustellung.follow()
                 except Exception as e:
@@ -575,8 +525,7 @@ async def stability():
     spawn(dienstwacht.loop())
     spawn(rundlauf.loop())
     spawn(wachposten.loop())
-    spawn(modellseite.melde_loop())
-    spawn(fremdseite.status_loop())
+    spawn(endpunkte.tick_loop())   # Einstellungen → Endpunkte: one look at every endpoint every LOOK_S seconds
     spawn(wartung.loop())
     spawn(berater.loop())
     spawn(speicher.loop())
@@ -587,11 +536,9 @@ async def stability():
     spawn(gehaeuse.loop())
     spawn(systemupdates.loop())
     spawn(schwachstellen.loop())
-    spawn(werkstattseite.loop())
     spawn(dungeon_musik.loop())   # KI-Dungeon-Master: music made ahead, one piece after everybody else
     spawn(schirm.loop())
     spawn(every_minute())
-    spawn(watchdog())
     spawn(backups())
     spawn(after_update())
 
@@ -802,7 +749,7 @@ def page_html(name="index.html"):
 def index(request: Request):
     # never stored: the page names the current files, those are only revalidated (no-cache). Gzipped when the browser
     # takes it (212 KB → about 40 KB); the page is the same for everybody and holds no secret (no BREACH target).
-    html = page_html("konsole.html" if KONSOLE else "index.html")   # the Spark-Konsole has a page of its own
+    html = page_html("index.html")
     head = {"Cache-Control": "no-store", "Pragma": "no-cache", "Expires": "0", "Vary": "Accept-Encoding"}
     if "gzip" in request.headers.get("accept-encoding", "").lower():
         return Response(_PAGE["gz"], media_type="text/html; charset=utf-8", headers={**head, "Content-Encoding": "gzip"})
@@ -840,7 +787,7 @@ def _asset(request: Request, path, media):
 
 @app.get("/static/{name}")
 def static_file(name: str, request: Request):
-    if name in ("konsole.css", "modellgenau.css", "tokens.css", "app.css", "appview.css", "live.css", "weiche.css", "technik.css", "spontanhilfe.css"):  # the page's style and scripts: revalidated, so an update shows at once
+    if name in ("tokens.css", "app.css", "appview.css", "live.css", "weiche.css", "technik.css", "spontanhilfe.css"):  # the page's style and scripts: revalidated, so an update shows at once
         return _asset(request, os.path.join(STATIC, name), "text/css")
     if name not in PUBLIC_FILES:
         raise HTTPException(404, "not found")
@@ -973,8 +920,6 @@ def https_config(pcfg, cert, key):
 async def serve():
     import signal
     quiet_access_log()
-    if KONSOLE:
-        return await serve_konsole()
     pcfg = load_config("panel")
     servers = [Server(uvicorn.Config(app, host=pcfg["host"], port=pcfg["port"]))]
     cert, key = os.path.join(TLS_DIR, "cert.pem"), os.path.join(TLS_DIR, "key.pem")
@@ -989,29 +934,6 @@ async def serve():
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, lambda: [setattr(x, "should_exit", True) for x in servers])
     await asyncio.gather(*(x.serve() for x in servers))
-
-
-async def serve_konsole():
-    """Spark-Konsole: only https on konsole.port (all addresses, konsole_tor lets in only the home networks), with the
-    panel's certificate; of the startup work only KONSOLE_START (the sampler for Überblick)."""
-    import signal
-    cfg = load_config()
-    if not konsole.an(cfg):
-        print("konsole: aus, nichts gestartet", flush=True)
-        return
-    cert, key = os.path.join(TLS_DIR, "cert.pem"), os.path.join(TLS_DIR, "key.pem")
-    if not (os.path.exists(cert) and os.path.exists(key)):
-        print("konsole: kein zertifikat", flush=True)
-        return
-    app.router.on_startup[:] = [f for f in app.router.on_startup if getattr(f, "__name__", "") in KONSOLE_START]
-    server = Server(uvicorn.Config(app, host="0.0.0.0", port=konsole.port(cfg), ssl_certfile=cert, ssl_keyfile=key,
-                                   ssl_context_factory=tls_context))
-    loopwacht.start()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, lambda: setattr(server, "should_exit", True))
-    print(f"konsole: gestartet port {konsole.port(cfg)} netze {len(konsole.netze(cfg))}", flush=True)
-    await server.serve()
 
 
 if __name__ == "__main__":

@@ -196,16 +196,12 @@ class UnitJournalTest(unittest.TestCase):
             return mock.Mock(stdout="2026-10-06T14:50:00+0200 tars engine.sh[1]: ValueError: No available memory\n",
                              stderr="")
         with mock.patch("subprocess.run", run):
-            return common.journal("speech-spark-asr-engine", 100), calls
+            return common.journal("speech-spark-notasr", 100), calls
 
     def test_old_lines_never_count_as_current(self):
-        import common
         out, calls = self.lauf("")
         self.assertEqual(len(calls), 1)
         self.assertNotIn("ValueError", out)
-        with mock.patch("subprocess.run", lambda cmd, **kw: mock.Mock(
-                stdout="-- No entries --\n", stderr="")):
-            self.assertIsNone(common.engine_crash_reason("speech-spark-asr-engine"))
 
     def test_computer_without_namespace_still_shows_its_lines(self):
         out, calls = self.lauf("No journal files were found.\n")

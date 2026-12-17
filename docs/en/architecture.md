@@ -8,9 +8,9 @@ The sections between the markers `<!-- technik:… -->` are generated from the c
 
 ## Overview
 
-Devices and programs only talk to the panel. The panel checks every request, asks the language model, calls tools through the guard and writes into the folders under `/var/lib/speech-spark`. Speech recognition, speech output, pictures and the language model are services of their own.
+Devices and programs only talk to the panel. The panel checks every request, asks the language model, calls tools through the guard and writes into the folders under `/var/lib/speech-spark`. The language model, speech recognition, speech output, pictures and music come from OpenAI-compatible endpoints in the home network that the admin enters under Settings → Endpoints ([Endpoints](endpoints.md)).
 
-The picture is split into zones so you can see where a part lives: at the top the devices, which can be at home or on the way (small marks „home“ and „on the way“; they come in directly at :31080/:31443 or through the reverse proxy), in the middle the DGX Spark with panel, models and storage, at the bottom what goes out, split into home network and internet and only through the guard or fixed ways. With the [Spark split](spark-split.md) the panel zone runs with the storage on its own computer, the models stay on the DGX and are reached through the TLS-Tor (box „Spark split“). In the panel the lines stay pale until you click a box; then only its ways light up. Places, zones and lines are in `technik.py` (`ZONEN`, `LINIEN`); `test_technik` checks that no box covers another, every box lies in its zone and every line runs at right angles from box to box.
+The picture is split into zones so you can see where a part lives: at the top the devices, which can be at home or on the way (small marks „home“ and „on the way“; they come in directly at :31080/:31443 or through the reverse proxy), in the middle the Spark (a Raspberry Pi 5) with panel and storage, at the bottom what goes out, split into home network (with the model endpoints) and internet and only through the guard or fixed ways. In the panel the lines stay pale until you click a box; then only its ways light up. Places, zones and lines are in `technik.py` (`ZONEN`, `LINIEN`); `test_technik` checks that no box covers another, every box lies in its zone and every line runs at right angles from box to box.
 
 <!-- technik:bild -->
 ```mermaid
@@ -22,8 +22,8 @@ flowchart TB
     lautsprecher["Speakers, phone<br/>:31003 · :31060"]
     mcpc["MCP and API<br/>/mcp · /v1"]
   end
-  subgraph z_spark["DGX Spark · inside"]
-    subgraph z_panel["Panel :31080 / :31443 · with the Spark split on its own computer"]
+  subgraph z_spark["Spark · inside"]
+    subgraph z_panel["Panel :31080 / :31443 · this computer"]
       middleware["Middleware<br/>panel.py"]
       sicherheit["Security<br/>alle Schichten"]
       zugang["Login, profile<br/>guard · profiles"]
@@ -34,21 +34,21 @@ flowchart TB
       wissen["Knowledge<br/>documents · wissen"]
       waechter["Guard<br/>netguard.py"]
       betrieb["Logs and live<br/>tracelog · live"]
-      werkstatt["Workshop<br/>werkstatt.py"]
+      entwickeln["Develop<br/>entwickeln.py"]
       post["Mail and contacts<br/>/caldav · /carddav"]
       fernzugang["Remote access<br/>SSH · SFTP · guacd"]
     end
-    subgraph z_modelle["Models · on the DGX"]
-      llm["Language model<br/>:31006 → :31016"]
-      asr["Speech recognition<br/>:31001 → :31011"]
-      tts["Speech output<br/>:31002 → :31012"]
-      bild["Pictures and music<br/>:31005 → :31015<br/>:31004 → :31014"]
-      teilen["Spark split<br/>TLS-Tor · :31007"]
+    subgraph z_modelle["Endpoints · home network"]
+      llm["Language model<br/>Endpunkt llm"]
+      asr["Speech recognition<br/>Endpunkt asr"]
+      tts["Speech output<br/>Endpunkt tts"]
+      bild["Pictures and music<br/>bild · musik"]
+      endpunkte["Endpoints<br/>endpunkte.py"]
     end
     subgraph z_speicher["Storage"]
       state[("state/<br/>global")]
       users[("users/ID/<br/>pro Profil")]
-      ablage[("voices/, backups/<br/>Stimmen, Backups")]
+      ablage[("Computer, backup<br/>backups/ · Werte")]
       journal[("journald<br/>speech-spark")]
     end
   end
@@ -84,8 +84,7 @@ flowchart TB
   wissen --> users
   zugang --> users
   zugang --> state
-  tts --> ablage
-  zugang --> werkstatt
+  zugang --> entwickeln
   werkzeuge --> post
   post --> waechter
   post --> users
@@ -96,41 +95,26 @@ flowchart TB
 
 ## Processes and ports
 
+All ports belong to this computer. The models run on the endpoints in the home network; each service sets its own ports.
+
 | Service | Port | Task |
 |---|---|---|
 | `speech-spark-panel` | 31080, HTTPS 31443 | Web portal, all endpoints, background jobs |
-| `speech-spark-asr` → `speech-spark-asr-engine` | 31001 → 31011 (local only) | Speech recognition |
-| `speech-spark-tts` → `speech-spark-tts-engine` | 31002 → 31012 (local only) | Speech output; optional VoiceDesign on 31013 (loaded only when needed) and own voices `speech-spark-tts-klon` on 31019 |
 | Wyoming in the panel | 31003 | Home Assistant Assist |
 | Phone in the panel | UDP 31060, sound UDP 31062–31068 | Calling the Spark (SIP and RTP only with the telephone system in the home network) |
 | `speech-spark-turn` | 3478, relay 49160–49200 | Relay for calls from outside (coturn), only with its switch on |
 | `speech-spark-guacd` | 4822 (local only) | guacd for the screen in Remote access, only with `--fernbild`; the panel starts it when a screen opens, it reaches only 127.0.0.1 |
-| `speech-spark-llmtor` → `speech-spark-llm` | 31006 → 31016 (local only) | Own language model (vLLM) behind the LLM-Tor; image understanding `speech-spark-sehen` on 31017 and helper model `speech-spark-helfer` on 31018 on demand; only on a Spark alone embeddings `speech-spark-einbetten` on 31020 and re-ranking `speech-spark-nachsortieren` on 31021, both loaded through the Spark-Konsole; a measured language model in Docker runs in `speech-spark-llm-docker` (root, no network), `speech-spark-llm` is then only the door to its socket |
-| `speech-spark-bild` | 31005 → 31015 (local only) | Painting and changing pictures (FLUX.2 klein) |
-| `speech-spark-musik` | 31004 → 31014 (local only) | Making music (ACE-Step 1.5), the engine only while making a song |
-| `speech-spark-waerter` | 127.0.0.1:31007 | Wärter: fixed commands from the panel computer (only with the Spark split, behind the TLS-Tor) |
-| `speech-spark-tlstor` | the same ports with TLS | TLS-Tor of the model computer (only with the Spark split), plus `speech-spark-teilen-fw` and `speech-spark-clients-fw` (firewall anew for Spark clients) |
-| `speech-spark-konsole` | HTTPS 31010 | Spark-Konsole: the model computer's own web page (four areas: overview with model in detail, models, connections with clients and pair an assistant, maintenance with updates and logs), only from `konsole.netze`, only with `speech-spark konsole an`; with `speech-spark-koppelcode` (root shows a pairing code at a click, only with the door); on the panel computer `speech-spark-koppeln` (root pairs with name and code from Einstellungen → Spark) |
-| `speech-spark-notasr` | 127.0.0.1:31009 | Emergency mode with Parakeet on the panel computer while the model computer is gone |
-| `speech-spark-nottts` | 127.0.0.1:31022 | Pi voice on the panel computer when the model computer's speech output is gone or given away in Mischbetrieb |
-| `speech-spark-watch` | – | Watchdog, only without the panel |
+| `speech-spark-notasr` | 127.0.0.1:31009 (local only) | Emergency mode with Parakeet on this computer when the speech recognition endpoint is gone |
+| `speech-spark-nottts` | 127.0.0.1:31022 (local only) | Pi voice on this computer when the speech output endpoint is gone |
 | `speech-spark-update` | – | Update, only on request |
-| `speech-spark-wechsel` | – | Switch one model (Status → Models), only on request |
-| `speech-spark-messen-wunsch` | – | Measure one model (Status → Models "Measure"), only on request |
 | `speech-spark-gehaeuse` | – | Set up the panel computer's case (Pironman 5: fan, OLED), only with `--gehaeuse` |
-| `speech-spark-systemupdate` | – | System updates: on the panel's (or the Wärter's) wish check the package sources, `apt-get upgrade --no-remove` from the fixed sources, a restart only on the admin's word (both computers) |
-| `speech-spark-gpu-takt` | – | GPU clock cap (Settings → Spark → Operation): root reads the setting itself and sets only the fixed values with `nvidia-smi`, at every start and after a change (only where a GPU is) |
-| `speech-spark-werkstatt` | – (the sandbox asks only 127.0.0.1:31006) | One order of the workshop (Features → Workshop): test run, code measurement, diagnosis, repair in the sandbox `speech-spark-werkstatt-lauf`, only with `--werkstatt`; plus `speech-spark-werkstatt-fw` (on 127.0.0.1 the sandbox reaches only the LLM-Tor) |
-| `speech-spark-lokaltest-umgebung` | – (fetches only packages with a checksum) | Develop on the Pi (`--entwickeln`, panel computer): the quick test's test environment, at night only for a new package list; the quick test itself runs as `speech-spark-lokaltest` without network; plus `speech-spark-entwickeln-fw` (the user `spark-dev` reaches only the LLM-Tor 31006) |
-| `speech-spark-auftrag` | – (no network but the LLM-Tor) | Code order in the chat (`--entwickeln`, panel computer): root takes the panel's wish, OpenCode works once as `spark-dev` on its own branch `opencode/auftrag-<n>`, at most 30 minutes; nothing is installed |
+| `speech-spark-systemupdate` | – | System updates: on the panel's wish check the package sources, `apt-get upgrade --no-remove` from the fixed sources, a restart only on the admin's word |
+| `speech-spark-lokaltest-umgebung` | – (fetches only packages with a checksum) | Develop on the Pi (`--entwickeln`): the quick test's test environment, at night only for a new package list; the quick test itself runs as `speech-spark-lokaltest` without network; plus `speech-spark-entwickeln-fw` (the user `spark-dev` reaches only the panel's port on this computer) |
+| `speech-spark-auftrag` | – (no network but the panel) | Code order in the chat (`--entwickeln`): root takes the panel's wish, OpenCode works once as `spark-dev` on its own branch `opencode/auftrag-<n>`, at most 30 minutes; nothing is installed |
 | `speech-spark-github` | – (root: only `ssh.github.com:443` with a pinned host key) | Develop on the Pi → Hand to GitHub: hands `spark-dev`'s branch to GitHub as `opencode/<thema>` (deploy key for root only, never main, never forced), on request or with the timer `speech-spark-github.timer` every 15 minutes while an order waits for the internet; `spark-dev` itself stays without the internet |
 | `speech-spark-schirm` | – (asks only 127.0.0.1:31080) | Control centre as text on the panel computer's screen (tty1), only with the switch on |
 
-**Model computer (V01.0.606, plan "Splitting the Spark" stage B1):** the panel reaches speech recognition, speech output, pictures and the LLM-Tor through one address only: `common.model_url(art, path)` with the setting `models.host`. The default is `127.0.0.1`, and then everything runs on one Spark over `http://127.0.0.1:<port>` as before. With another computer there (a name or IP, never a path or `http://`), every request goes over `https` and the API key is a must (`admin.validate`); a broken entry stays on the Spark. The LLM-Tor on the model computer gets the key like the own one (`llm.own_tor`), and the guard (`netguard.model_addresses`) treats the model computer's ports 31000–31099 like its own (`netguard.own_service`): no MCP, calendar or Home Assistant address can point at them. Below them another program may run there, such as Alzeo's text lane on 30001 (since V01.1.524); on the panel's own computer 30000–31099 stay closed. The model computer is set only by the split install (stage B6); the pairing pins the certificate (B3). Self-test `test_modell_rechner`.
-
-**TLS-Tor (V01.0.607, stage B2):** when the panel runs on another computer, the services on the DGX listen only on 127.0.0.1, and `app/tlstor.py` opens the same ports on `api.tls_listen` with TLS 1.3 and the certificate in `/etc/speech-spark/tls`, only for the addresses in `api.tls_from`. The panel trusts exactly the pinned certificate (`models.cert`); `common._pin_models` gives it to every httpx connection to the model computer that brings no transport of its own. Self-test `test_teilen`.
-
-**Wärter (V01.0.609, stage B4a):** on the model computer `app/tarswart.py` (127.0.0.1:31007, behind the TLS-Tor) runs a fixed list of commands: `status` and `einheit start|stop|restart <part>`. The panel talks to it through `steuer.py` (`unit_state`, `active_seconds`, `systemctl`, `gpu`); on the all-in-one install `steuer.py` calls `systemctl` and `nvidia-smi` itself as before. Signed with HMAC-SHA256 and the Wärter key from the pairing. Self-test `test_waerter`. Since V01.0.610 also `einstellen` (speech settings from the panel, `common.model_settings`) and `logs <part> <n>`. Since V01.0.612 the status reports the model choice (`common.MODEL_CHOICE`), which the panel takes over; plus `modelle`, `wechseln <kind> <id|zurueck>`, `eigen_dazu` and `eigen_weg` for Status → Models (`modelle.wechsel_anfragen` is the one source for both ways). The status also reports the model computer's Wartungspause (`common.WARTUNG_FILE`, parts and times only) and per unit when it started (`eintritt`, for the automatic); `weiter` ends it. `wartung.state` merges it with the own pause (`steuer.cached`, never a request on the question path); Live box "Model computer" from `steuer.for_live`. Since V01.0.614 `update` starts the model computer's own update; the status carries `commit` and `update`, the panel computer's `update.sh` waits for it through `speech-spark teilen modelle-update`. `PREFIX` and `installed_version` now live in `common`. Emergency mode: `steuer.weg` (30 s without an answer) makes `wartung.paused` true for every part, `wartung.quiet` not; own sentence `wartung.NOTBETRIEB` and speaker files `notbetrieb-satz-*.pcm`. Pairing (V01.0.616, B6a): `teilen.py warten|koppeln` on port 31008 only while a code is shown; key scrypt(code, SHA-256 of the certificate), proof and answer with HMAC-SHA256; `speech-spark teilen code|koppeln` writes the result with `cfg_put` (the one place that changes the config in the shell) and `STATE/waerter.key`. Install (V01.0.617, B6b): `install.sh --mode api --teilen` (marker `$ETC/teilen`, services on 127.0.0.1, door certificate `common.TOR_CERT`, units `speech-spark-tlstor`, `-waerter`, `-teilen-fw`, both in `restart-map`) and `--mode panel --modelle` (`PANEL_ONLY`: no model, no engine, pairing before the units); `steuer.rundlauf` checks the way afterwards. Moving (V01.0.618, B6c): `panel/umziehen.py packen|auspacken` (move backup through stdin/stdout, `system._check_config`), `teilen.warten(umzug=…)`/`koppeln(umzug_ordner, einspielen)` with a signed "fertig"; `speech-spark umziehen --code|--von`, `zurueckholen --von`; only `speech-spark teilen zertifikat` makes the door's certificate. Emergency mode with Parakeet (V01.0.620, B5c): `panel/notbetrieb.py` with `chat.notbetrieb_asr`; in emergency mode `common.model_url("asr")` goes to `speech-spark-notasr` (`asr_proxy.py` with `SPEECH_SPARK_NOTASR=1`, 127.0.0.1:`common.NOTASR_PORT`, loads when needed, unloads after `common.NOTASR_IDLE`); before the fixed sentence `chat.py` asks `notbetrieb.antwort` (Home Assistant through `chat._ha_panel`, the time, `reminder_list`); `esp32.pause_clip(en, text)` plays files from `STATE/notbetrieb-saetze/` for it (`notbetrieb.ton`, made by `notbetrieb.make_clips` in `wartung.clips_tick`).
+**Endpoints (V01.1.540):** the panel reaches every model only through `endpunkte.py`: per kind (language model, helper model, vision, speech recognition, speech output, pictures, music) one address `http(s)://<IP>:<port>/v1` in the home network, plus an Ersatz if wanted. netguard HOME checks the address at every use, keys live only in `STATE/endpunkte.json` (0600). With https and an own certificate, after confirming only the pinned fingerprint counts. When an endpoint is missing the assistant says so with fixed sentences; for listening and speaking Parakeet and the Pi voice on this computer stand in.
 
 All services run as the system user `speech` and log into the journald namespace `speech-spark`. The panel starts its background jobs itself (`panel.py`: samples, stability, inbox tidy, reading documents, reMarkable sync, learning from conversations). Background work waits while someone speaks (`vorrang.py`).
 
@@ -183,7 +167,7 @@ Every request passes here first: size, origin, kill switch, login, profile and r
 | `app/panel/netproxy.py` | The netguard proxy: a CONNECT proxy on 127.0.0.1 for one helper program that has its own network code (yt-dlp, ytquelle.py), so that none of its connections … |
 | `app/panel/notaus.py` | Notaus: three stages that stop the Spark from the outside in. |
 | `app/panel/notzugang.py` | Back in when locked out: sudo speech-spark notzugang. |
-| `app/panel/panel.py` | Speech on DGX Spark: web panel for config and monitoring. |
+| `app/panel/panel.py` | Speech: web panel for config and monitoring. |
 | `app/panel/passkey.py` | Passkeys (Face ID, Touch ID, Windows Hello; WebAuthn) instead of typing the six-digit code. |
 | `app/panel/profiles.py` | User profiles for the assistant: who is talking, and what the assistant remembers about them. |
 | `app/panel/siegel.py` | Versiegeln im Ruhezustand: memory, conversations and what the Spark learned about a person lie sealed in the profile's folder (dateien.SIEGEL, profiles.write … |
@@ -216,7 +200,7 @@ Prepares a request, asks the language model in rounds and checks what is said.
 | `app/panel/gespraechsthema.py` | Gespräche nach Thema: one topic, one conversation. |
 | `app/panel/gleichzeitig.py` | Lesende Werkzeuge gleichzeitig: when the model asks for several tools in one round (up to chat.MAX_CALLS) and all of them only read, the panel starts them at … |
 | `app/panel/hoerwoerter.py` | Namen fürs Hören: the speech recognition gets the names the profile may use. |
-| `app/panel/images.py` | Pictures for the assistant: the person attaches a photo (panel, iPhone app, Telegram) and the language model looks at it itself (the own one if it can see, e … |
+| `app/panel/images.py` | Pictures for the assistant: the model of the endpoint kind "sehen" looks at a photo the person attaches. |
 | `app/panel/klaeren.py` | Rückfrage, Korrektur und Merken. |
 | `app/panel/llm.py` | One way to the language model (Große Aufräumaktion step 3, Richtlinie Teil 17): its address, key, model name and the plain call. |
 | `app/panel/quellenangabe.py` | Quellenangabe: under every answer that wants to know something, the panel says where it came from, so the person can check that the right source was asked. |
@@ -230,7 +214,7 @@ Prepares a request, asks the language model in rounds and checks what is said.
 | `app/panel/stille.py` | Silence never becomes words (fixed rule, no switch). |
 | `app/panel/stoppwort.py` | Stoppwörter: when a whole sentence ends the talk („Stopp“, „Hör auf“, „Tschüss“, „Danke, das war's“). |
 | `app/panel/stufe.py` | Priority for people: a profile the admin gives "Vorrang" gets its answer first when several people talk to the Spark at once. |
-| `app/panel/systemone.py` | Einordnung mit Wahrscheinlichkeit: the LLM-Tor's POST /v1/systemone for a few fixed questions. |
+| `app/panel/systemone.py` | Einordnung mit Wahrscheinlichkeit: a few fixed questions about a text answered with probabilities instead of words. |
 | `app/panel/taten.py` | Handlungs-Prüfung: what the Spark did in this answer, and whether a sentence claims a deed that no tool did. |
 | `app/panel/tipps.py` | Funktionen vorschlagen: the assistant points out a function that is not on yet when it would help, and helps setting it up. |
 | `app/panel/verlaufkurz.py` | Lange Gespräche zusammenfassen: a long conversation does not simply lose its start any more. |
@@ -261,7 +245,7 @@ Own documents, memory, earlier conversations, Kiwix and Wikipedia, created docum
 |---|---|
 | `app/panel/abschrift.py` | Aufnahmen abschreiben: audio and video files become documents. |
 | `app/panel/auswertung.py` | Auswertungen je Dokument: one sheet per own document with fixed kinds, every point with the place in the document it rests on. |
-| `app/panel/bilder.py` | Bilder malen: pictures from a wish, painted on the Spark by FLUX.2 [klein] (bild_server.py on 127.0.0.1, image.port). |
+| `app/panel/bilder.py` | Bilder malen: pictures from a wish, painted by the Bild-Endpunkt (Settings → Endpoints, kind "bild": an OpenAI-compatible picture service in the home network … |
 | `app/panel/docembed.py` | Meaning vectors for the document search. |
 | `app/panel/doclingdienst.py` | Docling-Server anbinden: the admin connects a docling-serve in the home network (Docker on another machine), and uploaded documents are read a second time, b … |
 | `app/panel/docmake.py` | Dokumente erstellen: the Spark writes letters, reports, minutes, notes, presentations and tables for a profile, as Word, PowerPoint, Excel, PDF, Markdown, te … |
@@ -284,12 +268,12 @@ Own documents, memory, earlier conversations, Kiwix and Wikipedia, created docum
 | `app/panel/mappen.py` | Mappen: a Mappe bundles own documents, Wissensbuch pages and notes for one undertaking; per entry a context level aus / kurz / ganz decides what of it the la … |
 | `app/panel/meinedaten.py` | Alle meine Daten herunterladen: one ZIP with everything a profile keeps on the Spark, for the person herself. |
 | `app/panel/memtidy.py` | Weekly memory cleanup per profile: the language model looks at the remembered facts and proposes which ones to merge (duplicates, the same thing said twice) … |
-| `app/panel/musik.py` | Musik machen: songs from a wish, made on the model computer by ACE-Step 1.5 (musik_server.py, music.port 31004, installed with `install.sh --musik 2b\|xl`). |
+| `app/panel/musik.py` | Musik machen: songs from a wish, made on the Musik-Endpunkt (Settings → Endpoints, kind "musik"): an ACE-Step 1.5 service in the home network that speaks thi … |
 | `app/panel/nachsortieren.py` | Treffer nachsortieren: a cross-encoder reads the question and each of the mixed search's candidates together and gives a score; the best come first, the ones … |
 | `app/panel/pdftabellen.py` | Tables in PDFs, read row by row. |
 | `app/panel/quellen.py` | Quellen-Weiche: the second stage of the Weiche. |
 | `app/panel/recall.py` | What a profile talked about before: search in its saved conversations, and facts learned from them automatically (profiles only; guests keep their conversati … |
-| `app/panel/schwer.py` | Schwere Aufträge: one queue and one place on the model computer for the models that load on demand. |
+| `app/panel/schwer.py` | Schwere Aufträge: one queue and one place for the models that load on demand. |
 | `app/panel/seitentext.py` | Seitentext: the readable part of an HTML page as Markdown. |
 | `app/panel/suchpruefung.py` | Suchprüfung: how often does the document search find the right passage? |
 | `app/panel/symbole.py` | Symbols for slides and documents. |
@@ -372,7 +356,7 @@ Home Assistant, tasks, For you, weather, reMarkable, MCP and what the Spark does
 | `app/panel/dungeon_schrift.py` | KI-Dungeon-Master: Schriftstücke zum Anfassen. |
 | `app/panel/dungeon_sicht.py` | KI-Dungeon-Master: Sichtfilter. |
 | `app/panel/dungeon_sprachen.py` | KI-Dungeon-Master: Sprachen der Völker. |
-| `app/panel/dungeon_stimmen.py` | KI-Dungeon-Master: voices made from descriptions. |
+| `app/panel/dungeon_stimmen.py` | KI-Dungeon-Master: the traits of the NPCs' voices. |
 | `app/panel/dungeon_tabellen.py` | KI-Dungeon-Master: the fixed tables of the catalog. |
 | `app/panel/dungeon_tageszeit.py` | KI-Dungeon-Master: Tageszeit vom Panel. |
 | `app/panel/dungeon_tempo.py` | KI-Dungeon-Master: how long the table waits. |
@@ -500,9 +484,8 @@ Live overview, logs, watchers, backup, update, help and the admin pages.
 
 | Module | Task |
 |---|---|
-| `app/panel/admin.py` | Admin pages: status, configuration, services, logs, tests, cloned voices, benchmark, profiles and devices. |
+| `app/panel/admin.py` | Admin pages: status, configuration, the stand-in services, logs, tests, cloned voices, profiles and devices. |
 | `app/panel/aktiv.py` | Aktiv in den letzten 10 Minuten: how many people used the Spark lately. |
-| `app/panel/angriffsprobe.py` | Angriffsprobe: how often the real language model WOULD follow an order hidden in outside text. |
 | `app/panel/auslassen.py` | Ordner auslassen. |
 | `app/panel/backup.py` | Backups of everything the panel keeps: profiles (memory, conversations, documents, calendars, mail, Home Assistant, voices of speaker ID), cloned voices, set … |
 | `app/panel/befund.py` | Befund: the cause of a case, worked out before any proposal. |
@@ -514,27 +497,17 @@ Live overview, logs, watchers, backup, update, help and the admin pages.
 | `app/entwickeln.py` | Entwickeln auf dem Pi, Paket 1: OpenCode with the own language model on the panel computer, and Weg B: local changes installed without GitHub. |
 | `app/panel/entwickelnseite.py` | Entwickeln auf dem Pi: the panel's side of app/entwickeln.py, for admins only, default off (admin switch chat.entwickeln). |
 | `app/panel/faelle.py` | Fälle: every problem becomes a case the moment it happens. |
-| `app/panel/fremdmodell.py` | Fremde Modell-Dienste: a language model that another program in the home network serves through the OpenAI interface (Ollama or LM Studio on a Mac), used in … |
-| `app/panel/fremdseite.py` | Status → Models, card „Fremde Modell-Dienste“: an admin adds a language model another program in the home network serves through the OpenAI interface (Ollama … |
 | `app/panel/ghtoken.py` | A read-only GitHub token for the Spark's own questions to api.github.com (Settings → Update). |
-| `app/gputakt.py` | GPU-Taktgrenze: a ceiling on the model computer's GPU clock for less power and heat at about the same speed. |
-| `app/panel/health.py` | Stability: a watchdog for hung speech services, a warning before memory runs out, and a live check of the real services (LLM answers, TTS speaks, ASR underst … |
+| `app/panel/health.py` | Stability: a live check of the real services (LLM answers, TTS speaks, ASR understands what TTS said) and the warnings every admin page shows on top. |
 | `app/panel/hilfe.py` | Spark-Hilfe: the assistant answers questions about the Spark itself ("Wie bekomme ich schnellere Antworten?", "Was macht dieser Schalter?", "Was sollte ich h … |
-| `app/installiert.py` | Schwachstellen, what a computer really has installed: the one place that reads it, on the panel's computer for itself and in the Wärter on the model computer … |
+| `app/installiert.py` | Schwachstellen, what this computer really has installed: the one place that reads it. |
 | `app/panel/klartext.py` | Klartext für Status → Improve. |
-| `app/konsole.py` | Spark-Konsole: the model computer's own web page, so a Spark without a Pi (or beside it) can be looked after in a browser. |
 | `app/panel/latency.py` | How long people wait: the time from the question to the first sound of the answer, for every answer of the assistant (chat.py), kept for two weeks in STATE/l … |
 | `app/panel/live.py` | Status → Live: what the Spark does right now, for the admin and for a wall monitor. |
 | `app/panel/logfilter.py` | Diagnose filters for Status → Logs: the journal lines threads usually ask for ("room:", "esp32:", "chat: web search", ...), so nobody has to type journalctl … |
 | `app/panel/loopwacht.py` | Hänge-Wächter des Panels: the panel answers every request on one event loop, so one piece of heavy work on it (2026-10-18: Ordner auslassen with thousands of … |
-| `app/mandanten.py` | Spark-Clients: other programs use the Spark's services with a key of their own, with rights, limits and a priority class, only in the home network. |
 | `app/panel/meldung.py` | Probleme melden: a problem report from the panel, the phone apps, Telegram, the voice and the speakers as an issue on GitHub, with anonymized log lines. |
-| `app/mischbetrieb.py` | Mischbetrieb: the DGX Spark serves another project (Alzeo, his Qwen project), and the Spark keeps only Hören and Sprechen there, with the small models, so th … |
-| `app/modellblick.py` | Modell-Rechner genau: what the computer with the models does right now, for the page Status → Summary → Model computer in detail (panel/modellgenau.py). |
-| `app/panel/modelleneu.py` | Neu verfügbar: once a day the panel asks Hugging Face's public list for the newest models of a few fixed publishers (modelle.NEU_HERAUSGEBER), checks them wi … |
-| `app/panel/modellgenau.py` | Status → Summary → Model computer in detail: what the computer with the models does right now and did lately. |
-| `app/panel/modellseite.py` | Status → Models: the model catalog (app/modelle.py) to look at, for admins only. |
-| `app/panel/monitor.py` | Monitoring: GPU, memory and CPU samples, and the health of the speech services. |
+| `app/panel/monitor.py` | Monitoring: memory and CPU samples of this device, and the health of its stand-in speech services (Notbetrieb). |
 | `app/panel/nas.py` | NAS-Verbindung. |
 | `app/panel/nasablage.py` | Ablage-Ordner. |
 | `app/panel/nashilfe.py` | Synology-Komfort: find a NAS in the home network and show what the Spark's user may do on a connected place. |
@@ -544,12 +517,10 @@ Live overview, logs, watchers, backup, update, help and the admin pages.
 | `app/panel/offsite.py` | Sicherung nach außen: once a day an encrypted copy of the backup goes to a WebDAV folder (NAS, Nextcloud, Synology), off unless the main admin switches it on. |
 | `app/osv.py` | OSV, the one place: what goes out to the OSV database and how its answer is read, for the Spark (panel/schwachstellen.py, panel/systemupdates.py) and for Git … |
 | `app/panel/praxistest.py` | Status → Hands-on test: the points of the hands-on test, for admins only. |
-| `app/panel/probetag.py` | Probetag nach dem Wechsel: after the language model changed, the panel puts the new one through the fixed quality test (quality.py, reason "probetag") as soo … |
 | `app/panel/quality.py` | Quality test of the assistant against the real language model: fixed questions with prepared tool results (a sandbox, nothing of a profile is read or changed … |
 | `app/panel/rundlauf.py` | Rundlauf-Wächter: a real round trip through the models every few minutes, part of the Dienst-Wächter. |
 | `app/panel/schwachstellen.py` | Schwachstellen: known holes in what the Spark runs, against the OSV database, with what to do. |
 | `app/panel/schwachstellen_stand.py` | Schwachstellen, the stored result and its counts (schwachstellen.py checks, this one only reads): kept apart so Live and the note on top (live.py, health.py) … |
-| `app/panel/sparkclients.py` | Spark-Clients im Panel: Settings → Spark → Operation → Spark clients. |
 | `app/panel/speicher.py` | Eigener Speicher. |
 | `app/panel/system.py` | System page: backups, the live check of the real services and the alerts shown on top. |
 | `app/panel/systemupdates.py` | System-Updates. |
@@ -562,51 +533,34 @@ Live overview, logs, watchers, backup, update, help and the admin pages.
 | `app/panel/technik_seiten_geraete.py` | Status → Architecture, Knoten-Seiten: the pages of devices, apps, channels, speakers and MCP (geraet, apps, kanaele, lautsprecher, mcpc). |
 | `app/panel/technik_seiten_kern.py` | Status → Architecture, Knoten-Seiten: the pages of language model, own knowledge and operation (llm, wissen, betrieb). |
 | `app/panel/technik_seiten_modelle.py` | Status → Architecture, Knoten-Seiten: the pages of speech recognition, speech output and pictures (asr, tts, bild). |
-| `app/panel/technik_seiten_netz.py` | Status → Architecture, Knoten-Seiten: the pages of outside services, internet and Spark split (aussen, internet, teilen, werkstatt, post). |
+| `app/panel/technik_seiten_netz.py` | Status → Architecture, Knoten-Seiten: the pages of outside services, internet, endpoints and development (aussen, internet, endpunkte, entwickeln, post). |
 | `app/panel/technik_seiten_zugang.py` | Status → Architecture, Knoten-Seiten: the pages of the guard, middleware and access (waechter, middleware, zugang, sicherheit). |
 | `app/panel/tempotest.py` | Tempo-Test: fixed sentences go the real way of a question, step by step timed, once with „Schneller Antwortbeginn“ (chat.prompt_cache) off and once on. |
 | `app/panel/tracelog.py` | Status → Logs → Requests: the way of each request through the panel, step by step, for the admin: arrival, preparation, the switch (intent.py), every round o … |
 | `app/panel/undo.py` | Rückgängig im Admin-Protokoll. |
 | `app/panel/update.py` | Updates from GitHub: version check, start/stop, progress and the lock while an update runs. |
 | `app/panel/verbrauch.py` | Verbrauchszähler. |
-| `app/panel/wartung.py` | Wartungspause: while the language model (the own one), the speech recognition or the speech output is updated, the Spark pauses on purpose instead of failing. |
+| `app/panel/wartung.py` | Wartungspause: while the service behind an endpoint (Settings → Endpoints: the language model, the speech recognition, the speech output, pictures or music) … |
 | `app/panel/wege.py` | Ways into the panel in texts that leave it ("Einschalten unter Me → Telegram"): Telegram messages, push notes. |
-| `app/werkstatt.py` | Werkstatt: the model computer's workshop, a copy of the installed code in a sandbox. |
-| `app/panel/werkstattseite.py` | Status → Workshop: the panel's side of app/werkstatt.py, for admins only, default off (switch Features → Workshop, chat.werkstatt). |
 
-### Speech services
+### Speech and endpoints
 
-Speech recognition and speech output as their own services, ahead of everything else.
+The way to the OpenAI-compatible endpoints in the home network (language model, hearing, speaking, pictures, music), with priority for speech.
 
 | Module | Task |
 |---|---|
-| `app/api_watchdog.py` | The watchdog without the web panel (install mode "api"): the same rules the panel uses (panel/health.py), run as the unit speech-spark-watch. |
 | `app/panel/arbeiter.py` | Zweiter Prozess für schwere Arbeit (Kritische Prüfung 2026-11-12 point 6): CPU-heavy work that used to run in a thread of the panel's one process (and so hel … |
-| `app/asr_proxy.py` | Qwen3-ASR front end for the vLLM engine (backend "vllm"). |
-| `app/asr_server.py` | Qwen3-ASR as a small HTTP service (OpenAI-style /v1/audio/transcriptions). |
-| `app/bedarf.py` | An engine that runs only on demand (Bilder malen: bild_server.py, Musik machen: musik_server.py): the service starts it as its child process for the first jo … |
-| `app/bench.py` | Measures speech and the language model: time to first audio and first word, speed and memory. |
-| `app/bild_server.py` | Bilder malen: the image service. |
-| `app/bildmodell.py` | Bilder malen: the one list of the image models, where they lie and how they are fetched and checked. |
-| `app/common.py` | Shared helpers for the ASR and TTS services: config, model state, request stats. |
-| `app/dockertor.py` | Docker-Tor: puts an engine in Docker on 127.0.0.1. |
-| `app/einordnung.py` | Einordnung mit Wahrscheinlichkeit, the shared rules of a question (System One): the panel's systemone.py builds questions with them, and the LLM-Tor (llm_tor … |
-| `app/hardware.py` | Hardware-Profil: which kind of computer the models run on, so the catalog can name GiB instead of a share of the GB10's memory and the same catalog fits a DG … |
-| `app/hftoken.py` | The admin's Hugging Face token: downloads of the model catalog go faster with it, and a model whose page asks for an approval (gated, e.g. |
-| `app/kurzref.py` | A shorter reference for a cloned voice (tts.ref_max_s, 0 = off). |
-| `app/llm_tor.py` | LLM-Tor: the one door to the language model this installation runs itself. |
-| `app/llmstart.py` | What the own language model is doing while it switches, restarts or loads. |
-| `app/modelle.py` | Modell-Katalog: the models this installation runs itself, one line each in modelle.json, read only here. |
-| `app/musik_server.py` | Musik machen: the music service. |
-| `app/musikmodell.py` | Musik machen: the one list of the music models, where they lie and how they are fetched and checked. |
+| `app/asr_proxy.py` | Notbetrieb mit Parakeet: this computer's own speech recognition while the Spracherkennung endpoint is gone. |
+| `app/bildpruefung.py` | Bildprüfung and AI mark for Bilder malen / Bilder ändern on this device (Settings → Endpoints, kind "bild"). |
+| `app/common.py` | Shared helpers for the panel and the stand-in speech services on this device: config, state, gates, request stats. |
+| `app/einordnung.py` | Einordnung mit Wahrscheinlichkeit, the shared rules of a question (System One): the limits of a question, the prompt the model gets for it and how one token' … |
+| `app/panel/endpunkte.py` | Endpunkte: every model the assistant uses comes from an OpenAI-compatible service in the home network that the admin enters under Settings → Endpoints, one p … |
+| `app/panel/endpunkteseite.py` | Settings → Endpoints: the admin enters for each kind of model (endpunkte.ARTEN) the OpenAI-compatible service in the home network that serves it, optionally … |
+| `app/modelle.py` | The small models this computer runs itself on its CPU (everything big comes from the Endpunkte, endpunkte.py): the meaning search (docembed.py), Treffer nach … |
 | `app/parakeet.py` | Second recognizer: parakeet-primeline (German fine-tune of NVIDIA Parakeet TDT 0.6B v3), int8 ONNX on the CPU via sherpa-onnx. |
-| `app/smartturn.py` | Satzende am Tonfall (panel satzende.py, admin chat.turn_tone, off by default): Smart Turn v3.2 on the model computer. |
-| `app/stimmablage.py` | Stimmablage: the stored samples of the designed voices (Eigene Stimmen gestalten, panel stimmdesign.py). |
-| `app/panel/stimmdesign.py` | Eigene Stimmen gestalten. |
-| `app/tempo.py` | Speaking tempo for streamed speech: WSOLA time stretching that keeps the pitch. |
+| `app/smartturn.py` | Satzende am Tonfall (panel satzende.py, admin chat.turn_tone, off by default): Smart Turn v3.2 in the panel. |
+| `app/panel/sprachweg.py` | One way to the speech endpoints (Settings → Endpoints): what the panel sends to the Spracherkennung ("asr", OpenAI POST /v1/audio/transcriptions) and to the … |
 | `app/textnorm.py` | Text clean-up before speech synthesis. |
-| `app/tts_proxy.py` | Qwen3-TTS front end for the vllm-omni engine (backend "vllm-omni"). |
-| `app/tts_server.py` | Qwen3-TTS as a small HTTP service (OpenAI-style /v1/audio/speech). |
 | `app/panel/vorrang.py` | Speech first: speech recognition and speech output always go before the panel's background work. |
 
 ### Remote access
@@ -629,26 +583,21 @@ Shell, files and screen of own servers through their anchor, plus spontaneous he
 | `app/panel/spontanhilfe.py` | Spontanhilfe: an admin helps a person (family, friends) once at their computer, like TeamViewer QuickSupport. |
 | `app/panel/spontansteuern.py` | Spontanhilfe S2a, Steuern: when looking is not enough, the admin may move the mouse and type at the person's computer. |
 
-### Spark split
+### This computer
 
-Panel on its own computer, models on the DGX: pairing, TLS-Tor, Wärter and the move.
+Values, case and display of this computer and the emergency mode on it when an endpoint is missing.
 
 | Module | Task |
 |---|---|
 | `app/panel/gehaeuse.py` | Gehäuse. |
 | `app/panel/geraetebild.py` | Geräte-Bild: a picture of each computer on its card. |
 | `app/panel/notbetrieb.py` | Notbetrieb mit Parakeet. |
-| `app/pistimme.py` | Pi-Stimme: when the panel runs on a computer of its own and the model computer's speech output is gone (Notbetrieb) or given away by its Speicher-Wache (Misc … |
+| `app/pistimme.py` | Pi-Stimme: while the Sprachausgabe endpoint (Settings → Endpoints) is missing or does not answer, this computer speaks by itself with the Piper voice Thorste … |
 | `app/panel/rechenteile.py` | Status → Summary → Computers, „Wer rechnet gerade“: which part inside the panel takes the CPU, next to the services of both computers (rechner.dienste_cpu). |
-| `app/rechner.py` | The values of one computer for Status → Summary → Computers: CPU, memory, disk, network, temperature, fan, power flags, running time, device and system name, … |
-| `app/panel/rechnerblick.py` | Status → Summary → Computers: when the panel and the models run on two computers (Spark teilen), both side by side: a tile each on top and a card each under … |
+| `app/rechner.py` | The values of this computer for Status → Summary → Computers: CPU, memory, disk, network, temperature, fan, power flags, running time, device and system name … |
+| `app/panel/rechnerblick.py` | Status → Summary → Computers: this device's card, with a tile on top and curves of the last 20 minutes. |
 | `app/panel/schirm.py` | Steuerzentrale am Bildschirm. |
-| `app/panel/steuer.py` | Steuer: the model units and the GPU, here or on the model computer. |
 | `app/steuerzentrale.py` | Steuerzentrale am Bildschirm, the screen half. |
-| `app/tarswart.py` | Wärter: the model computer's few hands for a panel on another computer. |
-| `app/teilen.py` | Spark teilen: what the model computer needs besides the TLS-Tor (tlstor.py). |
-| `app/tlstor.py` | TLS-Tor: the door of the model computer for the panel on another computer. |
-| `app/panel/umziehen.py` | Umziehen: the panel moves to another computer, or comes back, in one go. |
 <!-- /technik:bausteine -->
 
 ## Data storage
@@ -664,9 +613,8 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `/etc/speech-spark/panel.env, mode, connection.txt` | Start password, install mode, API access | – | no |
 | `/etc/speech-spark/tls/` | Panel HTTPS certificate | – | no |
 | `/opt/speech-spark/` | Code, venvs, installed version | – | no |
-| `/var/lib/speech-spark/hf/` | Model cache (HuggingFace) | – | no |
+| `/var/lib/speech-spark/hf/` | Models for the processor (Parakeet, embedding, reranking) | – | no |
 | `/var/lib/speech-spark/firmware/` | ESP32 firmware | signed | no |
-| `/var/lib/speech-spark/voices/` | Cloned voices (WAV and text), shortened references in kurz/ | – | yes |
 | `/var/lib/speech-spark/backups/` | Backups: newest 7 plus 5 event backups | – | – |
 | `journald (Namespace speech-spark)` | Logs of all services, time and size as set | – | no |
 
@@ -705,8 +653,6 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `users/ID/musik/` | Own songs and their index (wish, description, lyrics, length) |  | – | yes | Own songs |
 | `users/ID/hauptgespraech.json` | Today's main conversation (only the day and its id, One conversation for all channels) | State | – | yes | – |
 | `users/ID/geteilt.json` | Shared: which documents with which profiles, since when; when Me → Shared was last open | Settings | – | yes | – |
-| `users/ID/stimmen.json` | Design own voices: the own voices (random id, name, fields, own words) and today's samples | Settings | – | yes | – |
-| `users/ID/stimmen/` | Design own voices: the sample of every own voice (WAV, the fixed example sentence), puts it back at the speech output when it is missing there | Settings | – | yes | – |
 | `users/ID/*.unlesbar` | Set aside: a sealed file that does not open with this Spark's key (restore the move backup, then "Read in again") | State | sealed whole (AES-256-GCM) | yes | – |
 | `users/ID/settings.json` | Settings | Settings | – | yes | – |
 | `users/ID/setup.json` | Setup | Settings | – | yes | – |
@@ -790,20 +736,17 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `state/admins.json` | Profiles as admins | – | yes |
 | `state/agent.json` | Agent levels, MCP services | tokens sealed | yes |
 | `state/android` | Android app for download | – | no |
-| `state/angriffsprobe.json` | Attack probe: the last 20 runs with case ids and counts per disguise and tool, never a text | – | no |
 | `state/apns-tokens.json` | iPhones for push | – | yes |
 | `state/apns.json` | Apple push key | key sealed | yes |
 | `state/audit.log` | Change log with hash chain, 1 MB per file, one year (audit.log.1 …) | hash chain (SHA-256) | no |
 | `state/audit.log.lock` | Write lock of the change log (empty) | – | no |
 | `state/auswertung-vorlagen.json` | Analyses: the admin's own kinds (name, task, by themselves) | – | yes |
-| `state/bedarf.lock` | Lock: only one model on demand at a time (pictures or music) | – | no |
 | `state/begleiter` | Companion updates | – | no |
 | `state/begleiter-inbox` | Phone to PC, 24 h | – | no |
-| `state/bench-history.json` | Benchmarks | – | no |
-| `state/bench-latest.json` | Last benchmark | – | no |
 | `state/berater.json` | Assistant proposals | – | yes |
 | `state/bewertungen.json` | Ratings per day | – | no |
 | `state/bild-test.json` | Last sample picture (Test a picture) | – | no |
+| `state/bildpruefung` | Picture check: the NSFW model (ONNX, checked against its pinned checksum) | – | no |
 | `state/code-auftraege.json` | Code orders: goal, state (fixed word), files and lines, the change as text (at most 60 KB) of the last 10; written by root | – | no |
 | `state/code-auftrag-wunsch` | Code order in the chat: the panel's wish (action, number, the admin's goal, at most 500 characters), until root takes it | – | no |
 | `state/config-undo.json` | Undo (no secrets) | without secrets | no |
@@ -812,7 +755,6 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `state/doc-embed.json` | Vector model | – | no |
 | `state/doc-quotas.json` | Document quotas | – | yes |
 | `state/doc-rank.json` | Re-ranking model | – | no |
-| `state/docker-modelle` | Models in Docker: the engine's cache (kernels) and its socket, per model | – | no |
 | `state/docling.json` | Docling server: address, certificate, counts | key sealed | yes |
 | `state/dungeon-bild` | AI Dungeon Master: scene pictures of a round (at most 12, they go with the round), hero portraits, chapter covers and pictures for gear and spells (PNG) | – | no |
 | `state/dungeon-bild-klein` | AI Dungeon Master: small copies of the pictures for lists (96 pixels at most, they go with their picture) | – | no |
@@ -823,9 +765,8 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `state/dungeon-gaeste.json` | AI Dungeon Master: guest accounts (hash of the address, hashes of the devices, heroes; the address only sealed for turn mails) | sealed | yes |
 | `state/dungeon-geschichten-aus.json` | AI Dungeon Master: stories a host hid (ids only) | – | yes |
 | `state/dungeon-geschichten.json` | AI Dungeon Master: the stories of the admin and the hosts with acts, turning points and taboos | – | yes |
-| `state/dungeon-klone` | AI Dungeon Master: every character's voice as clone reference when the speech output has a Base model (WAV with the sentence spoken, at most 200, for all rounds) | – | no |
-| `state/dungeon-lieder` | AI Dungeon Master: hero songs per round and chapter from the own music model (MP3 with the heroes' names) | – | no |
-| `state/dungeon-musik` | AI Dungeon Master: music pieces per world and mood from the own music model (MP3, for every round, nothing personal), in the subfolder probe the admin's probes (gone at night) | – | no |
+| `state/dungeon-lieder` | AI Dungeon Master: hero songs per round and chapter from the music endpoint (MP3 with the heroes' names) | – | no |
+| `state/dungeon-musik` | AI Dungeon Master: music pieces per world and mood from the music endpoint (MP3, for every round, nothing personal), in the subfolder probe the admin's probes (gone at night) | – | no |
 | `state/dungeon-musik.json` | AI Dungeon Master: prepare music on or off, pieces per world and mood, storage, quality, length, loudness, sound templates per world and mood | – | yes |
 | `state/dungeon-personen.json` | AI Dungeon Master: people catalog with card, traits, role, voice, face and attitude towards the heroes (game data only) | – | yes |
 | `state/dungeon-pruefstand.json` | AI Dungeon Master: the balance bench's result (wins, life lost and turns per level and group size, without and with runes, against master and boss) | – | yes |
@@ -833,6 +774,7 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `state/dungeon-runden` | AI Dungeon Master: one file per round with seats (hashes of the links), heroes, actions and narration | hashes only | no |
 | `state/dungeon-runden.json` | AI Dungeon Master: shared values of all rounds (pictures of the day, thumbs per world) | – | yes |
 | `state/dungeon-ton` | AI Dungeon Master: the last turns of a round read aloud (WAV and MP3, at most 3 per round) | – | no |
+| `state/endpunkte.json` | Endpoints: per kind the address in the home network, model, voices, fingerprint and certificate, key | mode 0600, keys never on a page or in a log | no |
 | `state/entwickeln-github.json` | Hand to GitHub: the branches opencode/… handed over with commit and count, last state (fixed word); written by root, never a commit text or key | – | no |
 | `state/entwickeln.json` | Develop on the Pi: number of local changes, short commits with title (at most 20, printable characters only, only for the admin page), last result (fixed word, names of red tests); written by root | – | no |
 | `state/esp32.json` | Speakers and firmware | partly sealed | yes |
@@ -844,7 +786,6 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `state/fernordner.json` | Remote access: the folders (name, symbol, order) and which system lies in which folder; delete under Remote access → Systems (click a folder → Delete), the systems stay | – | no |
 | `state/fernzugang-verlauf.json` | Remote access: history of the sessions of the last days (time, system, admin, kind, duration, home or internet), never an address or content; delete under Remote access → Systems → History | – | no |
 | `state/fernzugang.json` | Remote access: paired remote servers (name, system, host key, times, the reported fingerprints of the keys for sshTermy), per server an own SSH key of the panel, the anchor's device key only as SHA-256 | SSH key sealed, device key only as a hash | no |
-| `state/fremd-modelle.json` | Foreign model services: name, address in the home network, key, checked model, use | mode 0600, the key never on a page or in a log | no |
 | `state/gehaeuse-wunsch.json` | The panel's wish for the case (set up, remove, restart), seconds | – | no |
 | `state/geraete-updates.json` | Device updates | – | yes |
 | `state/geraetebild.json` | The admin's own photos of both computers for their cards under Status → Summary → Computers (small, as JPEG without the file's extra data); delete there at the picture with "Foto entfernen" | – | yes |
@@ -854,22 +795,14 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `state/guard-xff-hinted.json` | Proxy hint shown | – | no |
 | `state/guard.json` | Lockouts | – | no |
 | `state/gut-saetze.json` | Questions confirmed with 👍 | – | yes |
-| `state/hf-token.json` | The admin's Hugging Face token (only on the model computer) | mode 0600, never in a log or an answer | no |
-| `state/installiert-abbilder.json` | Vulnerabilities: the Python packages inside the models' Docker images (name and version, read once per digest) | – | no |
 | `state/iphone-pruef.json` | Review accesses for the iPhone app (hashes) | hashes only | yes |
 | `state/iphone-update.json` | Update from the iPhone app | – | no |
 | `state/join.json` | Invitations (hashes) | hashes only | yes |
 | `state/kalender-spiegel` | Spark calendar: copy of every CalDAV calendar (one file per calendar entry) | sealed | no |
-| `state/koppel-stand.json` | Pair a Spark: how the last pairing went (fixed words) | – | no |
-| `state/koppel-wunsch.json` | Pair a Spark: name and code for the pairing service, at most 5 minutes | taken once | no |
-| `state/koppelcode.json` | Spark-Konsole: pairing code for an assistant while it lives, then only the outcome | lives 10 minutes | no |
 | `state/latency.json` | Waiting times | – | no |
 | `state/live-monitors.json` | Wall monitors | – | no |
 | `state/livecheck.json` | Live check | – | no |
 | `state/llm-api.json` | Keys for the language model by API (hashes only) | hashes only | yes |
-| `state/llm-start.json` | What the own language model does while it switches or starts: step, seconds, fixed words | – | no |
-| `state/llm-starts.json` | Start log: per kind the last 5 starts with memory, context, load time and room | – | no |
-| `state/llm-startzeiten.json` | Per model the seconds of its last start (for the expected time) | – | no |
 | `state/mail-gesendet.json` | Send mail: mails sent today per profile (numbers only) | – | yes |
 | `state/mcp-dienste-admin.json` | Allowed MCP hosts | – | yes |
 | `state/mcp-server.json` | MCP programs (token hashes) | hashes only | yes |
@@ -877,20 +810,7 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `state/meldungen` | Report drafts | – | no |
 | `state/mfa-admin.json` | Admin's second step | sealed | yes |
 | `state/migrated-chunk10` | One-time migration done | – | no |
-| `state/mischbetrieb.json` | Mischbetrieb: on or off, since when, the previous values and models of Hören and Sprechen | mode 0600 | no |
 | `state/mitschreib-links.json` | Write links for lists (hashes) | hashes only | yes |
-| `state/modelle-eigene.json` | The admin's own models (Hugging Face name, pinned commit, memory need) | – | no |
-| `state/modelle-geladen.json` | Models fetched with “Download only” (Hugging Face name, pinned commit, size) | – | no |
-| `state/modelle-messen-wunsch.json` | The panel's wish for the next measurement (Status → Models "Measure"), seconds | – | no |
-| `state/modelle-messung.json` | Model measurement (numbers only) | – | no |
-| `state/modelle-neu.json` | Newly available: the fitting new models of fixed publishers (name, kind, age, size), time of the last look | – | no |
-| `state/modelle-probe.json` | Which model is being tried (Status → Models "Try"), seconds | – | no |
-| `state/modelle-probetag.json` | Trial: the language model last seen, the one before, the result and the quality test's numbers | – | no |
-| `state/modelle-saetze.json` | The admin's model sets: name and per kind a catalog id | – | no |
-| `state/modelle-satz-lauf.json` | The model set being brought back, with the switches still open | – | no |
-| `state/modelle-wechsel.json` | Per kind the model before the last switch (7 days to bring back) | – | no |
-| `state/modelle-wunsch.json` | The panel's wish for the next model switch or "Long conversations", seconds | – | no |
-| `state/modellgenau.json` | Model computer in detail: history of 24 hours and 7 days (numbers) and the latest events (fixed words) | – | no |
 | `state/musik-test-2b-1.mp3` | Sample 1 with 2B (Test music) | – | no |
 | `state/musik-test-2b-2.mp3` | Sample 2 with 2B (Test music) | – | no |
 | `state/musik-test-2b-klein-1.mp3` | Sample 1 with 2B small (Test music) | – | no |
@@ -929,24 +849,18 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `state/schwachstellen.json` | Vulnerabilities: when last checked, the findings (place, package name, version, OSV ids, weight, version with the fix, fixed action), since when each finding exists | – | no |
 | `state/secret.key` | Key for everything sealed | is the key | no |
 | `state/setup.json` | Setup wizard done | – | yes |
-| `state/spark-clients.json` | Spark clients: names, rights, limits and key hashes | hashes only | yes |
 | `state/speech-active` | Time of last speech | – | no |
-| `state/speech-spark-asr-engine.json` | ASR engine state | – | no |
-| `state/speech-spark-llm.json` | Own language model engine state | – | no |
-| `state/speech-spark-tts-*.json` | TTS engine state | – | no |
 | `state/speicher-tmp` | Own storage staging | AES-256-GCM | no |
 | `state/spontanhilfe-programme` | Spontaneous help: the program SparkHilfe for control, delivered only after checking the SHA-256 from the signed manifest | – | no |
 | `state/spontanhilfe-verlauf.json` | Spontaneous help: history of the last days (time, admin, kind, duration, home or internet, expired or locked numbers), never the person's name, an address, a picture or the chat; delete under Remote access → Spontaneous help → History of spontaneous help | – | no |
-| `state/stimmdesign` | Design own voices: the samples of the 20 ready voices (WAV, the fixed example sentence, nothing personal) | – | no |
 | `state/system-updates-stand.json` | System updates of this computer: available packages (name, old and new version, source), firmware and driver, restart needed, the last run (n of m); written by the unit speech-spark-systemupdate | – | no |
-| `state/system-updates-wunsch.json` | The panel's or the Wärter's wish for system updates (check, install, restart), seconds | – | no |
+| `state/system-updates-wunsch.json` | The panel's wish for system updates (check, install, restart), seconds | – | no |
 | `state/system-updates.json` | System updates: when last checked, waiting runs and restarts for tonight, OSV warnings (package name, version, id), newest OpenCode version, the check request; delete under Status → System updates (check request) | – | no |
 | `state/telefon.json` | Phone: access to the PBX, handsets | password sealed | yes |
 | `state/telegram.json` | Telegram bot | token sealed | yes |
 | `state/tempotest.json` | Last speed test (numbers per fixed question only) | – | no |
 | `state/tipps.json` | Tips shown | – | no |
 | `state/traces.jsonl` | Logs → Requests, 48 h | – | no |
-| `state/umzug-hinweis.json` | Hint after the move (time only) | – | no |
 | `state/update-lokal` | The panel's wish for local changes (install, back, drop; one fixed word) | – | no |
 | `state/update-night.json` | Night update | – | no |
 | `state/update-progress.json` | Update progress | – | no |
@@ -958,15 +872,12 @@ All files belong to the user `speech` (folders 0700, files 0600) and are written
 | `state/vision.json` | Picture questions, 10 min | – | no |
 | `state/vorrang-key` | Key panel ↔ speech services | is a key | no |
 | `state/wachposten.json` | Sentry: waiting notes (rule, fixed words, time) and times of those sent | – | yes |
-| `state/waerter.key` | Key for the model computer's Wärter | is a key | no |
 | `state/wartung-satz-de.pcm` | Maintenance sentence as sound | – | no |
 | `state/wartung-satz-en.pcm` | Maintenance sentence as sound (English) | – | no |
 | `state/wartung.json` | Maintenance pause | – | no |
 | `state/weiche-history.json` | Switch changes | – | no |
 | `state/weiche-stats.json` | Switch statistics | – | no |
 | `state/weiche-unklar.json` | Unclear questions of the switch, anonymized (at most 100, 7 days) | sealed | no |
-| `state/werkstatt-wunsch.json` | The panel's wish for the Workshop's next order (kind, the admin's text), seconds | – | no |
-| `state/werkstatt.json` | The Workshop's results: last 20 orders with answer and patch, code measurement per language model, last test run | – | no |
 | `state/wissensmessung-tmp` | Measuring knowledge: a run's throwaway profile, only while it runs | – | no |
 | `state/wissensmessung.json` | Measuring knowledge: the last 10 runs, numbers only (times, memory, counts, limits) | – | no |
 <!-- /technik:speicher -->
@@ -1405,7 +1316,7 @@ flowchart TD
 11. <a id="kn-lautsprecher-s11"></a>**Sound back**: The answer goes to the board as Opus at 24000 Hz at playback pace, the text without Markdown for a display. Other devices in the house know the Spark is speaking right now (echo.said).
 12. <a id="kn-lautsprecher-s12"></a>**In the speaker's history**: Question and answer go into the speaker's conversation of the day, the code word blacked out. A voice that was not surely the profile's is marked as outside text: the next question starts locked, and nothing about the profile is learned from it.
 
-**Examples:** The owner asks for appointments: Voice recognized: personal answer, kept in the day's conversation. · New board: Code on the display until the profile types it in. · Copied board id: Refused: the MAC address does not fit. · A guest asks for mail: Code word asked; without the right one nothing personal. · Maintenance pause of the speech output: Answer on the display, the short maintenance sentence from a file to hear (else a tone); with the speech recognition paused the speaker says the sentence right after the wake word. · Emergency mode with Parakeet: Model computer gone: Parakeet on the panel computer hears, a fixed command (“lights on”, “what time is it?”) runs without a model; to hear are sentences and building blocks made before (notbetrieb.ton).
+**Examples:** The owner asks for appointments: Voice recognized: personal answer, kept in the day's conversation. · New board: Code on the display until the profile types it in. · Copied board id: Refused: the MAC address does not fit. · A guest asks for mail: Code word asked; without the right one nothing personal. · Maintenance pause of the speech output: Answer on the display, the short maintenance sentence from a file to hear (else a tone); with the speech recognition paused the speaker says the sentence right after the wake word. · Emergency mode with Parakeet: Speech recognition endpoint gone: Parakeet on this computer hears, a fixed command (“lights on”, “what time is it?”) runs without a model; to hear are sentences and building blocks made before (notbetrieb.ton).
 
 #### Rules
 
@@ -1422,7 +1333,7 @@ Applies at: [step 5](#kn-lautsprecher-s5), [step 9](#kn-lautsprecher-s9)
 #### Home Assistant Assist (Wyoming)
 
 - Its own server listens on the Wyoming port (default 31003) while the switch is on. Wyoming has no password; that is why it only answers addresses from the admin's list, with an empty list nobody.
-- Home Assistant only gets „sound in, text out“ and „text in, sound out“, no language model, no profile, nothing personal. At most 8 connections at once; lengths are checked before reading; only sound formats a microphone sends. „describe“ answers at once with the voice list from memory (read again every 10 minutes), because Home Assistant waits only 1 second. When Home Assistant aborts (stop on the Voice PE, a new wake word), recognition and speech output end after at most 0.25 s (wyoming.until_gone); kill switch stage 3 ends every session at once (laufend).
+- Home Assistant only gets „sound in, text out“ and „text in, sound out“, no language model, no profile, nothing personal. At most 8 connections at once; lengths are checked before reading; only sound formats a microphone sends. „describe“ answers at once with the voice list from memory (the names the speech output endpoint offers, wyoming.voices), because Home Assistant waits only 1 second. When Home Assistant aborts (stop on the Voice PE, a new wake word), recognition and speech output end after at most 0.25 s (wyoming.until_gone); kill switch stage 3 ends every session at once (laufend).
 - Refused addresses show on Status → Live under input and as a suggestion for the list.
 
 #### Calling the Spark (phone)
@@ -1561,7 +1472,7 @@ flowchart TD
 10. <a id="kn-mcpc-s10"></a>**Ask the Spark, read only**: ask_spark (10 per minute) runs as one turn of the assistant for the profile, but only with this connection's reading tools. The question counts as outside text from the start: nothing is switched, stored, learned or sent, no memory, nothing of it in the history. Passwords and codes are removed from the answer.
 11. <a id="kn-mcpc-s11"></a>**Should something change?**: Smart home, reminder and appointment are only proposed (at most 10 open). The profile gets a notice and decides under Me → Spark as MCP server within 15 minutes; only then the panel carries it out. With the kill switch or a smart home code word set, an MCP program switches nothing.
 12. <a id="kn-mcpc-s12"></a>**Answer to the program**: The answer is cut to 12000 characters. The journal only gets which program, which tool, whether it worked and how long, never question or answer.
-13. <a id="kn-mcpc-s13"></a>**Only the language model (/v1)**: A program that only wants the language model sends POST to /v1 (OpenAI chat) with a key of its profile (at most 5 per profile, only hashes kept). The same home network rule as above, from outside only with its own switch, the second step and a fresh code. Text only, known fields only, at most 8192 tokens of answer, the model name always the own one; then the request goes to the LLM gate with the stage „hinten“. Limits per key (per minute, 2 at once, tokens in 24 hours), admin profiles without a limit. No tool of the Spark, nothing of the profile, never a content in the journal; when the LLM gate refuses, the line names only its fixed word (loading, memory, busy …).
+13. <a id="kn-mcpc-s13"></a>**Only the language model (/v1)**: A program that only wants the language model sends POST to /v1 (OpenAI chat) with a key of its profile (at most 5 per profile, only hashes kept). The same home network rule as above, from outside only with its own switch, the second step and a fresh code. Text only, known fields only, at most 8192 tokens of answer, the model name always the own one; then the request goes, with speech first, to the language model endpoint (Settings → Endpoints). Limits per key (per minute, 2 at once, tokens in 24 hours), admin profiles without a limit. No tool of the Spark, nothing of the profile, never a content in the journal; when the endpoint is missing, /v1 answers 503 with a fixed word.
 14. <a id="kn-mcpc-s14"></a>**Open WebUI in one step**: With „Open WebUI einbinden“, „Open WebUI verbinden“ (with a code) makes for the profile a key for the language model and, if the profile may use the MCP server, an MCP access with only the reading tools and „Spark fragen“, both home network only; „Trennen“ deletes both. Only their ids are kept. The menu opens Open WebUI at home through the inner address, through the proxy through the outer one; the service watcher only asks /health of the inner address, without a login.
 15. <a id="kn-mcpc-s15"></a>**The whole assistant as a model**: When a program asks with the model name „spark-assistent“ (switch „Spark-Assistent per API“), the request does not go to the plain model: it becomes one turn of the assistant as the key's profile like „Spark fragen“, only with the reading tools, nothing kept or switched. The program's system prompt stays out; at most 4 earlier messages go along cut as a marked hint. Key and limits as above.
 
@@ -1785,12 +1696,12 @@ flowchart TD
   s8 -->|yes| s8x
 ```
 
-1. <a id="kn-sicherheit-s1"></a>**A question or order comes in**: At home directly, on the way only through the reverse proxy with TLS. Every device has its own key or signs in like the browser. Every way in (panel, device keys, calendar and contacts apps, MCP, other Sparks, Wyoming, phone, Telegram, the anchors and the web terminal of remote access, the spontaneous help page, the pickup link of "Download all my data", the model computer's services for Spark clients) stands with its protection in the security docs under "Ways in".
+1. <a id="kn-sicherheit-s1"></a>**A question or order comes in**: At home directly, on the way only through the reverse proxy with TLS. Every device has its own key or signs in like the browser. Every way in (panel, device keys, calendar and contacts apps, MCP, other Sparks, Wyoming, phone, Telegram, the anchors and the web terminal of remote access, the spontaneous help page, the pickup link of "Download all my data", the panel's own /v1 for the language model by API) stands with its protection in the security docs under "Ways in".
 2. <a id="kn-sicherheit-s2"></a>**Does the kill switch allow it?**: The kill switch has three stages from the outside in: stage 1 closes the internet, stage 2 every action, stage 3 every conversation, and whatever still talks then (answers, calls, Home Assistant) ends at once (laufend.end_all). No model, mail or document can trigger or lift it. A whole sentence of stop words („Stop“, „Bye“) ends a talk by a fixed rule without the model (stoppwort.ende).
-3. <a id="kn-sicherheit-s3"></a>**Signed in and within limits?**: Size limit and origin check (CSRF) before reading, then a rate limit per profile or address (a way with its own session key per session after the right key, guessing still per address) and a cap on parallel requests for the model, recognition and output (guard.Slot). Secrets, roles and backups also need a fresh code or passkey (core.confirm_code, 10 minutes). A whole area can be unlocked for a while with a second step (rule "unlocking an area", first remote access: 5 to 120 minutes, fernzugang.entsperrt_bis): this login only, from the same place only, locked on Lock, logout and the kill switch; pairing and removing still ask every time. The models on tars are reached only through the TLS-Tor; commands there are checked by the Wärter (tarswart.check: signature, time, one-time number, one of 35 fixed commands).
+3. <a id="kn-sicherheit-s3"></a>**Signed in and within limits?**: Size limit and origin check (CSRF) before reading, then a rate limit per profile or address (a way with its own session key per session after the right key, guessing still per address) and a cap on parallel requests for the model, recognition and output (guard.Slot). Secrets, roles and backups also need a fresh code or passkey (core.confirm_code, 10 minutes). A whole area can be unlocked for a while with a second step (rule "unlocking an area", first remote access: 5 to 120 minutes, fernzugang.entsperrt_bis): this login only, from the same place only, locked on Lock, logout and the kill switch; pairing and removing still ask every time. The endpoints are reached only at an IP in the home network after the guard, on request with a pinned certificate.
 4. <a id="kn-sicherheit-s4"></a>**Who asks, surely known?**: The profile comes from the cookie, the app key or a linked account. At a shared speaker the device key is not enough: chat_turn.shared_stranger allows personal things only when the owner's voice is surely recognised in the same recording.
 5. <a id="kn-sicherheit-s5"></a>**Release and block**: Every function is off until the admin releases it; then it counts for every profile, unless the admin blocks single ones (features.blocked). What is not allowed is not even offered as a tool. What belongs to a profile stays with it: a browser's push subscription belongs to exactly one profile (push.add takes it from every other) and ends with the login that switched it on (push.drop_login); a note never goes to another browser because the one in use has none; a page takes no answer that was still asked for the profile before.
-6. <a id="kn-sicherheit-s6"></a>**Outside stays data**: What a tool reads from outside reaches the model as a marked block of data (textnorm.defuse: the block's end and the model's own markers such as „<|im_start|>“ or „<tool_call>“ are defused; the LLM-Tor does it once more for every message, llm_tor.entschaerft). From then on 13 acting tools are locked, in the next turn too, and nothing of it is learned into memory; after a mail it is 19, everything that asks the internet among them (web search, Wikipedia, weather), so no search word carries mail content out. After any other outside text a tool goes to the internet only with words from the person's own message or from what a search of the same answer already brought in; a word from the calendar, the memory or a document never becomes a search word (ausleiten.fremd, the same rule as for background jobs). Whether this holds is checked by the attack self-test with a model that obeys every order (panel/angriffe.json). Connections to the outside go only through the guard (netguard.allowed); a page or file is fetched only by netguard.hole_oeffentlich (kill switch first, public only also after every redirect, size, time, content type), links as documents take an address only from the person's own words (doklink.eigene), and the page becomes a document like any: data; a YouTube link goes as an address built from the video number alone to the pinned yt-dlp with fixed options (ytquelle.befehl), whose whole traffic runs only through the netguard proxy (netproxy.Proxy: fixed host list, port 443, netguard.resolve); a remote-access tunnel only to targets by fernweb.ziel_ok: 127.0.0.1 there and the system's own addresses its anchor reports itself. A mail with HTML is shown only as the Spark cleaned it (mailansicht.clean: a fixed list of allowed tags, no script), in a frame without script with its own CSP; pictures from outside only after the own click and through the guard, a link only after the question with its real address. The web search becomes a must only from strong words („search the internet“, „Bundesliga“, „Who won?“) and never for a private sentence (chat.PRIVATE_WORDS: my, health, money, „messages from Tom“), so nothing private goes out as a query (chat.needed).
+6. <a id="kn-sicherheit-s6"></a>**Outside stays data**: What a tool reads from outside reaches the model as a marked block of data (textnorm.defuse: the block's end and the model's own markers such as „<|im_start|>“ or „<tool_call>“ are defused; before the endpoint this happens once more for every message, llm.entschaerft). From then on 13 acting tools are locked, in the next turn too, and nothing of it is learned into memory; after a mail it is 19, everything that asks the internet among them (web search, Wikipedia, weather), so no search word carries mail content out. After any other outside text a tool goes to the internet only with words from the person's own message or from what a search of the same answer already brought in; a word from the calendar, the memory or a document never becomes a search word (ausleiten.fremd, the same rule as for background jobs). Whether this holds is checked by the attack self-test with a model that obeys every order (panel/angriffe.json). Connections to the outside go only through the guard (netguard.allowed); a page or file is fetched only by netguard.hole_oeffentlich (kill switch first, public only also after every redirect, size, time, content type), links as documents take an address only from the person's own words (doklink.eigene), and the page becomes a document like any: data; a YouTube link goes as an address built from the video number alone to the pinned yt-dlp with fixed options (ytquelle.befehl), whose whole traffic runs only through the netguard proxy (netproxy.Proxy: fixed host list, port 443, netguard.resolve); a remote-access tunnel only to targets by fernweb.ziel_ok: 127.0.0.1 there and the system's own addresses its anchor reports itself. A mail with HTML is shown only as the Spark cleaned it (mailansicht.clean: a fixed list of allowed tags, no script), in a frame without script with its own CSP; pictures from outside only after the own click and through the guard, a link only after the question with its real address. The web search becomes a must only from strong words („search the internet“, „Bundesliga“, „Who won?“) and never for a private sentence (chat.PRIVATE_WORDS: my, health, money, „messages from Tom“), so nothing private goes out as a query (chat.needed).
 7. <a id="kn-sicherheit-s7"></a>**The language model proposes**: The model words the answer and picks from what is left after the steps before. If it calls a tool that was not offered, it does not run.
 8. <a id="kn-sicherheit-s8"></a>**Does it change something?**: Reading happens at once. Whatever changes something (light, sending mail, appointment, call) leaves a proposal; it runs only after a plain „yes“ to exactly that proposal, from the same device, or the yes button of its card „Waiting for your yes“ (own profile, the same function as the typed yes). Home Assistant only from an allowlist. Only the person deletes mail (into the trash, for good only after a question), never the model; likewise only their click merges, renames or deletes points of the knowledge map (with the code of „Confirm“); by itself only a fixed rule for the same name in another spelling (wissensdoppelt.aehnlich), never the model, and never against their „Different“. Buttons on cards in the conversation and on the page Open are fixed names (vorgaenge.AKTIONEN); the panel checks every press (owner, kind, state, kill switch, the module's switches), and what would send or enter something without a proposal only opens the page where the person does it. Negation is a fixed rule of the panel (intent.negated): „Don't turn off the light“ never switches, is never narrowed and makes no changing tool a must; „Never mind“ is a cancel without any tool, and memory_forget deletes only on the person's own word to forget (intent.forget_ok). Whatever waits (a proposal for a yes, a smart home command for the code word, a question back) belongs to the device and conversation it was said at (profiles.quelle, chat.ha_take); a yes elsewhere carries out nothing and says so (profiles.pending_replaced). An emergency number („Call 112“) never starts a call, the answer gets no tool (intent.EMERGENCY); a call for later is a reminder, never the instant call. With „Ask which way“ the panel asks before a change that could go two close ways which one is meant (intent.ask_route, fixed rules, never the model); until the choice only the fixed question answers, without model and tool, never after outside text, for guests, other voices or MCP.
 9. <a id="kn-sicherheit-s9"></a>**Check the answer**: Times, dates and amounts that are nowhere in the sources are dropped (answercheck.unsupported). Passwords, codes, keys and cookie values are never spoken (textnorm.hide_secrets), nor are they in what MCP reading tools return. The pages never show model text as HTML.
@@ -1817,8 +1728,7 @@ Applies at: [step 4](#kn-sicherheit-s4), [step 5](#kn-sicherheit-s5)
 - A, in from outside: only through the reverse proxy with TLS; every endpoint checks sign-in, profile, CSRF, size and rate limit.
 - B, devices at home: one key per device; at a shared speaker the voice counts as well.
 - C, the Spark reads outside things: only through the guard, no home network without permission, the checked address pinned; what comes back is data.
-- D, panel to the models: TLS 1.3 with the certificate pinned at the pairing; the models listen on 127.0.0.1 only.
-- E, handles on tars: only fixed commands of the Wärter, signed, with time and one-time number.
+- D, panel to the endpoints: only an IP in the home network, checked by the guard at every call; with https on request exactly the certificate with the entered fingerprint; answers are data.
 - F, to root: the panel's code never runs as root. System updates only write a wish of one word (3 fixed words, at most 10 minutes old) and start the fixed unit speech-spark-systemupdate; it reads the wish as the service user and installs only apt upgrade from the fixed sources, never a removal, never firmware, a restart only on the admin's word.
 
 #### Caps without data loss
@@ -1842,7 +1752,6 @@ Applies at: [step 4](#kn-sicherheit-s4), [step 5](#kn-sicherheit-s5)
 - **13** tools locked after outside text ([step 6](#kn-sicherheit-s6))
 - **19** tools locked after a mail ([step 6](#kn-sicherheit-s6))
 - **10 min** a right code counts for „Confirm“ ([step 3](#kn-sicherheit-s3))
-- **35** fixed commands of the Wärter on tars ([step 3](#kn-sicherheit-s3))
 - **3** kill switch stages, the last stops every conversation ([step 2](#kn-sicherheit-s2))
 
 #### In the code
@@ -1853,7 +1762,6 @@ Applies at: [step 4](#kn-sicherheit-s4), [step 5](#kn-sicherheit-s5)
 - `app/panel/guard.py` `limit`: rate limit per address and profile ([step 3](#kn-sicherheit-s3))
 - `app/panel/guard.py` `Slot`: cap on parallel requests ([step 3](#kn-sicherheit-s3))
 - `app/panel/core.py` `confirm_code`: fresh code or passkey for sensitive ways ([step 3](#kn-sicherheit-s3), [step 8](#kn-sicherheit-s8))
-- `app/tarswart.py` `check`: checks every command to the Wärter ([step 3](#kn-sicherheit-s3))
 - `app/sysupdate.py` `wunsch_nehmen`: the wish to the root unit, checked again as the service user ([step 3](#kn-sicherheit-s3))
 - `app/panel/chat_turn.py` `shared_stranger`: stranger's voice at a shared speaker ([step 4](#kn-sicherheit-s4))
 - `app/panel/features.py` `allowed`: the admin's release, for every profile ([step 5](#kn-sicherheit-s5))
@@ -1862,7 +1770,7 @@ Applies at: [step 4](#kn-sicherheit-s4), [step 5](#kn-sicherheit-s5)
 - `app/panel/geteilt.py` `put`: share with another profile, taking back works at once ([step 5](#kn-sicherheit-s5))
 - `app/panel/chat.py` `wrap_outside`: outside text as a block of data ([step 6](#kn-sicherheit-s6))
 - `app/textnorm.py` `defuse`: defuse the block's end and the model's markers in outside text ([step 6](#kn-sicherheit-s6))
-- `app/llm_tor.py` `entschaerft`: take the model's markers out of every message ([step 6](#kn-sicherheit-s6))
+- `app/panel/llm.py` `entschaerft`: take the model's markers out of every message ([step 6](#kn-sicherheit-s6))
 - `app/panel/mailansicht.py` `clean`: a mail's HTML only cleaned, without script and without loads from outside ([step 6](#kn-sicherheit-s6))
 - `app/panel/netguard.py` `allowed`: whether a connection out may happen ([step 6](#kn-sicherheit-s6))
 - `app/panel/netguard.py` `hole_oeffentlich`: the one fetch of a public page or file: kill switch first, public only ([step 6](#kn-sicherheit-s6))
@@ -1896,13 +1804,13 @@ Applies at: [step 4](#kn-sicherheit-s4), [step 5](#kn-sicherheit-s5)
 - `app/panel/push.py` `drop_login`: push subscription ends with the browser's login ([step 5](#kn-sicherheit-s5))
 - `app/panel/wissensdoppelt.py` `aehnlich`: points of the map merged by themselves only by a fixed rule, never against „Different“ ([step 8](#kn-sicherheit-s8))
 
-Self-tests: `test_hardening`, `test_angriffe`, `test_gaeste`, `test_kontext_trennung`, `test_scanner`, `test_stufen`, `test_notaus`, `test_waerter`, `test_protokoll`, `test_wachposten`, `test_markdown`, `test_gedaechtnis_grenze`, `test_gemerkt`, `test_siegel`, `test_meinedaten`, `test_wissensdoppelt`, `test_systemupdates`
+Self-tests: `test_hardening`, `test_angriffe`, `test_gaeste`, `test_kontext_trennung`, `test_scanner`, `test_stufen`, `test_notaus`, `test_protokoll`, `test_wachposten`, `test_markdown`, `test_gedaechtnis_grenze`, `test_gemerkt`, `test_siegel`, `test_meinedaten`, `test_wissensdoppelt`, `test_systemupdates`
 
 ### Login, profile
 
 Here the panel decides who sends a request and what that person may do: login with password or PIN (with a lock after wrong attempts), cookie or device key, rate limit and the release per function. The profile comes only from the cookie, the key or the panel itself, never from a request's text or from the model.
 
-**Why:** The Spark is reachable in the home network and often through a proxy from the internet. Without a lock a PIN could be guessed, without a rate limit one page or script could take the GPU for itself, and without a fixed binding to a profile a request could pretend to be someone else.
+**Why:** The Spark is reachable in the home network and often through a proxy from the internet. Without a lock a PIN could be guessed, without a rate limit one page or script could take the endpoints for itself, and without a fixed binding to a profile a request could pretend to be someone else.
 
 #### Way
 
@@ -2373,10 +2281,10 @@ flowchart TD
 ```
 
 1. <a id="kn-antwort-s1"></a>**Question arrives**: chat() checks the rate limit, sets the mark „speech is running“ (background work waits) and shows the profile's other devices „answering“. Then chat_turn.prepare works out rights, locks, system prompt and the offered tools; _answer takes over. When the language model pauses (maintenance pause, emergency mode), a fixed sentence comes at once; in emergency mode with Parakeet the fixed commands come first, without a model (notbetrieb.antwort: Home Assistant, time, reminders). With „Answer simple things at once“ the time, the date, calculations (rechnen.calc), date calculations and units as a whole short sentence get the panel's fixed sentence, without a model and without an instant sentence before it (sofort.answer, at most 80 characters). The question which way likewise comes only as the panel's fixed question with its buttons, without a model and without a tool, and „Where did you get that?“ as the panel's fixed answer from the kept source of the last answer (quellenangabe.antwort). Spoken, „What's new?“ gets a fixed short overview from the profile's own numbers and times with „Natural conversation“ (chat_modell.gespraech_ueberblick, gespraech.teil). When no recognised Weiche group can do anything right now, because the kill switch locks its tools or its service is gone (chat_turn.sperre), the fixed sentence comes at once, saying what is locked and to try again later, without a model and without an instant sentence before it; with the quota used up no instant sentence comes either.
-2. <a id="kn-antwort-s2"></a>**Open the stream, instant sentence**: Two queues connect everything: one for events to the device, one for sentences to speech output. When the instant acknowledgement is allowed, a recorded sentence plays at once (no GPU); if the answer then stays silent, one bridge sentence follows, after a first sentence only after 10 s of quiet. At most one filler, from the Spark only; about every third one names the person.
+2. <a id="kn-antwort-s2"></a>**Open the stream, instant sentence**: Two queues connect everything: one for events to the device, one for sentences to speech output. When the instant acknowledgement is allowed, a recorded sentence plays at once (no endpoint); if the answer then stays silent, one bridge sentence follows, after a first sentence only after 10 s of quiet. At most one filler, from the Spark only; about every third one names the person.
 3. <a id="kn-antwort-s3"></a>**What the panel does itself**: When the preparation decided that the panel acts itself (a switch command, reading states, „search locally first“, a clear reading request), it runs now. The result goes to the model like a tool result, outside text wrapped as data; „local first“ brings the best hits of every released source with source and date, for both also the panel's web search with the own words, and a mail among them locks the answer like a read mail. An article from the own Kiwix and the pages of the web search then stand as sources under the answer; at the end the panel counts the origin („From: 2 mails, 1 appointment“) and for internal without the web offers „Also search the web“ (chat_modell.herkunft_und_chip). With the source note (quellenangabe.py) every knowledge answer instead names each reading source that ran („Source: 2 mails, Web search“ or „nothing looked up, model knowledge only“), with a note when it does not fit the source switch's class; at a speaker said briefly (chat_modell.quellenangabe_zeile). A look into the own data without a hit is only named when nothing else was looked up (quellenangabe.genannt); an answer without a line drops the kept source of the answer before (quellenangabe.vergiss), so „Where did you get that?“ and a report never name sources of another answer.
 4. <a id="kn-antwort-s4"></a>**Prepare a round**: Offered is the list without locked tools, tools stopped after errors or used too often. When the question needs a tool, the model must choose one (tool_choice), with its own temperature. The fifth round has no list: the model is told to answer now. Devices without a screen (speaker, phone, watch, Siri, Android assistant, CarPlay) get at most 700 tokens; a longer answer ends at its last full sentence. When a tool hands back the panel's fixed sentence (Find's Sofort-Karte: one hit clearly ahead), the answer ends there: the whole sentence is shown, its short form spoken, the model is not asked again. With „Reading tools at the same time“ the calls of one round start together when fixed rules allow it (gleichzeitig.auswahl: reading tools only, none twice, at most one to the internet); the results go on in the model's order.
-5. <a id="kn-antwort-s5"></a>**Stream and cut into sentences**: The answer comes piece by piece. Thinking and tool calls written as text are never shown or spoken. split_sentences cuts finished sentences off („z. B.“ and „5. Oktober“ are no sentence end); a long first sentence goes at a comma, so the first sound comes early. The first piece asks the speech output for a smaller first audio block (chat.first_frames, at most 6 blocks, never more than „Speech output start“). With „Conversations by topic“ the panel tells the page before the first word whether the question begins a new conversation (gespraechsthema.entscheide: a pause or another group of the Weiche, no follow-up).
+5. <a id="kn-antwort-s5"></a>**Stream and cut into sentences**: The answer comes piece by piece. Thinking and tool calls written as text are never shown or spoken. split_sentences cuts finished sentences off („z. B.“ and „5. Oktober“ are no sentence end); a long first sentence goes at a comma, so the first sound comes early. With „Conversations by topic“ the panel tells the page before the first word whether the question begins a new conversation (gespraechsthema.entscheide: a pause or another group of the Weiche, no follow-up).
 6. <a id="kn-antwort-s6"></a>**Figure without proof?**: For data questions answercheck compares every time, date, score and amount in the sentence with everything the model was given. After a calendar read only figures from this answer count, not from earlier ones; a quoted appointment title must be in the result. With „Extended answer check“ also temperatures, km and percentages (rounded counts, answercheck.MORE_SLACK) and every quoted name in every data answer. With „Exact calculations“ rechnen.fix first computes every calculation in the sentence again, number words too („17 times 23 is 381“, „six times six is 35“) and puts in the panel's result; its results count as proven here (answercheck.calc_facts). While that is on, every sentence comes only when it is complete.
 7. <a id="kn-antwort-s7"></a>**Deed without a tool?**: When a sentence claims a deed („is on now“, „entered it“), a tool of that kind must have worked in this answer (taten.check). A sentence that only announces a tool call or a deed („I'm calling the timer tool …“) is never said; when no tool follows, the panel says its fixed sentence at the end (taten.announces). When a tool of the claimed kind works later in the same answer („I'm making the song.“ before musik_machen), the sentence is left out silently. Applies when a changing tool or none at all was offered. A promise to speak up later by itself („I will warn you“, „I'll let you know as soon as …“) only holds with a reminder or a watch from this answer (taten.COVERS); noting it alone is not enough.
 8. <a id="kn-antwort-s8"></a>**Show and speak**: A checked sentence goes to the device as text and into the speech output queue; code blocks are only shown. A sentence already said in an earlier round is left out. After the first sentence speech output joins everything waiting into one piece, so the voice stays calm. When the listener still has more than 3 s of audio, such a piece goes as a follow-up sentence (X-Spark-Folgesatz) and lets first sentences of other answers go first.
@@ -2396,7 +2304,6 @@ flowchart TD
 - **2.0 s** a tool waits at most for the server when an older reading is at hand ([step 11](#kn-antwort-s11))
 - **2** same failures until a tool stops (or 3 of any kind) ([step 11](#kn-antwort-s11))
 - **50** characters after which the first sentence goes at a comma ([step 5](#kn-antwort-s5))
-- **6** audio blocks of 80 ms at most in the answer's first block ([step 5](#kn-antwort-s5))
 
 #### Settings
 
@@ -2604,7 +2511,7 @@ flowchart TD
 
 1. <a id="kn-wissen-s1"></a>**Model calls document_search**: The tool is offered only when the profile has own or shared documents, the function is released for the profile and the voice is recognized. Guests and unknown voices at a shared speaker never get it. The profile comes from the login, never from the model. The query is plain text, never evaluated (template signs stay signs); the meaning search runs only for a query with a word in it, lines of garbled signs (textnorm.salat) leave every hit, and both the chat and MCP keep only passages with the words asked for (wissen.nur_passende).
 2. <a id="kn-wissen-s2"></a>**Tags or kind allowed?**: The model may narrow the search to tags or a kind of document (at most five tags). With „Document card and tags“ off for the profile these are dropped and every document is searched.
-3. <a id="kn-wissen-s3"></a>**Meaning vector of the question**: With meaning search a small vector model (own process, processor only) computes the question's vector. It starts only with at least 8.5 GiB free memory (on a panel computer 1.5 GiB) and ends after 10 minutes without work. Without a vector the Spark searches full text only, without an error.
+3. <a id="kn-wissen-s3"></a>**Meaning vector of the question**: With meaning search a small vector model (own process, processor only) computes the question's vector. It starts only with at least 1.5 GiB free memory and ends after 10 minutes without work. Without a vector the Spark searches full text only, without an error.
 4. <a id="kn-wissen-s4"></a>**Narrowed?**: With tags or kind, match_docs first finds the documents that carry all tags and the kind. Only their passages stay in the race; if none fits, there are no hits.
 5. <a id="kn-wissen-s5"></a>**Full text: words and context line**: The question is split into search words (filler words dropped, endings roughly cut). The search looks in each passage's words and in its context line (title, kind, headings), which counts only 0.4. The best 30 get a rank.
 6. <a id="kn-wissen-s6"></a>**Mix in meaning**: If the question has a vector, it is compared with every passage's vector. Below 0.75 similarity nothing counts as related; the best 30 above get a rank too. Both ranks are added, so a passage high in both lists rises. The vectors are kept in memory as float16 (half of float32); they are reckoned in float32 block by block, 4096 passages at a time, so the ranking stays the same. They are read again only when passages or used documents change; while vectors are still missing, at most every 30 seconds. With „Map helps the search“ a third list from the knowledge map joins (wissenskarte.liste): if the search words name a point (person, company, place …), its passages and those of its neighbours count, at most 50, with the weight 0.5; a passage only from the map so stands behind every one words or meaning found. Only for the own documents.
@@ -2670,7 +2577,7 @@ Applies at: [step 1](#kn-wissen-s1), [step 8](#kn-wissen-s8)
 
 #### Audio overview of a collection
 
-- hoerstueck.stellen gives the model only pieces of the originals from the collection's documents on short and whole, at most 16000 characters, in turns from each document; never knowledge book pages and never analysis text (model text is never a source of model text). The model only delivers a script as JSON; hoerstueck.pruefe keeps a line only by fixed rules: speaker A, B or C (with two voices A and B), a statement only with an offered place and wissensbuch.check_sentence against it, a transition only without a digit and from the fixed word list (hoerstueck.ueberleitung_ok), transitions at most 0.3 of the lines, the chosen length; below 10 lines none is made. In the quiet chain after the analyses hoerstueck.zeile speaks exactly one line per step through tonteile.sprich with the stage „last“ and the priority key (common.signed_low), through vorrang.run: real speech cancels, the line comes again. While VoiceDesign is still loading (it runs on demand) the line waits 30 seconds and comes again; only after 10 minutes without VoiceDesign, or at once when it cannot start, the fixed voices speak for the rest of the piece, and the script names the reason (hoerstueck.ERSATZ). hoerstueck.zusammen puts the parts together with pauses, keeps the start of every line (the panel and the app mark the line while it plays), ffmpeg writes Opus and hoerstueck.m4a an AAC copy for the iPhone's player and Telegram (neither takes Ogg). hoerstueck.melden sends „Hörstück fertig“ through push.send with the way to the collection, only with the collection's name; hoerstueck.an_telegram sends on a click by sendAudio only to the own linked chat (telegram.send_file, personal data allowed there, Notaus). The script is made in the page's or the app's language (German or English) with the same rules and an English word list. At most 10 per profile; an audio overview never becomes a document. The day limit never holds for a profile without daily limits (coadmin.unbegrenzt: the admin or „Ohne Tageslimit“), the same for analyses, transcripts and links. „Sofort erstellen“ (make now) is for the admin only (coadmin.ist_admin checks it on the server: the panel password's login or the profile itself with the role admin, never a manager or a guest): hoerstueck.sofort_lauf makes a new or pulled forward one without quiet minutes, without the chain before it and without the day limit, with the same rules; every request still goes through vorrang.run and with the stage „last“, so real speech goes first. At most one at a time (hoerstueck._sofort_offen); while it runs the chain leaves the audio overviews alone; after a restart hoerstueck.weiter picks an open forced one up again, a start that fails frees the place at once. What the work waits for right now the list says with a fixed word (hoerstueck._warten from vorrang.grund: conversation, maintenance, other background work, speech output), a failed one says why. The script's model call (llm.complete) asks vorrang itself; inside vorrang.run it runs under the outer slot instead of waiting for it. For CarPlay hoerstueck.fertige gives only the finished ones of all own collections (title, collection, length, at most 12); nothing is made in the car. With the switch „Hörstück als Diskussion“ hoerstueck.stellen takes neighbouring pieces in blocks, at most 40000 characters, and hoerstueck_diskussion.schritt does one model call per quiet step: first the plan (hoerstueck_diskussion.pruefe_plan: only offered places, each once, fixed kinds, the first chapter the opening, the last the conclusion, else the panel's own plan), then per chapter the dialog only from its original places and fixed words, never from text of step 1. hoerstueck_diskussion.pruefe_kapitel keeps contributions of at most 4 sentences: a sentence with a place passes the number check also for number words (hoerstueck_diskussion.zahl_ok: „drei bis sechs“ equals „3–6“, never another number), a talk sentence without a place has at most 160 characters, no number and only words of the chapter's places or the fixed list (hoerstueck_diskussion.gespraech_ok), at most 0.4 of the sentences. hoerstueck_diskussion.guete measures every chapter with fixed numbers; a flat one is written exactly once more with fixed hints, the better one stays. Round by fixed rules: hoerstueck_diskussion.paare splits a contribution that answers its own question, gives sentences with a place to the expert voice and drops a question without an answer; hoerstueck_diskussion.bogen gives every chapter fixed facts (chapter i of m, neighbours, a greeting only in the first, a conclusion without a new place), a fact said before goes; hoerstueck_diskussion.fassungen finds by fixed words the summary, an earlier and the current version, earlier versions stand only in the chapter „Was sich geändert hat“ (hoerstueck_diskussion.aenderung, contradictions from hoerstueck_diskussion.widersprueche); hoerstueck_diskussion.liste reports lists read out, hoerstueck_diskussion.rundheit measures the finished script with fixed numbers (a value of 10, in Live only numbers). The panel sets the way of speaking by the kind of contribution (hoerstueck_diskussion.sprechweise), a word of a fixed list; only the panel's fixed English addition goes to the speech output (hoerstueck_diskussion.zusatz, as art of tonteile.sprich: with VoiceDesign at the role's description, else as instructions), the voices are fixed descriptions per role (hoerstueck_diskussion.klang_von, „▶ Probe“ only for the admin). Pauses by fixed rules (hoerstueck_diskussion.pause_ms), short reactions of a fixed list only inside a long explanation, the word by rule (hoerstueck_diskussion.rueckmeldungen), spoken once per voice and kept. The admin's sample is a discussion of only two chapters and at most 1800 characters, at once, never counted; hoerstueck.proben_weg deletes it hourly after a day with its file.
+- hoerstueck.stellen gives the model only pieces of the originals from the collection's documents on short and whole, at most 16000 characters, in turns from each document; never knowledge book pages and never analysis text (model text is never a source of model text). The model only delivers a script as JSON; hoerstueck.pruefe keeps a line only by fixed rules: speaker A, B or C (with two voices A and B), a statement only with an offered place and wissensbuch.check_sentence against it, a transition only without a digit and from the fixed word list (hoerstueck.ueberleitung_ok), transitions at most 0.3 of the lines, the chosen length; below 10 lines none is made. In the quiet chain after the analyses hoerstueck.zeile speaks exactly one line per step through tonteile.sprich with the stage „last“ and the priority key (common.signed_low), through vorrang.run: real speech cancels, the line comes again. The voices are the admin's three, names the speech output endpoint offers; older pieces keep their note under the script (hoerstueck.ERSATZ). hoerstueck.zusammen puts the parts together with pauses, keeps the start of every line (the panel and the app mark the line while it plays), ffmpeg writes Opus and hoerstueck.m4a an AAC copy for the iPhone's player and Telegram (neither takes Ogg). hoerstueck.melden sends „Hörstück fertig“ through push.send with the way to the collection, only with the collection's name; hoerstueck.an_telegram sends on a click by sendAudio only to the own linked chat (telegram.send_file, personal data allowed there, Notaus). The script is made in the page's or the app's language (German or English) with the same rules and an English word list. At most 10 per profile; an audio overview never becomes a document. The day limit never holds for a profile without daily limits (coadmin.unbegrenzt: the admin or „Ohne Tageslimit“), the same for analyses, transcripts and links. „Sofort erstellen“ (make now) is for the admin only (coadmin.ist_admin checks it on the server: the panel password's login or the profile itself with the role admin, never a manager or a guest): hoerstueck.sofort_lauf makes a new or pulled forward one without quiet minutes, without the chain before it and without the day limit, with the same rules; every request still goes through vorrang.run and with the stage „last“, so real speech goes first. At most one at a time (hoerstueck._sofort_offen); while it runs the chain leaves the audio overviews alone; after a restart hoerstueck.weiter picks an open forced one up again, a start that fails frees the place at once. What the work waits for right now the list says with a fixed word (hoerstueck._warten from vorrang.grund: conversation, maintenance, other background work, speech output), a failed one says why. The script's model call (llm.complete) asks vorrang itself; inside vorrang.run it runs under the outer slot instead of waiting for it. For CarPlay hoerstueck.fertige gives only the finished ones of all own collections (title, collection, length, at most 12); nothing is made in the car. With the switch „Hörstück als Diskussion“ hoerstueck.stellen takes neighbouring pieces in blocks, at most 40000 characters, and hoerstueck_diskussion.schritt does one model call per quiet step: first the plan (hoerstueck_diskussion.pruefe_plan: only offered places, each once, fixed kinds, the first chapter the opening, the last the conclusion, else the panel's own plan), then per chapter the dialog only from its original places and fixed words, never from text of step 1. hoerstueck_diskussion.pruefe_kapitel keeps contributions of at most 4 sentences: a sentence with a place passes the number check also for number words (hoerstueck_diskussion.zahl_ok: „drei bis sechs“ equals „3–6“, never another number), a talk sentence without a place has at most 160 characters, no number and only words of the chapter's places or the fixed list (hoerstueck_diskussion.gespraech_ok), at most 0.4 of the sentences. hoerstueck_diskussion.guete measures every chapter with fixed numbers; a flat one is written exactly once more with fixed hints, the better one stays. Round by fixed rules: hoerstueck_diskussion.paare splits a contribution that answers its own question, gives sentences with a place to the expert voice and drops a question without an answer; hoerstueck_diskussion.bogen gives every chapter fixed facts (chapter i of m, neighbours, a greeting only in the first, a conclusion without a new place), a fact said before goes; hoerstueck_diskussion.fassungen finds by fixed words the summary, an earlier and the current version, earlier versions stand only in the chapter „Was sich geändert hat“ (hoerstueck_diskussion.aenderung, contradictions from hoerstueck_diskussion.widersprueche); hoerstueck_diskussion.liste reports lists read out, hoerstueck_diskussion.rundheit measures the finished script with fixed numbers (a value of 10, in Live only numbers). The panel sets the way of speaking by the kind of contribution (hoerstueck_diskussion.sprechweise), a word of a fixed list; only the panel's fixed English addition goes to the speech output (hoerstueck_diskussion.zusatz, as art of tonteile.sprich, as instructions), the voices are the names of the speech output endpoint the admin picks per role (hoerstueck.stimme_von). Pauses by fixed rules (hoerstueck_diskussion.pause_ms), short reactions of a fixed list only inside a long explanation, the word by rule (hoerstueck_diskussion.rueckmeldungen), spoken once per voice and kept. The admin's sample is a discussion of only two chapters and at most 1800 characters, at once, never counted; hoerstueck.proben_weg deletes it hourly after a day with its file.
 
 #### Links as documents
 
@@ -2721,8 +2628,7 @@ Applies at: [step 1](#kn-wissen-s1), [step 8](#kn-wissen-s8)
 - **-4.0** cross-encoder's lower limit ([step 10](#kn-wissen-s10))
 - **0.4** weight of the context line ([step 5](#kn-wissen-s5))
 - **8 s** longest wait for the question vector ([step 3](#kn-wissen-s3))
-- **8.5 GiB** free memory for the vector model to start ([step 3](#kn-wissen-s3))
-- **1.5 GiB** the same on a panel computer (Spark teilen) ([step 3](#kn-wissen-s3))
+- **1.5 GiB** free memory for the vector model to start ([step 3](#kn-wissen-s3))
 - **5** hits at most with „Look locally first“ ([step 5](#kn-wissen-s5))
 - **500** characters per hit with „Look locally first“, around the search words ([step 5](#kn-wissen-s5))
 - **2000** characters at most from the panel's web search with „Look locally first“ ([step 5](#kn-wissen-s5))
@@ -2907,7 +2813,7 @@ Applies at: [step 1](#kn-wissen-s1), [step 8](#kn-wissen-s8)
 - `app/panel/hoerstueck_diskussion.py` `gespraech_ok`: talk sentence without a number, only words of the places or the list ([step 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `guete`: fixed measure per chapter ([step 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `zusatz`: way of speaking: only the panel's fixed addition ([step 13](#kn-wissen-s13))
-- `app/panel/hoerstueck_diskussion.py` `klang_von`: fixed voice description per role ([step 13](#kn-wissen-s13))
+- `app/panel/hoerstueck.py` `stimme_von`: voice per role: a name of the speech output endpoint ([step 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `pause_ms`: pauses by fixed rules ([step 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `rueckmeldungen`: short reactions of a fixed list ([step 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `paare`: question and answer by two voices, a question without an answer goes ([step 13](#kn-wissen-s13))
@@ -2991,14 +2897,14 @@ flowchart TD
   s12 -.->|redirect| s2
 ```
 
-1. <a id="kn-waechter-s1"></a>**A tool wants out**: Everything that goes to an address from settings or from outside text gets its access through netguard.client with a level (today 37 modules). Fixed own services like the language model go directly; which ones and why is listed in netguard.DIRECT_OK, a self-test keeps that list complete.
+1. <a id="kn-waechter-s1"></a>**A tool wants out**: Everything that goes to an address from settings or from outside text gets its access through netguard.client with a level (today 36 modules). Fixed own services like the language model go directly; which ones and why is listed in netguard.DIRECT_OK, a self-test keeps that list complete.
 2. <a id="kn-waechter-s2"></a>**Resolve the name once**: resolve() looks the name up exactly once. If it has several addresses, each one must be allowed, else it stops.
-3. <a id="kn-waechter-s3"></a>**Own service?**: The ports of the own services are closed on this machine: on loopback and on every own address in the LAN or VPN (own_addresses reads them again every minute). When the models run on another computer (models.host), the ports 31000–31099, 31443 are closed there (model_addresses); below them another program may run there, such as Alzeo on 30001. The one rule is own_service.
+3. <a id="kn-waechter-s3"></a>**Own service?**: The ports of the own services are closed on this machine: on loopback and on every own address in the LAN or VPN (own_addresses reads them again every minute). So no endpoint (Settings → Endpoints) can point to a port of the panel either. The one rule is own_service.
 4. <a id="kn-waechter-s4"></a>**Internet and kill switch on?**: If the address is public and the kill switch is at stage 1 or higher, nothing goes to the internet, whatever level the tool has. The home network stays reachable as the level allows.
 5. <a id="kn-waechter-s5"></a>**Public address?**: A public address is allowed at every level.
-6. <a id="kn-waechter-s6"></a>**Level „internet only“?**: What comes from search results or answers may never go to the home network (ghtoken, mailansicht, meldung, modellseite, remarkable, schwachstellen, systemupdates, verbund).
+6. <a id="kn-waechter-s6"></a>**Level „internet only“?**: What comes from search results or answers may never go to the home network (ghtoken, mailansicht, meldung, remarkable, schwachstellen, systemupdates, verbund).
 7. <a id="kn-waechter-s7"></a>**Never allowed?**: Link-local addresses (169.254.x, where cloud metadata answers), multicast, unspecified and reserved addresses are allowed at no level.
-8. <a id="kn-waechter-s8"></a>**Home network allowed?**: Home Assistant and other services in the home network (doclingdienst, esp32, fremdseite, hamelden, homeassistant, kiwix, offsite) always may. Calendars, contacts, mail and MCP (calendars, contacts, fundmail, mail, mcp, meinmcp, tasks) only when Settings → Security → Allow home network addresses is on.
+8. <a id="kn-waechter-s8"></a>**Home network allowed?**: Home Assistant and other services in the home network (doclingdienst, endpunkteseite, esp32, hamelden, homeassistant, kiwix, offsite) always may. Calendars, contacts, mail and MCP (calendars, contacts, fundmail, mail, mcp, meinmcp, tasks) only when Settings → Security → Allow home network addresses is on.
 9. <a id="kn-waechter-s9"></a>**Connect to exactly this address**: The connection goes to the checked address, not to the name again. A second look-up could answer differently (DNS rebinding). The certificate is still checked for the name.
 10. <a id="kn-waechter-s10"></a>**Password only to its own site**: Login data only goes to the site it was entered for (same host or same parent domain, like the CalDAV servers of icloud.com), never over http when the address was https.
 11. <a id="kn-waechter-s11"></a>**Answer at most 20 MB**: Answers are cut at 20 MB, also after unpacking gzip, so a huge or packed answer cannot fill the memory.
@@ -3012,9 +2918,9 @@ Applies at: [step 6](#kn-waechter-s6), [step 8](#kn-waechter-s8)
 
 | Level | Who uses it (from the code) | Internet | Home network |
 |---|---|---|---|
-| internet only | ghtoken, mailansicht, meldung, modellseite, remarkable, schwachstellen, systemupdates, verbund | ✓ | ✕ |
+| internet only | ghtoken, mailansicht, meldung, remarkable, schwachstellen, systemupdates, verbund | ✓ | ✕ |
 | user | calendars, contacts, fundmail, mail, mcp, meinmcp, tasks | ✓ | only with switch |
-| home | doclingdienst, esp32, fremdseite, hamelden, homeassistant, kiwix, offsite | ✓ | ✓ |
+| home | doclingdienst, endpunkteseite, esp32, hamelden, homeassistant, kiwix, offsite | ✓ | ✓ |
 | by target | anrufe, dienstwacht, halive, nas, nasquelle, netproxy, offline, speicher, telefon, zertpin | as the target is set | – |
 | always | all | ✕ with kill switch | ✕ own services, 169.254, multicast |
 
@@ -3036,7 +2942,6 @@ Applies at: [step 6](#kn-waechter-s6), [step 8](#kn-waechter-s8)
 - **20 MB** largest answer ([step 11](#kn-waechter-s11))
 - **4** redirects per fetch, each checked again ([step 12](#kn-waechter-s12))
 - **30000–31099, 31443** closed own ports ([step 3](#kn-waechter-s3))
-- **31000–31099, 31443** closed ports on the model computer ([step 3](#kn-waechter-s3))
 - **15** blocks in 10 minutes until kill switch stage 1 (if on) ([step 4](#kn-waechter-s4))
 - **1** kill switch stage without internet ([step 4](#kn-waechter-s4))
 
@@ -3053,7 +2958,7 @@ Applies at: [step 6](#kn-waechter-s6), [step 8](#kn-waechter-s8)
 #### In the code
 
 - `app/panel/netguard.py` `allowed`: the rule: nothing or the reason ([step 3](#kn-waechter-s3), [step 7](#kn-waechter-s7), [step 8](#kn-waechter-s8))
-- `app/panel/netguard.py` `own_service`: a service of the Spark itself? here and on the model computer ([step 3](#kn-waechter-s3))
+- `app/panel/netguard.py` `own_service`: a service of the Spark itself on this machine? ([step 3](#kn-waechter-s3))
 - `app/panel/netguard.py` `resolve`: resolve once, check every address, tell Live ([step 2](#kn-waechter-s2))
 - `app/panel/netguard.py` `client`: the way out for tools ([step 1](#kn-waechter-s1))
 - `app/panel/netguard.py` `hole_oeffentlich`: the one fetch of a public page or file ([step 1](#kn-waechter-s1), [step 12](#kn-waechter-s12))
@@ -3064,7 +2969,6 @@ Applies at: [step 6](#kn-waechter-s6), [step 8](#kn-waechter-s8)
 - `app/panel/netguard.py` `_Capped`: cuts the answer, also unpacked ([step 11](#kn-waechter-s11))
 - `app/panel/netguard.py` `same_site`: same site for login data ([step 10](#kn-waechter-s10))
 - `app/panel/netguard.py` `own_addresses`: every address of this machine ([step 3](#kn-waechter-s3))
-- `app/panel/netguard.py` `model_addresses`: the model computer's addresses when it is another one ([step 3](#kn-waechter-s3))
 - `app/panel/netguard.py` `IMAP4_SSL`: mail over the checked address ([step 9](#kn-waechter-s9))
 - `app/panel/notaus.py` `watch`: counts blocks for the automatic kill switch ([step 2](#kn-waechter-s2))
 - `app/panel/live.py` `outgoing`: shows each decision on Live ([step 2](#kn-waechter-s2))
@@ -3116,7 +3020,7 @@ flowchart TD
 2. <a id="kn-betrieb-s2"></a>**Anything switched on?**: If neither „Trace requests“ nor the live page nor the settings assistant nor Reporting problems is on, there is no record. Only the modules' journal lines remain.
 3. <a id="kn-betrieb-s3"></a>**Steps with fixed words**: Each step (switch, model round, tool, check, speech output) is added with kind, name and time. A value goes in only if it is a number or a short fixed word; anything else is dropped. Question, answer, arguments and results never go in.
 4. <a id="kn-betrieb-s4"></a>**Live page on?**: With the live page on, live.py sees each step at once: which service is asked, what the guard decides, what comes back. Everything stays in memory and is gone after a restart.
-5. <a id="kn-betrieb-s5"></a>**Journal lines of the modules**: Independently each module writes its lines into the Spark's journal. Every line starts with a word from logfilter.AREAS (36 areas), profiles only through profiles.log_name. A self-test checks both. For the language model the service watch asks the one that answers now (a foreign model service too); what is off on purpose (Mischbetrieb, maintenance pause) it shows grey as „off in Mischbetrieb“ or „maintenance pause“, and an outage from before then ends without a note.
+5. <a id="kn-betrieb-s5"></a>**Journal lines of the modules**: Independently each module writes its lines into the Spark's journal. Every line starts with a word from logfilter.AREAS (36 areas), profiles only through profiles.log_name. A self-test checks both. For the language model the service watch asks the endpoint that answers now (the stand-in too); what is off on purpose (maintenance pause) it shows grey as „maintenance pause“, and an outage from before then ends without a note.
 6. <a id="kn-betrieb-s6"></a>**End and verdict**: At the end the record gets its state: error if an error word is set, slow if the first sound came later than 5.0 s, else good.
 7. <a id="kn-betrieb-s7"></a>**Trace requests on?**: If only Live, the settings assistant or Reporting problems is on, the record ends here. It is written nowhere; meldung.keep_answer keeps its way for „Report“ in memory for 24 hours at most.
 8. <a id="kn-betrieb-s8"></a>**Line „anfrage:“ into the journal**: One line per request: id, channel, class, tools with ok or not ok, time to the instant reply, to the first sound and to the end. Without names.
@@ -3146,13 +3050,6 @@ Applies at: [step 4](#kn-betrieb-s4)
 - What is gone shows as the note on top of the admin pages, only behind the sign „● N notes“ beside the bug. Services on the same device become one line (dienstwacht.gruppen): the same computer by a short hash of the host, the NAS services (backup, knowledge folders, filing, NAS status) always; never with an address.
 - The probes go through the guard but do not count on the live list and never trigger the automatic kill switch.
 
-#### Model computer in detail
-
-- Every 3 s modellblick.messen looks on the computer with the models only at its own services on 127.0.0.1, each at most 0.5 s and together at most 2.0 s: the state per service, the queues (common.PrioGate.bild: kind, stage, seconds, tokens), the counters of every vLLM engine from /metrics, why the GPU throttles and the memory per service. With a Pi the Wärter sends it with its status, without a Pi the panel asks itself. modellgenau.pruefen takes only known keys, numbers in range and fixed words.
-- The Spark-Konsole (konsole.py, port 31010) shows the same page as „Model in detail“, a detail of its overview, and there a tile about the chat model (modellgenau.fuer_live through /api/status); its process measures in the background, paired or alone. Panel and console load the same files modellgenau.js, modellgenau.css and zeichnen.js.
-- The LLM-Tor asks the engine for the counters in every piece of a stream (continuous_usage_stats) and gives the program only what it asked for itself. Events follow fixed rules (state changed, queue full, waited longer than 5 s, KV cache from 90 %, throttling from heat or power, test answer) with one line „rechner: ereignis …“ each.
-- The LLM-Tor keeps the last 20 finished requests with their result (done, cancelled, timed out, error) and the name of a Spark client; when a device leaves in the middle of an answer it closes the stream to the engine and vLLM stops. When requests run but the engine reads and writes no token for 90 s, it reports „hängt“. When the engine computes more requests than the gate knows for 3 looks, that is an event; modellblick.nvrm counts the GPU memory refusals in the kernel log, at most every 60 s, without keeping a line. The emergency brake (memory.notbremse, off) acts only where CPU and GPU share one memory: below the limit the gate takes nothing new and ends the oldest streamed answer every 2 s until 2 GiB more are free.
-
 #### Backup
 
 - Once a day in a pause the panel packs users/, voices/, config.json, the panel password and the files of backup.STATE_FILES. The key state/secret.key and the login keys are not in it; databases are saved as a consistent copy.
@@ -3176,12 +3073,12 @@ Applies at: [step 4](#kn-betrieb-s4)
 
 #### What you see
 
-- Status → System updates: operating system, OpenCode, Python packages and firmware of both computers; only names, versions and numbers. Installed only with a fresh code, after 120 s without speech.
+- Status → System updates: operating system, OpenCode, Python packages and firmware of this computer; only names, versions and numbers. Installed only with a fresh code, after 120 s without speech.
 - Status → Logs → Requests: the way of every request with tools and times.
 - Status → Logs → Diagnosis: lines by area, errors and warnings, with a fixed hint.
 - Status → Live: running requests, guard decisions and services as a picture.
 - Status → Services: what the service watch looks at and the outages of the last days.
-- Status → Model computer in detail: requests per service with kind, stage, seconds and tokens (never content), the chat model inside (vLLM), the GPU with its throttle reason, memory per service, history and events; without a Pi the panel looks itself.
+- Settings → Endpoints: every 15 s a look at every endpoint (GET /models, only whether and how fast it answers); after 30 s without an answer it counts as gone and the stand-in takes over. One journal line „endpunkt:“ when it goes and comes back.
 
 #### In the code
 
@@ -3197,16 +3094,15 @@ Applies at: [step 4](#kn-betrieb-s4)
 - `app/panel/logfilter.py` `summary`: counts and fixed hint ([step 12](#kn-betrieb-s12))
 - `app/panel/dienstwacht.py` `round_once`: one round of probes and notes ([step 5](#kn-betrieb-s5))
 - `app/panel/backup.py` `create`: pack one backup ([step 9](#kn-betrieb-s9))
-- `app/modellblick.py` `messen`: one look at the model computer, only 127.0.0.1 ([step 4](#kn-betrieb-s4))
-- `app/panel/modellgenau.py` `probe`: rates, history and events every 3 s ([step 4](#kn-betrieb-s4))
+- `app/panel/endpunkte.py` `tick`: one look at every endpoint ([step 4](#kn-betrieb-s4))
 
-Self-tests: `test_modellgenau`, `test_tracelog`, `test_live`, `test_logfilter`, `test_log_luecken`, `test_dienstwacht`, `test_hardening`, `test_panel`
+Self-tests: `test_tracelog`, `test_live`, `test_logfilter`, `test_log_luecken`, `test_dienstwacht`, `test_hardening`, `test_panel`
 
 ### Language model
 
-The language model writes the answers: the own one behind the LLM-Tor. The panel talks to it at the configured address through the OpenAI interface, streamed, and makes sure speech always comes before background work. Address, key and model name live only in llm.py; every background job asks through llm.complete. With Features → Helper model the small helper model writes the jobs in llm.HELFER_JOBS first, else the big one at once. With Features → Foreign model services llm.fremd asks a checked model in the home network instead (for everyone or as a fallback while the model computer is gone); the own checks stay with the own one (llm.eigen).
+The language model writes the answers. It runs behind an OpenAI-compatible endpoint in the home network (Settings → Endpoints). The panel talks to it there, streamed, and makes sure speech always comes before background work. Only llm.py takes address, key and model name from endpunkte.py; every background job asks through llm.complete. With Features → Helper model the helper model (own endpoint or model name) writes the jobs in llm.HELFER_JOBS first, else the language model at once.
 
-**Why:** The GPU is shared between the model and speech output. While a person waits, no learning or tidying in the background may slow the answer. And a hanging or missing model should give a clear sentence, not minutes of silence.
+**Why:** While a person waits, no learning or tidying in the background may slow the answer. And a hanging or missing model should give a clear sentence, not minutes of silence.
 
 #### Way
 
@@ -3251,10 +3147,10 @@ flowchart TD
 ```
 
 1. <a id="kn-llm-s1"></a>**Speech first**: When an answer starts and with every streamed piece the panel sets the mark „speech is running“. Background work on the model waits until 20 seconds after it and is cancelled as soon as somebody speaks; after 3 cancels it gives up for this time.
-2. <a id="kn-llm-s1w"></a>**Maintenance pause?**: When an admin paused the language model for an update, the panel does not ask it at all: the answer is a fixed sentence with the time left at once, the Weiche and System One do not ask either. Background work on the model waits until the pause ends and does not count that as a cancel. At the end of the time the pause only ends once the model answers 2 times in a row. With “Automatically on restart” the panel pauses by itself as soon as a language model service restarts or switches (at most 30 min) and goes on once the model answers again. When the model runs on another computer that does not answer (emergency mode, steuer.weg), the same holds with the sentence “The Spark is taking a break right now.”; the Dienst-Wächter still reports the outage. With Features → Emergency mode with Parakeet, Parakeet on the panel computer then hears, and fixed commands (Home Assistant, time, reminders) work without a model (notbetrieb.antwort). In Mischbetrieb of the model computer (steuer.mischbetrieb: another project has the GPU) the own model is off on purpose: a fixed sentence, no outage alarm. While a foreign model service answers (llm.fremd), none of these pauses holds the question.
-3. <a id="kn-llm-s2"></a>**Connection for this answer**: Every answer has its own connection with the configured time limit (a value outside does not count) and five seconds to connect. When a key is set, it goes along as Bearer. The model is a fixed own service and does not go through the guard.
-4. <a id="kn-llm-s3"></a>**Model name**: When no model is configured, the panel asks /models and takes the first name, again every 120 seconds. The own LLM-Tor always names the same „sprachmodell“ there, whatever model runs; which one really runs it asks the engine itself and sends along in the field „modell“. Live, control centre, case display and computer view show that (llm.known_model), never only the setting.
-5. <a id="kn-llm-s4"></a>**Build the request**: The request streams, with length, temperature, top_p, top_k and presence_penalty from the settings (0 = the server's default; the quality test compares with Qwen's recommendation). Thinking is off unless „Think first“ is on. While a tool is chosen its own temperature applies. The server always reports at the end how much it read and wrote and how much came from its cache.
+2. <a id="kn-llm-s1w"></a>**Maintenance pause?**: When an admin paused the language model for an update, the panel does not ask it at all: the answer is a fixed sentence with the time left at once, the Weiche and System One do not ask either. Background work on the model waits until the pause ends and does not count that as a cancel. At the end of the time the pause only ends once the model answers 2 times in a row. When the language model's endpoint does not answer (endpunkte.weg), the same holds with the sentence “The Spark is taking a break right now.”; the Dienst-Wächter still reports the outage. With Features → Emergency mode with Parakeet, Parakeet on this computer then hears, and fixed commands (Home Assistant, time, reminders) work without a model (notbetrieb.antwort).
+3. <a id="kn-llm-s2"></a>**Connection for this answer**: Every answer has its own connection with the configured time limit (a value outside does not count) and five seconds to connect. The address comes from endpunkte.url at every round: only a set address in the home network that netguard allows, else the stand-in. When a key is set, it goes along as Bearer.
+4. <a id="kn-llm-s3"></a>**Model name**: When the endpoint names no model, the panel asks /models and takes the first name, again every 120 seconds. Live, control centre and case display show that name (llm.known_model).
+5. <a id="kn-llm-s4"></a>**Build the request**: The request streams, with length, temperature, top_p, top_k and presence_penalty from the settings (0 = the endpoint's default). Thinking is off unless „Think first“ is on. While a tool is chosen its own temperature applies. The server always reports at the end how much it read and wrote and how much came from its cache.
 6. <a id="kn-llm-s5"></a>**Someone with priority waiting?**: When another person has priority and their answer has no first sentence yet, this round waits at most the configured time (up to 5 seconds). An answer with priority holds others up for at most 30 seconds. Before that the quota (day, week, month) is checked: a profile over it gets a fixed sentence instead of an answer, fixed commands without a model still work.
 7. <a id="kn-llm-s6"></a>**One round to the model**: The round goes to the configured address. When the server refuses the forced tool choice, the same round goes once without it.
 8. <a id="kn-llm-s7"></a>**Too long for the model?**: When the server says the request is longer than its context, the panel cuts the history to a quarter of the history budget in the first round and asks once more.
@@ -3276,16 +3172,15 @@ flowchart TD
 - **5 s** longest wait for priority ([step 6](#kn-llm-s5))
 - **30 s** a priority answer holds up at most this long ([step 6](#kn-llm-s5))
 - **5 bis 240 min** length of a maintenance pause ([step 2](#kn-llm-s1w))
-- **30 min** longest automatic pause before it counts as an outage ([step 2](#kn-llm-s1w))
 
 #### Settings
 
-- Settings → Language model: Address, Key and Model; also Think first, Temperature and Length of an answer.
+- Settings → Endpoints: language model, helper model and image understanding (address, key, model, stand-in).
+- Settings → Language model: Think first, Temperature and Length of an answer.
 - Settings → Language model, under Advanced: Time limit for an answer.
 - Features → Priority for people: chosen profiles get their answer first.
 - Status → Maintenance pause: pause the language model before an update (also sudo speech-spark pause llm 30).
 - Features → Usage counter: counts tokens per model, task and profile; below it the quota per profile for day, week and month.
-- Features → Maintenance pause → Automatically on restart: pauses by itself when the language model restarts.
 
 #### What you see
 
@@ -3293,14 +3188,14 @@ flowchart TD
 - Status → Usage: tokens per day, model, area and profile.
 - Below the answer (Show steps and approvals): the tools of the rounds with name, ✓/⚠ and time.
 - Status → Checks → Speech first: whether speech output stays smooth while the model computes.
-- Spark split: when the panel runs on another computer, language model, speech recognition, speech output and pictures are on the model computer (Status → Live, box "Model computer"); the panel reaches them only through the TLS-Tor with a pinned certificate and controls them through the Wärter.
+- Settings → Endpoints: whether the language model's endpoint answers and how fast.
 
 #### In the code
 
 - `app/panel/chat.py` `chat`: sets „speech is running“ with every piece ([step 1](#kn-llm-s1))
 - `app/panel/chat.py` `_answer`: connection, request, rounds (llm_round), errors ([step 3](#kn-llm-s2), [step 5](#kn-llm-s4), [step 7](#kn-llm-s6))
 - `app/panel/llm.py` `model`: model name from settings or /models, again every MODELS_TTL seconds ([step 4](#kn-llm-s3))
-- `app/panel/llm.py` `known_model`: the model that really runs (the LLM-Tor's field „modell“) ([step 4](#kn-llm-s3))
+- `app/panel/llm.py` `known_model`: the name of the model at the endpoint ([step 4](#kn-llm-s3))
 - `app/panel/llm.py` `url`: the one address of the language model ([step 1](#kn-llm-s1))
 - `app/panel/llm.py` `complete`: the call of every background job, waits in vorrang ([step 1](#kn-llm-s1))
 - `app/panel/chat.py` `sampling`: top_p, top_k and presence_penalty ([step 5](#kn-llm-s4))
@@ -3313,7 +3208,9 @@ flowchart TD
 - `app/panel/vorrang.py` `mark`: mark „speech is running“ ([step 1](#kn-llm-s1))
 - `app/panel/vorrang.py` `run`: background work gives way to speech; inside without a second wait ([step 1](#kn-llm-s1))
 - `app/panel/wartung.py` `paused`: maintenance pause: the model is not asked ([step 2](#kn-llm-s1w))
-- `app/panel/wartung.py` `auto_tick`: maintenance pause by itself when the language model restarts ([step 2](#kn-llm-s1w))
+- `app/panel/endpunkte.py` `url`: address in the home network, guard, stand-in ([step 3](#kn-llm-s2))
+- `app/panel/endpunkte.py` `weg`: does the endpoint not answer any more? ([step 2](#kn-llm-s1w))
+- `app/panel/notbetrieb.py` `antwort`: fixed commands without a model ([step 2](#kn-llm-s1w))
 - `app/panel/wartung.py` `sentence`: the fixed sentence with the time left ([step 2](#kn-llm-s1w))
 - `app/panel/verbrauch.py` `llm`: counts the tokens of a round ([step 12](#kn-llm-s11))
 - `app/panel/verbrauch.py` `over`: which limit is full: day, week or month? ([step 6](#kn-llm-s5))
@@ -3323,9 +3220,9 @@ Self-tests: `test_panel`, `test_llm_settings`, `test_vorrang`, `test_stufe`, `te
 
 ### Speech recognition
 
-Speech recognition turns a recording into text. The panel takes the recording, checks it and hands it to the ASR service. That proxy checks key, size and sample rate, lets requests wait by priority and passes them to the engine, which listens on this machine only.
+Speech recognition turns a recording into text. The panel takes the recording, checks it and sends it to the speech recognition endpoint (Settings → Endpoints, OpenAI /v1/audio/transcriptions). If the endpoint is missing and the emergency mode is on, Parakeet hears on this computer.
 
-**Why:** A recording comes from outside: a browser, an app, a speaker. It could be huge, carry a made-up sample rate or be only silence, a click or the Spark's own voice. Fixed rules catch that before the GPU works and before a text counts as a question.
+**Why:** A recording comes from outside: a browser, an app, a speaker. It could be huge, only silence, a click or the Spark's own voice. Fixed rules catch that before a text counts as a question; the recording goes only to an address in the home network.
 
 #### Way
 
@@ -3334,212 +3231,180 @@ flowchart TD
   s1(["1. A recording arrives"])
   s2["2. At most 50 MB"]
   s3["3. Alongside on the CPU"]
-  s4["4. To the ASR service"]
-  s5{{"5. Key and size fine?"}}
-  s6{{"6. Engine ready?"}}
-  s7["7. Wait by priority"]
-  s8{{"8. Sample rate allowed?"}}
-  s9["9. Recognize"]
-  s10{{"10. Silence, filler or echo?"}}
-  s11{{"11. Voice recognized?"}}
-  s12(["12. Text back"])
+  s4["4. Build the request"]
+  s5{{"5. Endpoint there and allowed?"}}
+  s6{{"6. Emergency mode?"}}
+  s7["7. Recognize"]
+  s8{{"8. Silence, filler or echo?"}}
+  s9{{"9. Voice recognized?"}}
+  s10(["10. Text back"])
   s1 --> s2
   s2 --> s3
   s3 --> s4
   s4 --> s5
   s5 -->|yes| s6
-  s6 -->|yes| s7
+  s6 -->|no| s7
   s7 --> s8
-  s8 -->|yes| s9
-  s9 --> s10
-  s10 -->|no| s11
-  s11 -->|no| s12
+  s8 -->|no| s9
+  s9 -->|no| s10
   s2x(["Refused (413)"])
   s2 -->|larger| s2x
-  s5x(["Refused (401 or 413)"])
+  s5x(["Not reachable (503)"])
   s5 -->|no| s5x
-  s6x(["Not ready (503)"])
-  s6 -->|no| s6x
-  s7x(["Busy (503)"])
-  s7 -->|queue full| s7x
-  s8x(["Refused (415)"])
-  s8 -->|no| s8x
-  s10x(["Empty text, no question"])
-  s10 -->|yes| s10x
-  s11x(["The profile's name and a token go along"])
-  s11 -->|yes| s11x
+  s6x(["Parakeet hears on this computer"])
+  s6 -->|yes| s6x
+  s8x(["Empty text, no question"])
+  s8 -->|yes| s8x
+  s9x(["The profile's name and a token go along"])
+  s9 -->|yes| s9x
 ```
 
 1. <a id="kn-asr-s1"></a>**A recording arrives**: The browser sends the recording to the panel. Each caller may only so often per minute (profile 240), guests share 3 places at once.
-2. <a id="kn-asr-s2"></a>**At most 50 MB**: read_audio reads the recording in pieces and stops at 50 MB. Only a signed-in profile may send a wake word; it then goes to the model as a hint. With „Names for listening“ hoerwoerter.prompt adds the names of the profiles and the profile's contacts, rooms and devices (at most 100, shared speakers only profile names). While the profile plays the Dungeon Master in the car, the round's names come first (dungeon_auto.words), never anything from its hidden truth.
-3. <a id="kn-asr-s3"></a>**Alongside on the CPU**: While the GPU recognizes, the CPU already runs speaker identification (when on and a profile asks), the room voice, the check for an unknown voice and the measure of how much of the recording is really voice. At a speaking pause with „Turn end by tone“ satzende.start also asks Smart Turn on the model computer (asr_proxy.turn): while measuring for a number, with „Use the tone“ at every pause for a fixed word to the page (satzende.verdict).
-4. <a id="kn-asr-s4"></a>**To the ASR service**: The panel sends the recording with the API key to the proxy. stufe.asr_level adds the profile's stage, but not at a shared speaker. Only the panel can set a stage: with the key from vorrang-key and only from this machine, else it is normal. A transcription in the background (abschrift.py) sends the stage last with the key: it waits behind every person and does not count as speech (common.signed_low), real speech cancels it.
-5. <a id="kn-asr-s5"></a>**Key and size fine?**: BodyLimit refuses requests that are too large or lack the right key before anything is read. Without a key set, only this machine itself may ask.
-6. <a id="kn-asr-s6"></a>**Engine ready?**: engine_status asks the engine's /health. If it does not answer, the proxy reads its state and that of the systemd unit and names the reason.
-7. <a id="kn-asr-s7"></a>**Wait by priority**: PrioGate lets as many recordings through as the engine takes at once (engine_max_seqs). The others wait by stage, then by arrival. Whoever waits moves up a stage every four seconds; a running request is never stopped. Status → Model computer in detail sees only kind, stage and seconds of each request, never the recording.
-8. <a id="kn-asr-s8"></a>**Sample rate allowed?**: audio_rate_ok reads the sample rate from the file's header (WAV, FLAC, Ogg, WebM) or asks ffprobe. A header with a made-up rate would fill the memory when it is converted.
-9. <a id="kn-asr-s9"></a>**Recognize**: With Qwen3-ASR the recording goes to the vLLM engine, which listens on this machine only; only prompt, temperature and stream pass through, plus the context words from the settings. With Parakeet the proxy recognizes itself on the CPU, in pieces of at most 90 seconds cut at a quiet spot. In emergency mode with Parakeet (panel computer, model computer gone) common.model_url takes the recording to speech-spark-notasr on port 31009, only for the computer itself: the same proxy with Parakeet, loaded at the first recording, unloaded after 10 minutes without one.
-10. <a id="kn-asr-s10"></a>**Silence, filler or echo?**: stille.check drops text from almost silent recordings and a lone „Yes“ or „Okay“ with too little voice and the name list of „Names for listening“ read back as text (stille.context_echo, from 3 names of the list). For profiles echo.check looks whether the text is the Spark's own voice from another device, and fremdstimme whether a microphone that opened by itself heard an unknown voice.
-11. <a id="kn-asr-s11"></a>**Voice recognized?**: speakers.identify compares the recording with every taught voiceprint. Only a clear match (above the threshold of the chosen strictness and clearly ahead of the runner-up) counts. Live shows only „voice recognized“, never whose.
-12. <a id="kn-asr-s12"></a>**Text back**: The text goes to the device, which turns it into the question to the chat. On an error a guest gets only a fixed code, never the service's text.
+2. <a id="kn-asr-s2"></a>**At most 50 MB**: read_audio reads the recording in pieces and stops at 50 MB. Only a signed-in profile may send a wake word. With „Names for listening“ hoerwoerter.prompt adds the names of the profiles, contacts, rooms and devices (at most 100, shared speakers only profile names); while the profile plays the Dungeon Master in the car, the round's names come first.
+3. <a id="kn-asr-s3"></a>**Alongside on the CPU**: While the endpoint recognizes, this computer already runs speaker identification (when on and a profile asks), the check for an unknown voice and the measure of how much of the recording is really voice. At a speaking pause with „Turn end by tone“ satzende.start also asks Smart Turn inside the panel (smartturn.predict, a small model on the CPU).
+4. <a id="kn-asr-s4"></a>**Build the request**: sprachweg.asr_form sets model, language as an ISO code, format and the context words as prompt; nothing else goes along.
+5. <a id="kn-asr-s5"></a>**Endpoint there and allowed?**: sprachweg.asr_url takes the address through endpunkte.url: only a set address in the home network that netguard allows at every use; when the main endpoint is gone, the stand-in. endpunkte.kopf adds the key; the profile's stage (stufe.asr_level) goes only to the own emergency mode, never into the network.
+6. <a id="kn-asr-s6"></a>**Emergency mode?**: notbetrieb.hoert is true when „Emergency mode with Parakeet“ is on and the endpoint is missing or has not answered for a while. Then the recording goes to 127.0.0.1:31009 on this computer.
+7. <a id="kn-asr-s7"></a>**Recognize**: The endpoint returns the text. In emergency mode asr_proxy.transcriptions takes only requests of this computer, checks the sample rate (common.audio_rate_ok), lets them wait by stage (common.PrioGate) and recognizes with Parakeet in pieces (parakeet.split), at most 120 minutes of audio; after 10 minutes without a recording Parakeet gives its memory back.
+8. <a id="kn-asr-s8"></a>**Silence, filler or echo?**: stille.check drops text from almost silent recordings, a lone „Yes“ with too little voice and the name list read back (from 3 names). For profiles echo.check looks whether the text is the Spark's own voice from another device.
+9. <a id="kn-asr-s9"></a>**Voice recognized?**: speakers.identify compares the recording with every taught voiceprint; only a clear match counts. Live shows only „voice recognized“, never whose.
+10. <a id="kn-asr-s10"></a>**Text back**: The text goes to the device, which turns it into the question to the chat. On an error a guest gets only a fixed code, never the endpoint's text.
 
-**Examples:** Question in the browser, profile: Text back with the recognized voice. · Click after the answer: Dropped: too little voice, no question. · File with a made-up sample rate: Refused before the engine sees it. · Engine still loading: Refused with the reason, the device says so.
+**Examples:** Question in the browser, profile: Text back with the recognized voice. · Click after the answer: Dropped: too little voice, no question. · Endpoint gone, emergency mode on: Parakeet hears, the text still comes.
 
 #### Numbers (from the code)
 
 - **50 MB** largest recording at the panel ([step 2](#kn-asr-s2))
-- **8000–192000** allowed sample rate in Hz ([step 8](#kn-asr-s8))
 - **240** recordings per minute and profile ([step 1](#kn-asr-s1))
 - **3** guests at once ([step 1](#kn-asr-s1))
-- **0.75** speaker identification threshold at normal strictness ([step 11](#kn-asr-s11))
-- **120** minutes of audio Parakeet reads at most ([step 9](#kn-asr-s9))
-- **31009** port of Parakeet in emergency mode, only 127.0.0.1 ([step 9](#kn-asr-s9))
-- **10** minutes without a recording, then Parakeet unloads in emergency mode ([step 9](#kn-asr-s9))
+- **0.75** speaker identification threshold at normal strictness ([step 9](#kn-asr-s9))
+- **120** minutes of audio Parakeet reads at most ([step 7](#kn-asr-s7))
+- **31009** port of Parakeet in emergency mode, only 127.0.0.1 ([step 6](#kn-asr-s6))
+- **10** minutes without a recording, then Parakeet unloads ([step 7](#kn-asr-s7))
 
 #### Settings
 
-- Settings → Speech recognition: Qwen3-ASR on the GPU or Parakeet on the CPU, language and context words.
+- Settings → Endpoints: speech recognition (address in the home network, key, model, stand-in).
+- Settings → Speech recognition: language and context words; Features → Emergency mode with Parakeet.
 - Features → Speaker recognition: recognize profiles by their voice and how strictly (default off).
 
 #### What you see
 
 - Status → Usage: seconds heard per day, task and profile.
-- Status → Summary: engine state, requests, failures, average time and the queue.
-- Status → Logs → Requests: how long a recording waited and how many it overtook.
+- Settings → Endpoints: whether the endpoint answers and how fast.
 
 #### In the code
 
-- `app/panel/admin.py` `test_asr`: rate limit and places for guests; for a paused answer the decision from zwischenruf.py ([step 1](#kn-asr-s1))
+- `app/panel/admin.py` `test_asr`: rate limit and places for guests ([step 1](#kn-asr-s1))
 - `app/panel/admin.py` `_test_asr`: the way in the panel: read, check alongside, pass on ([step 2](#kn-asr-s2), [step 4](#kn-asr-s4))
-- `app/panel/stufe.py` `asr_level`: the profile's stage, not at a shared speaker ([step 4](#kn-asr-s4))
-- `app/common.py` `BodyLimit`: size and key before reading ([step 5](#kn-asr-s5))
+- `app/panel/sprachweg.py` `asr_form`: OpenAI fields only ([step 4](#kn-asr-s4))
+- `app/panel/sprachweg.py` `asr_url`: address of speech recognition ([step 5](#kn-asr-s5))
+- `app/panel/sprachweg.py` `asr_kopf`: key, stage only locally ([step 5](#kn-asr-s5))
+- `app/panel/endpunkte.py` `url`: set, home network, guard, stand-in ([step 5](#kn-asr-s5))
+- `app/panel/endpunkte.py` `kopf`: key and stage only for the own emergency mode ([step 5](#kn-asr-s5))
+- `app/panel/notbetrieb.py` `hoert`: Does Parakeet hear now? ([step 6](#kn-asr-s6))
+- `app/asr_proxy.py` `transcriptions`: Parakeet in emergency mode ([step 7](#kn-asr-s7))
+- `app/common.py` `audio_rate_ok`: sample rate from the file header ([step 7](#kn-asr-s7))
 - `app/common.py` `PrioGate`: waiting by priority ([step 7](#kn-asr-s7))
-- `app/common.py` `audio_rate_ok`: sample rate from the file header ([step 8](#kn-asr-s8))
-- `app/asr_proxy.py` `transcriptions`: the proxy in front of the engine ([step 4](#kn-asr-s4))
-- `app/asr_proxy.py` `engine_status`: ready, loading, error or off ([step 6](#kn-asr-s6))
-- `app/asr_proxy.py` `turn`: Smart Turn: how finished the end sounds, 0 to 1 ([step 3](#kn-asr-s3))
+- `app/parakeet.py` `split`: pieces at quiet spots ([step 7](#kn-asr-s7))
 - `app/panel/satzende.py` `start`: measure a pause, numbers only ([step 3](#kn-asr-s3))
-- `app/parakeet.py` `Recognizer`: Parakeet on the CPU ([step 9](#kn-asr-s9))
-- `app/panel/stille.py` `check`: silence and fillers ([step 10](#kn-asr-s10))
-- `app/panel/echo.py` `check`: the Spark's own voice ([step 10](#kn-asr-s10))
-- `app/panel/speakers.py` `identify`: whose voice, only on a clear match ([step 11](#kn-asr-s11))
+- `app/smartturn.py` `predict`: Smart Turn in the panel ([step 3](#kn-asr-s3))
+- `app/panel/stille.py` `check`: silence and fillers ([step 8](#kn-asr-s8))
+- `app/panel/echo.py` `check`: the Spark's own voice ([step 8](#kn-asr-s8))
+- `app/panel/speakers.py` `identify`: whose voice, only on a clear match ([step 9](#kn-asr-s9))
 
-Self-tests: `test_units`, `test_hardening`, `test_stufe`, `test_stille`, `test_echo`, `test_stimmabdruck`
+Self-tests: `test_units`, `test_stufe`, `test_stille`, `test_echo`, `test_stimmabdruck`, `test_notbetrieb`
 
 ### Speech output
 
-Speech output turns text into sound. The TTS service takes a sentence, tidies it, hides secrets, picks language and voice and passes it to the engine (Qwen3-TTS via vllm-omni), which listens on this machine only. The sound comes back streamed.
+Speech output turns text into sound. The panel prepares every sentence itself (Markdown off, secrets hidden, pronunciation, numbers as words), picks a voice the endpoint offers and sends it to the speech output endpoint (Settings → Endpoints, OpenAI /v1/audio/speech). The sound comes back streamed. If the endpoint is missing, the Pi voice speaks.
 
-**Why:** A speaker in the room says out loud whatever it gets. Passwords and codes must never be spoken there, and signs like asterisks, links or emojis sound wrong. So fixed rules run on every sentence, wherever it comes from: chat, speaker, Telegram, reminders.
+**Why:** A speaker in the room says out loud whatever it gets. Passwords and codes must never be spoken there, and signs like asterisks, links or emojis sound wrong. An endpoint in the home network checks none of it, so fixed rules run in the panel on every sentence, wherever it comes from.
 
 #### Way
 
 ```mermaid
 flowchart TD
   s1(["1. A sentence to speak"])
-  s2{{"2. Key and size fine?"}}
-  s3{{"3. Text valid?"}}
-  s4{{"4. Engine ready?"}}
-  s5["5. Markdown off, secrets hidden"]
-  s6["6. Clean the text"]
-  s7["7. Language, pronunciation, numbers"]
-  s8["8. Pick the voice"]
-  s9{{"9. Streamed at another tempo?"}}
-  s10["10. Wait by priority"]
-  s11["11. The engine speaks"]
-  s12(["12. Sound back"])
+  s2{{"2. Anything to say?"}}
+  s3["3. Markdown off, secrets hidden"]
+  s4["4. Pronunciation and numbers"]
+  s5["5. Build the request"]
+  s6{{"6. Endpoint there and allowed?"}}
+  s7{{"7. Pi voice?"}}
+  s8(["8. Sound back"])
   s1 --> s2
   s2 -->|yes| s3
-  s3 -->|yes| s4
-  s4 -->|yes| s5
+  s3 --> s4
+  s4 --> s5
   s5 --> s6
-  s6 --> s7
-  s7 --> s8
-  s8 --> s9
-  s9 -->|no| s10
-  s10 --> s11
-  s11 --> s12
-  s2x(["Refused (401 or 413)"])
+  s6 -->|yes| s7
+  s7 -->|no| s8
+  s2x(["Skipped"])
   s2 -->|no| s2x
-  s3x(["Refused (400)"])
-  s3 -->|no| s3x
-  s4x(["Not ready (503)"])
-  s4 -->|no| s4x
-  s6x(["Refused (400)"])
-  s6 -->|nothing left| s6x
-  s9x(["The proxy stretches the sound itself"])
-  s9 -->|yes| s9x
-  s10x(["Busy (503)"])
-  s10 -->|queue full| s10x
+  s6x(["Answer as text only"])
+  s6 -->|no| s6x
+  s7x(["The Pi voice speaks"])
+  s7 -->|yes| s7x
 ```
 
-1. <a id="kn-tts-s1"></a>**A sentence to speak**: The panel sends every sentence of an answer with the API key and the profile's stage to the TTS service. Other programs may do so too with the API key. Parts the panel has spoken itself (reading aloud in the Dungeon, lines of an audio overview) go through the one helper tonteile.sprich; an audio overview in the background with the stage last and the key, so it never counts as speech (common.signed_low) and waits behind every person; it names its script's language (German or English). An audio overview as a discussion passes the panel's fixed English addition for the way of speaking as art (with VoiceDesign at the description, else as instructions); without art every call stays exactly as before.
-2. <a id="kn-tts-s2"></a>**Key and size fine?**: BodyLimit refuses requests that are too large or lack the right key before anything is read.
-3. <a id="kn-tts-s3"></a>**Text valid?**: The text must not be empty and may have at most 20000 characters. check_reference takes a reference voice only as an embedded data:audio address, never as a link: the engine would otherwise fetch a link itself from the home network.
-4. <a id="kn-tts-s4"></a>**Engine ready?**: A VoiceDesign request goes to the second engine when it is on; a designed voice (sd-…, eigen-…, Design own voices) to the engine "Own voices" (Base, eigene_rolle), and when that one is not running the main engine's standard voice speaks; everything else to the main engine. engine_status asks its /health and otherwise names the reason. VoiceDesign loads only when needed (tts.voicedesign_leerlauf_min): design_bereit starts the stopped unit once and answers "loading" with Retry-After (also after an earlier "blocked" or "error" while the unit is not running, at most every DESIGN_START_S), design_leerlauf stops it after the minutes without a request.
-5. <a id="kn-tts-s5"></a>**Markdown off, secrets hidden**: speech_markdown takes out the formatting signs, then hide_secrets replaces passwords, code words, one-time codes, keys and cookie values („SID=…;“) with „shown in writing only“. This runs on every request, also when „Clean text“ is off; the written answer keeps the value.
-6. <a id="kn-tts-s6"></a>**Clean the text**: clean_text takes out emojis, „haha“, *laughs*, code blocks and links, calms exclamations if wanted and puts a full stop at the end of a line so the voice settles. If nothing is left, no request goes to the engine.
-7. <a id="kn-tts-s7"></a>**Language, pronunciation, numbers**: When the language is Auto, guess_language guesses German or English from frequent words, so a single English word does not change the tone of the whole answer. Then the own pronunciation list applies, after that speak_abbreviations writes out abbreviations („z. B.“, „ca.“, „€/Monat“) and speak_numbers date, time, money, numbers and units (km/h, kWh, kg, GB …).
-8. <a id="kn-tts-s8"></a>**Pick the voice**: Temperature, top_p and a fixed seed from the settings keep the voice the same from sentence to sentence. A Base model speaks with a cloned voice from voices/ (apply_clone); an unknown name falls back to the default voice. With „Shorten the reference of your own voice“ (tts.ref_max_s) it takes a piece of a long recording instead: kurzref.cut_at cuts once at the quietest point before the limit, speech recognition writes the piece down, kurzref.keep_words keeps the words of the own text (at least 70 % alike, else the whole recording stays). Until the piece is ready, the whole recording applies. stimmablage.ablegen puts the samples of the designed voices there, only as a plain WAV with a fixed name (sd-…, eigen-…).
-9. <a id="kn-tts-s9"></a>**Streamed at another tempo?**: vllm-omni takes no tempo when streaming. Then tempo.Stretcher stretches the sound piece by piece itself (WSOLA, the pitch stays).
-10. <a id="kn-tts-s10"></a>**Wait by priority**: PrioGate lets as many sentences through as the engine takes at once (engine_max_seqs, 4 out of the box); the others wait by stage, then by arrival. Within a stage the first sentence of an answer goes up to 2 s before follow-up sentences, which the panel sends with X-Spark-Folgesatz while the listener still has audio. Status → Model computer in detail sees only kind, stage and seconds of each sentence, never the text.
-11. <a id="kn-tts-s11"></a>**The engine speaks**: The engine makes the sound. Streamed it comes back in pieces; the first piece is small on purpose (initial_chunk_frames) so the sound starts fast, also when several requests run. For the first piece of an answer the panel may ask for an even smaller block (initial_codec_chunk_frames, chat.FIRST_FRAMES); the proxy takes it only as a whole number from 1 up to the setting, at most 25. „Several voices at once“ (tts.engine_decode_batch) batches up to 2 or 4 voices in the decoder with CUDA graphs, „Remember the same beginning“ (tts.engine_prefix_cache) lets the engine reuse the same beginning of a voice's sentences, „Adapt the blocks by itself“ (tts.engine_chunk_adaptive) lets vllm-omni pick the block sizes by the load. Batching is 4 out of the box, the other two are off.
-12. <a id="kn-tts-s12"></a>**Sound back**: The proxy passes the sound on unchanged and counts only time, length and errors for monitoring, never the text.
+1. <a id="kn-tts-s1"></a>**A sentence to speak**: Every sentence of an answer, a reminder or a part the panel has spoken itself (tonteile.sprich: reading aloud in the Dungeon, lines of an audio overview) goes the same one way.
+2. <a id="kn-tts-s2"></a>**Anything to say?**: A piece of „---“, an emoji or a link does not go out at all.
+3. <a id="kn-tts-s3"></a>**Markdown off, secrets hidden**: sprachweg.text takes Markdown signs out (textnorm.speech_markdown), hides passwords and codes (textnorm.hide_secrets) and tidies the text (textnorm.clean_text).
+4. <a id="kn-tts-s4"></a>**Pronunciation and numbers**: The pronunciation list applies first, then abbreviations and numbers are written out in the recognized language (textnorm.guess_language, textnorm.speak_numbers, 4 modes).
+5. <a id="kn-tts-s5"></a>**Build the request**: sprachweg.tts_body sets model, text, format, speed and voice. The voice is always a name the endpoint offers (endpunkte.stimme_fuer); any other wish speaks with the default voice.
+6. <a id="kn-tts-s6"></a>**Endpoint there and allowed?**: sprachweg.tts_url takes the address through endpunkte.url: set, in the home network, allowed by netguard at every use; when the main endpoint is gone, the stand-in. endpunkte.kopf adds the key, the stage only for the own emergency mode.
+7. <a id="kn-tts-s7"></a>**Pi voice?**: notbetrieb.spricht is true when the Pi voice is on and the endpoint is missing or does not answer. Then Piper speaks on this computer (127.0.0.1:31022) and gives its memory back after 10 minutes without a sentence.
+8. <a id="kn-tts-s8"></a>**Sound back**: sprachweg.events reads the answer as Server-Sent Events or as raw PCM bytes, both the same; the sound reaches the device as one stream with the text.
 
-**Examples:** Answer sentence in the chat: Spoken, streamed, with a steady voice. · Password in the answer: The voice says „shown in writing only“, the written answer keeps the value. · Only an emoji: Nothing to say, nothing goes to the engine. · Speak faster: The proxy stretches the streamed sound.
+**Examples:** Sentence of an answer: Spoken by the endpoint. · Only a link: Nothing spoken. · Endpoint gone, Pi voice on: The Pi voice speaks.
 
 #### Numbers (from the code)
 
-- **20000** characters per request at most ([step 3](#kn-tts-s3))
-- **„nur schriftlich sichtbar“** the voice says instead of a secret ([step 5](#kn-tts-s5))
-- **4** ways to read numbers ([step 7](#kn-tts-s7))
-- **3.0 s** a shortened reference keeps at least ([step 8](#kn-tts-s8))
-- **2.0 s** longer than the limit before it is cut ([step 8](#kn-tts-s8))
+- **4** ways to speak numbers ([step 4](#kn-tts-s4))
+- **24000** Hz of the streamed sound ([step 8](#kn-tts-s8))
+- **31022** port of the Pi voice, only 127.0.0.1 ([step 7](#kn-tts-s7))
+- **10** minutes without a sentence, then the Pi voice unloads ([step 7](#kn-tts-s7))
 
 #### Settings
 
-- Settings → Speech output: model, default voice, language, clean text, reading numbers and the own pronunciation list.
-- Settings → Voices: record, play and save own voices (for a Base model).
-- Settings → Speech output → Advanced: „Shorten the reference of your own voice“ (off), „Several voices at once“ (up to 4), „Remember the same beginning“ (off) and „Adapt the blocks by itself“ (off); before and after Status → Checks → Measure performance.
+- Settings → Endpoints: speech output (address, key, model, default voice, stand-in).
+- Settings → Speech output: pronunciation, numbers, tidy text; Features → Pi voice.
+- Me → Conversation: voice (a name of the endpoint) and speed.
 
 #### What you see
 
-- Status → Usage: seconds spoken per day, task and profile.
-- Status → Summary: engine state, requests, failures, time to the first sound and the queue.
+- Status → Usage: characters spoken per day, task and profile.
+- Settings → Endpoints: whether the endpoint answers, how fast and which voices it has.
 
 #### In the code
 
-- `app/tts_proxy.py` `speech`: the way of a sentence through the proxy ([step 1](#kn-tts-s1))
-- `app/panel/tonteile.py` `sprich`: the one helper the panel itself has a part spoken with ([step 1](#kn-tts-s1))
-- `app/tts_proxy.py` `check_reference`: reference only embedded ([step 8](#kn-tts-s8))
-- `app/tts_proxy.py` `engine_status`: ready, loading, error or off ([step 4](#kn-tts-s4))
-- `app/tts_proxy.py` `apply_clone`: cloned voice from voices/ ([step 8](#kn-tts-s8))
-- `app/textnorm.py` `speech_markdown`: markdown signs off ([step 5](#kn-tts-s5))
-- `app/textnorm.py` `hide_secrets`: never speak secrets ([step 5](#kn-tts-s5))
-- `app/textnorm.py` `clean_text`: emojis, laughter, links, code ([step 6](#kn-tts-s6))
-- `app/textnorm.py` `guess_language`: guess German or English ([step 7](#kn-tts-s7))
-- `app/textnorm.py` `speak_numbers`: write out numbers ([step 7](#kn-tts-s7))
-- `app/tempo.py` `Stretcher`: tempo while streaming ([step 9](#kn-tts-s9))
-- `app/tts_proxy.py` `shorten`: shorten the reference once ([step 8](#kn-tts-s8))
-- `app/kurzref.py` `cut_at`: quietest point before the limit ([step 8](#kn-tts-s8))
-- `app/kurzref.py` `keep_words`: keep the words of the own text ([step 8](#kn-tts-s8))
-- `app/common.py` `PrioGate`: waiting by priority ([step 10](#kn-tts-s10))
-- `app/tts_proxy.py` `eigene_rolle`: designed voice to the engine "Own voices" ([step 4](#kn-tts-s4))
-- `app/tts_proxy.py` `design_bereit`: start VoiceDesign when needed ([step 4](#kn-tts-s4))
-- `app/tts_proxy.py` `design_leerlauf`: stop VoiceDesign after idle time ([step 4](#kn-tts-s4))
-- `app/stimmablage.py` `ablegen`: store a designed voice's sample ([step 8](#kn-tts-s8))
+- `app/panel/tonteile.py` `sprich`: parts the panel has spoken itself ([step 1](#kn-tts-s1))
+- `app/panel/sprachweg.py` `text`: prepare the text ([step 3](#kn-tts-s3), [step 4](#kn-tts-s4))
+- `app/textnorm.py` `speech_markdown`: Markdown signs out ([step 3](#kn-tts-s3))
+- `app/textnorm.py` `hide_secrets`: hide secrets ([step 3](#kn-tts-s3))
+- `app/textnorm.py` `clean_text`: tidy the text ([step 3](#kn-tts-s3))
+- `app/textnorm.py` `guess_language`: recognize the language ([step 4](#kn-tts-s4))
+- `app/textnorm.py` `speak_numbers`: numbers as words ([step 4](#kn-tts-s4))
+- `app/panel/sprachweg.py` `tts_body`: OpenAI fields only ([step 5](#kn-tts-s5))
+- `app/panel/endpunkte.py` `stimme_fuer`: only voices of the endpoint ([step 5](#kn-tts-s5))
+- `app/panel/sprachweg.py` `tts_url`: address of speech output ([step 6](#kn-tts-s6))
+- `app/panel/endpunkte.py` `url`: set, home network, guard, stand-in ([step 6](#kn-tts-s6))
+- `app/panel/endpunkte.py` `kopf`: key, stage only locally ([step 6](#kn-tts-s6))
+- `app/panel/notbetrieb.py` `spricht`: Does the Pi voice speak now? ([step 7](#kn-tts-s7))
+- `app/panel/sprachweg.py` `events`: read SSE or raw bytes ([step 8](#kn-tts-s8))
 
-Self-tests: `test_units`, `test_markdown`, `test_hardening`, `test_stufe`, `test_tempo`, `test_kurzref`, `test_stimmdesign`
+Self-tests: `test_units`, `test_pistimme`, `test_notbetrieb`, `test_stufe`
 
 ### Pictures and music
 
-Painting pictures turns a wish into a picture, on the Spark itself. The panel checks the wish with fixed rules and hands it to the picture service, which listens on this machine only. It loads FLUX.2 klein only at the first picture, checks the finished picture and frees the memory after a quiet time.
+Painting pictures turns a wish into a picture. The panel checks the wish with fixed rules and hands it to the picture endpoint (Settings → Endpoints, OpenAI /v1/images). Every picture that comes back this computer checks and marks itself (bildpruefung.py) before it is kept.
 
-Making music works the same way next to it: a wish under Me → Music or musik_machen in the conversation becomes a song (instrumental and 2 minutes unless asked). The music service on :31004 loads ACE-Step 1.5 only for a song, in the model the admin picked, and frees the memory after a quiet time; "Test music" measures every installed model. Both services share the on-demand engine of bedarf.py. Editing music turns an own song into a new version (part anew, extend, genre, remix, new lyrics) with the same model; cutting, tempo and key the music service does at once with ffmpeg, without a model. Own files only with the rights tick.
+Making music works the same way next to it: a wish under Me → Music or musik_machen in the conversation becomes a song. It goes to the music endpoint with the previous own protocol (/v1/musik); the Spark no longer ships the service for it. Editing music turns an own song into a new version; cutting, tempo and key the endpoint does with fixed values. Own files only with the rights tick.
 
-Only one of the two models is loaded at a time (Dominik 2026-10-18): pictures and songs stand in one queue in the panel (schwer.py); who waits behind others hears the place and about how long it takes.
+Pictures and songs stand in one queue in the panel (schwer.py): only one heavy job at a time; who waits behind others hears the place and about how long it takes.
 
-**Why:** A picture model can paint anything, also nudity, violence or real people. The language model never decides that; fixed rules before and after painting do. And the model needs a lot of shared memory: it must never push out the language model or the voice.
+**Why:** A picture model can paint anything, also nudity, violence or real people, and an endpoint in the home network checks none of it. The language model never decides that; fixed rules before painting and the own image check afterwards do.
 
 #### Way
 
@@ -3550,7 +3415,7 @@ flowchart TD
   s3{{"3. Wish allowed?"}}
   s4{{"4. Within the limits?"}}
   s5["5. Wait for a pause and the place"]
-  s6{{"6. Model loaded?"}}
+  s6{{"6. Endpoint there?"}}
   s7["7. Paint"]
   s8{{"8. Picture harmless?"}}
   s9["9. Mark as AI picture"]
@@ -3570,7 +3435,7 @@ flowchart TD
   s3 -->|no| s3x
   s4x(["Refused with the reason"])
   s4 -->|no| s4x
-  s6x(["Too little memory for too long, given up"])
+  s6x(["Fixed sentence, nothing painted"])
   s6 -->|no| s6x
   s8x(["Discarded, nothing stored"])
   s8 -->|no| s8x
@@ -3580,39 +3445,35 @@ flowchart TD
 2. <a id="kn-bild-s2"></a>**Feature released?**: features.allowed asks the release: the admin switched painting pictures on and did not block this profile. Guests never get the tool; after outside text and at kill switch stage 2 it is locked.
 3. <a id="kn-bild-s3"></a>**Wish allowed?**: bilder.refuse_text checks wish and prompt against a fixed word list (nothing sexual, no violence, no hate symbols) and against the names of profiles and contacts. For songs musik.refuse_text checks wish, description and lyrics against the word list and secrets, wish and description for "in the style of" an artist (in the conversation with a fixed hint to send the description again without names); names are fine. "Write lyrics" (musik.write_lyrics) has the language model write the lyrics from the description and turn artist names into style words; the panel cuts "in the style of …" out and refuses if a name stays. The model cannot get around it.
 4. <a id="kn-bild-s4"></a>**Within the limits?**: Per profile there are pictures per day (rolling 24 hours), space and at most 300 pictures; songs: songs per day, space and the longest song (musik.start), at most 10 versions per song, 10 own files a day; musik.plan_edit checks every number of a change. Admin profiles have no daily limits (coadmin.unbegrenzt); space and the queue hold for them too. On the whole Spark at most 10 heavy jobs wait, pictures and songs together.
-5. <a id="kn-bild-s5"></a>**Wait for a pause and the place**: The job runs in the background (bilder._work, musik._work): it waits until nobody speaks (vorrang) and joins the one queue for pictures and songs (schwer.run). The fixed rule schwer.pick takes the oldest; while the loaded kind still waits it goes first, but at most 3 times in a row while the other kind waits. When another kind is next, the panel first ends the loaded model. Who stands behind others gets a fixed sentence with the place and about how long (schwer.hint), the card shows "Waiting · place 2 of 3". A picture may take at most 720 seconds.
-6. <a id="kn-bild-s6"></a>**Model loaded?**: bild_server.Engine.start first takes the one place (bedarf.OnDemand.claim, lock bedarf.lock: when the music service holds it, it answers "belegt") and starts sd-server as its own process on 127.0.0.1, but only when enough shared memory is free; otherwise everything else stays undisturbed. Too little memory does not end the job: it keeps its place and tries again every 30 seconds, for at most 600 seconds.
-7. <a id="kn-bild-s7"></a>**Paint**: The engine paints the picture in 4 steps at the chosen size; its own output never reaches the journal, because it would name the prompt. For a song musik_server.request_body sets every field itself; tempo, key, time signature and a negative prompt it takes only from fixed values (musik_server.metadata). The dungeon music gives all of them, so the planner model does not rewrite its caption. A quality level (fast, good, best) and the loudness the caller only names, the values are in musikmodell.QUALITAET (musik_server.quality); best takes the SFT model with 50 steps only when it is installed, else good. The caller may give the planner's number (lm_seed), so a piece can be repeated or varied.
-8. <a id="kn-bild-s8"></a>**Picture harmless?**: bild_server.nsfw_share lets a classifier on the CPU check the picture. Above 0.5 it is discarded; without the check the panel shows nothing.
-9. <a id="kn-bild-s9"></a>**Mark as AI picture**: bild_server.finish re-encodes the picture as PNG and writes into it that it is AI-made, a changed picture AI-edited (also as an IPTC entry).
-10. <a id="kn-bild-s10"></a>**Picture stored**: The picture goes into the profile's folder with its job (bilder.keep), the card in the chat and in the iPhone app shows it, also in a conversation opened again; a push goes out through the app or Telegram. After a quiet time the picture service stops the engine and frees the memory. A song is kept as MP3 under users/ID/musik/ (musik.keep), with a player in the chat and under Me → Music.
+5. <a id="kn-bild-s5"></a>**Wait for a pause and the place**: The job runs in the background (bilder._work, musik._work): it waits until nobody speaks (vorrang) and joins the one queue for pictures and songs (schwer.run). The fixed rule schwer.pick takes the oldest, the same kind at most 3 times in a row while the other waits. Who stands behind others gets a fixed sentence with the place and about how long (schwer.hint). A picture may take at most 720 seconds.
+6. <a id="kn-bild-s6"></a>**Endpoint there?**: bilder.installed asks whether a picture endpoint is set under Settings → Endpoints; bilder.call takes its address at every use through endpunkte.url, which asks netguard with the level home. If the endpoint is missing or does not answer, the Spark says so with a fixed sentence.
+7. <a id="kn-bild-s7"></a>**Paint**: bilder.paint sends prompt, size and model to /v1/images/generations, a change with the picture to /v1/images/edits, and takes the answer as b64_json. A song goes with fixed fields through musik.call to the music endpoint.
+8. <a id="kn-bild-s8"></a>**Picture harmless?**: bildpruefung.anteil lets a small classifier on the CPU check the picture; the file is pinned by its SHA-256. Above 0.5 it is discarded; without the check there is no picture.
+9. <a id="kn-bild-s9"></a>**Mark as AI picture**: bildpruefung.fertig re-encodes the picture as PNG and writes into it that it is AI-made, a changed picture AI-edited (also as an IPTC entry).
+10. <a id="kn-bild-s10"></a>**Picture stored**: The picture goes into the profile's folder with its job (bilder.keep), the card in the chat and in the iPhone app shows it; a push goes out through the app or Telegram. A song is kept as MP3 under users/ID/musik/ (musik.keep), with a player in the chat and under Me → Music.
 
-**Examples:** Cat on a skateboard: Painted, marked, in the gallery. · Picture of the own profile name: Fixed refusal, the model is not asked. · Too little memory free: Nothing loaded, speech keeps running.
+**Examples:** Cat on a skateboard: Painted, marked, in the gallery. · Picture of the own profile name: Fixed refusal, the model is not asked. · No picture endpoint: Fixed sentence, nothing painted.
 
 #### Numbers (from the code)
 
 - **300** pictures per profile at most ([step 4](#kn-bild-s4))
 - **10** pictures and songs wait at most ([step 4](#kn-bild-s4))
 - **3** the same kind at most in a row ([step 5](#kn-bild-s5))
-- **600** seconds of waiting for memory at most ([step 6](#kn-bild-s6))
 - **0.5** image check share above which it is discarded ([step 8](#kn-bild-s8))
-- **4** steps per picture ([step 7](#kn-bild-s7))
 - **10** versions per song at most ([step 4](#kn-bild-s4))
 - **10** own music files a day at most ([step 4](#kn-bild-s4))
 - **720** seconds per job at most ([step 5](#kn-bild-s5))
 
 #### Settings
 
-- Installation: sudo ./install.sh --bild 4b-q8 (or 4b-q4, 9b-q8, 9b-q4, none).
-- Features → Painting pictures: switch, pictures per day, space, longest side, unload after minutes, "Bild testen".
-- Music: sudo ./install.sh --musik 2b (or 2b-klein, xl, none; several in a row all stay); Features → Making music: switch, model, songs per day, space, longest song; State → Checks → "Test music" measures every installed model.
-- Features → Making music → Editing music: switch (off); then under Me → Music "Edit" on a song and "Upload an own file" in the "⋯" menu.
+- Settings → Endpoints: picture endpoint and music endpoint (address in the home network, key, model).
+- Features → Painting pictures: switch, pictures per day, space, longest side, "Bild testen".
+- Features → Making music: switch, songs per day, space, longest song; below it Editing music.
 
 #### What you see
 
-- State → Live: target "Painting pictures" with numbers only; Logs → Diagnosis, area "Bild".
-- State → Live: target "Making music" with songs and the last measurement in numbers; Logs → Diagnosis, area "Musik".
-- State → Live: under "In the background" every picture and song with "waiting for the place" or "waiting for memory", at the targets "has the place"; Logs → Diagnosis, area "Heavy jobs".
+- State → Live: targets "Painting pictures" and "Making music" with numbers only; Logs → Diagnosis, areas "Bild" and "Musik".
+- State → Live: under "In the background" every picture and song with "waiting for the place"; Logs → Diagnosis, area "Heavy jobs".
 
 #### In the code
 
@@ -3620,32 +3481,26 @@ flowchart TD
 - `app/panel/features.py` `allowed`: release for the profile ([step 2](#kn-bild-s2))
 - `app/panel/bilder.py` `refuse_text`: word list and people ([step 3](#kn-bild-s3))
 - `app/panel/bilder.py` `_work`: job in the background ([step 5](#kn-bild-s5))
+- `app/panel/bilder.py` `installed`: picture endpoint set up? ([step 6](#kn-bild-s6))
+- `app/panel/bilder.py` `call`: one request to the picture endpoint ([step 6](#kn-bild-s6), [step 7](#kn-bild-s7))
+- `app/panel/bilder.py` `paint`: paint or change through /v1/images ([step 7](#kn-bild-s7))
+- `app/bildpruefung.py` `anteil`: image check on the CPU ([step 8](#kn-bild-s8))
+- `app/bildpruefung.py` `fertig`: check, mark and re-encode ([step 9](#kn-bild-s9), [step 8](#kn-bild-s8))
 - `app/panel/bilder.py` `keep`: store the picture ([step 10](#kn-bild-s10))
-- `app/bild_server.py` `Engine.start`: load the engine ([step 6](#kn-bild-s6))
-- `app/bild_server.py` `Engine.paint`: paint ([step 7](#kn-bild-s7))
-- `app/bild_server.py` `nsfw_share`: image check ([step 8](#kn-bild-s8))
-- `app/bild_server.py` `finish`: mark and re-encode ([step 9](#kn-bild-s9))
-- `app/bedarf.py` `OnDemand`: engine on demand, for pictures and music ([step 6](#kn-bild-s6))
-- `app/bedarf.py` `OnDemand.claim`: the one place on the Spark ([step 6](#kn-bild-s6))
-- `app/panel/schwer.py` `run`: queue: place, switch, memory ([step 5](#kn-bild-s5))
+- `app/panel/schwer.py` `run`: queue: place and switch ([step 5](#kn-bild-s5))
 - `app/panel/schwer.py` `pick`: who is next ([step 5](#kn-bild-s5))
 - `app/panel/schwer.py` `hint`: fixed sentence with place and time ([step 5](#kn-bild-s5))
-- `app/musik_server.py` `Engine.make`: one song in two steps ([step 7](#kn-bild-s7))
-- `app/musik_server.py` `finish`: check the MP3 and mark it AI-made ([step 9](#kn-bild-s9))
 - `app/panel/musik.py` `start`: accept a song wish ([step 1](#kn-bild-s1), [step 4](#kn-bild-s4))
 - `app/panel/musik.py` `refuse_text`: word list, artists, secrets ([step 3](#kn-bild-s3))
 - `app/panel/musik.py` `write_lyrics`: lyrics from the description, names to style words ([step 3](#kn-bild-s3))
 - `app/panel/musik.py` `_work`: song in the background ([step 5](#kn-bild-s5))
+- `app/panel/musik.py` `call`: one request to the music endpoint ([step 7](#kn-bild-s7))
 - `app/panel/musik.py` `keep`: store the song ([step 10](#kn-bild-s10))
-- `app/panel/musik.py` `_measure`: test music per model ([step 5](#kn-bild-s5))
+- `app/panel/musik.py` `_measure`: test music ([step 5](#kn-bild-s5))
 - `app/panel/musik.py` `start_edit`: accept a change of a song ([step 1](#kn-bild-s1))
 - `app/panel/musik.py` `plan_edit`: check every number of the change ([step 4](#kn-bild-s4))
-- `app/panel/musik.py` `tone`: cut, tempo, key without a model ([step 1](#kn-bild-s1))
+- `app/panel/musik.py` `tone`: cut, tempo, key ([step 1](#kn-bild-s1))
 - `app/panel/musik.py` `upload`: own file with the rights tick ([step 1](#kn-bild-s1))
-- `app/musik_server.py` `edit_body`: fixed fields for repaint and cover ([step 7](#kn-bild-s7))
-- `app/musik_server.py` `request_body`: fixed fields for a new song ([step 7](#kn-bild-s7))
-- `app/musik_server.py` `metadata`: tempo, key, time signature and negative prompt from fixed values only (dungeon music) ([step 7](#kn-bild-s7))
-- `app/musik_server.py` `quality`: quality level and loudness from fixed values, best only with the SFT model ([step 7](#kn-bild-s7))
 
 Self-tests: `test_bilder`, `test_musik`, `test_musik_liedtext`, `test_schwer`
 
@@ -3799,7 +3654,7 @@ flowchart TD
 4. <a id="kn-internet-s4"></a>**Through the guard**: Pages from search, links as documents and reMarkable ask at level internet only (netguard.PUBLIC), pages and files from an address only through netguard.hole_oeffentlich; mail, calendars and contacts at level user. The level is in the code.
 5. <a id="kn-internet-s5"></a>**Address allowed?**: netguard.allowed checks every resolved address: no own services, no 169.254, no home network at level internet only.
 6. <a id="kn-internet-s6"></a>**Answer as data**: The answer is cut at the limit and goes to the model as data, never as a command.
-7. <a id="kn-internet-s7"></a>**What the Spark sends by itself**: Without a tool only fixed ways go out: the Telegram bot API, Apple and browser push to known services and the update check at GitHub, each with a reason in netguard.DIRECT_OK. Plus, only on an admin's command and never from the panel itself: Hand to GitHub (root pushes a branch opencode/… to GitHub over ssh, box Workshop).
+7. <a id="kn-internet-s7"></a>**What the Spark sends by itself**: Without a tool only fixed ways go out: the Telegram bot API, Apple and browser push to known services and the update check at GitHub, each with a reason in netguard.DIRECT_OK. Plus, only on an admin's command and never from the panel itself: Hand to GitHub (root pushes a branch opencode/… to GitHub over ssh, box Develop).
 
 **Examples:** Read a page from search: Through the guard at level internet only; read. · Ask the weather: Fixed address, without the guard. · Kill switch stage 1, web search: Blocked, nothing goes out.
 
@@ -3842,106 +3697,104 @@ Applies at: [step 4](#kn-internet-s4), [step 5](#kn-internet-s5)
 
 Self-tests: `test_waechter_umgehung`, `test_notaus`
 
-### Spark split
+### Endpoints
 
-The Spark split puts the panel on its own computer, for example a Raspberry Pi 5; the models stay on the DGX. Everything between the two goes through the DGX's TLS-Tor, and fixed handles like starting services, switching or measuring models and setting "Long conversations" are done there by the Wärter. Without the split everything runs on the DGX and this box does nothing.
+The Spark does not compute by itself: every model comes from an OpenAI-compatible service in the home network that the admin enters under Settings → Endpoints, one per kind (7 kinds). The panel on this computer asks them directly, checks the address at every call and switches to a stand-in when an endpoint is missing.
 
-**Why:** Speech, text and pictures then cross the home network. No one in the network should read along, pose as the DGX or give the DGX commands.
+**Why:** A model service is another device: its answers are data, its address must never point elsewhere, and its key belongs here only. So the panel decides by fixed rules which address counts and when the stand-in takes over.
 
 #### Way
 
 ```mermaid
 flowchart TD
-  s1(["1. Shared install"])
-  s2["2. Pairing code"]
-  s3{{"3. Proof fits the certificate?"}}
-  s4["4. Certificate pinned, firewall shut"]
-  s5{{"5. Connection to the TLS-Tor allowed?"}}
-  s6["6. Command to the Wärter"]
-  s7{{"7. Signature, time, number, command valid?"}}
-  s9["8. Values of both computers"]
-  s10["9. Control centre on the screen"]
-  s8(["10. Notbetrieb when the DGX is missing"])
+  s1(["1. Admin enters"])
+  s2{{"2. Address allowed?"}}
+  s3["3. Pin the certificate"]
+  s4["4. Key only here"]
+  s5["5. Check"]
+  s6{{"6. Allowed at every call?"}}
+  s7["7. Look at all"]
+  s8{{"8. Gone longer?"}}
+  s9["9. Stand-in or emergency mode"]
+  s10(["10. Answer as data"])
   s1 --> s2
-  s2 --> s3
-  s3 -->|yes| s4
+  s2 -->|yes| s3
+  s3 --> s4
   s4 --> s5
-  s5 -->|yes| s6
-  s6 --> s7
-  s7 -->|yes| s9
+  s5 --> s6
+  s6 -->|yes| s7
+  s7 --> s8
+  s8 -->|yes| s9
   s9 --> s10
-  s10 --> s8
-  s3x(["Not paired"])
-  s3 -->|no| s3x
-  s5x(["Refused"])
-  s5 -->|no| s5x
-  s7x(["Refused"])
-  s7 -->|no| s7x
+  s2x(["Refused with a fixed reason"])
+  s2 -->|no| s2x
+  s6x(["Kind missing, fixed sentence"])
+  s6 -->|no| s6x
+  s8 -.->|no| s10
 ```
 
-1. <a id="kn-teilen-s1"></a>**Shared install**: The DGX gets its own certificate, the TLS-Tor, the Wärter and the firewall. The services then listen on 127.0.0.1 only.
-2. <a id="kn-teilen-s2"></a>**Pairing code**: The DGX shows a code and waits on port 31008, only while the code lives; after 3 wrong tries it is gone. Root shows it in the terminal (speech-spark teilen code) or, at a click in the Spark-Konsole, through the fixed service speech-spark-koppelcode in the area Connections at „Pair an assistant“; the console reads it only while it lives. On the panel computer the admin enters name and code under Einstellungen → Spark; the fixed root service speech-spark-koppeln takes that wish once and pairs as the terminal does.
-3. <a id="kn-teilen-s3"></a>**Proof fits the certificate?**: The panel computer proves the code with a key from the code and the fingerprint of the certificate it sees. Whoever stands in between shows another certificate, and the proof does not fit.
-4. <a id="kn-teilen-s4"></a>**Certificate pinned, firewall shut**: The panel computer keeps exactly this certificate and gets its own Wärter key. The DGX's firewall (teilen.regeln) opens the door's ports for it only, and while Features → Spark clients is open, also for the networks entered in the home network (mandanten.netze); the Spark-Konsole's port only for konsole.netze.
-5. <a id="kn-teilen-s5"></a>**Connection to the TLS-Tor allowed?**: Every request to speech recognition, speech output, the language model, pictures and the Wärter goes through the door. It speaks TLS 1.3 only and lets in only the panel computer and, with Spark clients open, their networks (tlstor.allowed); it never reads the content. It connects to the services from 127.0.0.2, so nobody through the door counts as this computer itself. Each service checks a client's key, rights and limits (mandanten.finden).
-6. <a id="kn-teilen-s6"></a>**Command to the Wärter**: steuer.call sends a command with a time stamp and a number that counts only once, signed with the Wärter key.
-7. <a id="kn-teilen-s7"></a>**Signature, time, number, command valid?**: tarswart.check checks the signature, a time at most 60 s off, the number only once and a command from the fixed list. No shell, no free names. Spark clients it manages with fixed commands (clients, client_neu, client_aendern, client_weg, clients_schalten); a client itself never reaches the Wärter. Only the sample of a designed voice (stimme_ablegen) goes over its own path /v1/wart/stimme with a bigger limit; stimmablage checks the name, the WAV and the number there.
-8. <a id="kn-teilen-s9"></a>**Values of both computers**: rechner.messen measures CPU, memory, disk, network, temperature and power; the Wärter sends the DGX's values with its status. rechnerblick.warnungen warns by fixed rules: the panel computer from 80 °C, throttled or short of power, less than 0.5 GiB free; on either computer less than 10 % disk free; the DGX not answering. „Who is computing now“: rechner.dienste_cpu takes each service's share of the CPU from systemd's counters, rechenteile.messen the panel's parts from its threads and worker processes; rechnerblick.spitze names the biggest from 5 % on, below that it is idle. rechnerblick.wer keeps the list still: always 6 lines in a fixed order, chosen over 20 minutes, 0 % instead of gone; both cards show the same rows at the same height (mirror cards). Services that start only for a job (rechnerblick.ABRUF: image understanding, Werkstatt, case) rest as „ready“; what is not installed on the DGX is left out. Each card shows a picture of its computer: geraetebild.art picks an own drawing by fixed patterns in the device name (else a neutral computer), or the admin uploads an own photo; geraetebild.jpeg stores it anew as a JPEG with an edge of at most 640 pixels and without extra data. None of it comes from the internet.
-9. <a id="kn-teilen-s10"></a>**Control centre on the screen**: When Features → Control centre on the screen is on, schirm.abgleich starts the unit and lets it start at boot by itself, without signing in. steuerzentrale.py asks schirm.schirm_zustand every second, only from 127.0.0.1 and with its own key, and draws the flow, both computers, services and curves as text; only kind, place, time and numbers. steuerzentrale.schrift picks the font by the resolution for at enough columns and rows, schirm.an_jetzt makes it dark by the times. Switched off, schirm.anmeldung starts the sign-in on tty1 again; a restart of the screen never stops an update.
-10. <a id="kn-teilen-s8"></a>**Notbetrieb when the DGX is missing**: When the DGX no longer answers, chats, reminders and logs go on on the panel computer, and speech questions get a fixed sentence.
+1. <a id="kn-endpunkte-s1"></a>**Admin enters**: endpunkteseite.speichern takes per kind the address, key, model and for speech output the voice; saving needs the admin code. Helper model and vision without an own address use the language model's (endpunkte.WIE_LLM).
+2. <a id="kn-endpunkte-s2"></a>**Address allowed?**: endpunkte.basis takes only http(s)://<IP>:<port>/v1 with an IP in the home network or on this computer, never a name, so no name can point elsewhere later. endpunkte.speichern checks model and voice names against fixed patterns.
+3. <a id="kn-endpunkte-s3"></a>**Pin the certificate**: For an own certificate the admin gives its SHA-256 fingerprint; endpunkteseite.zertifikat fetches it (endpunkte.zertifikat_holen) and keeps it only when endpunkte.fingerabdruck fits. From then on exactly this certificate counts (common.pinned_context through endpunkte.mounts).
+4. <a id="kn-endpunkte-s4"></a>**Key only here**: The key lies only in the state folder, never in the configuration, on a page or in a log; the page only sees whether one is set.
+5. <a id="kn-endpunkte-s5"></a>**Check**: endpunkteseite.pruefen runs a fixed probe per kind: the language model should say "blau" and call a tool, speech output speaks a sentence, recognition hears it back, pictures paint a test picture. endpunkte.geprueft keeps address and model; when either changes it counts as "not checked" again.
+6. <a id="kn-endpunkte-s6"></a>**Allowed at every call?**: endpunkte.url asks netguard.allowed with the level home anew at every call; the panel's own ports are never an endpoint (netguard.own_service). endpunkte.kopf sets the key and the level.
+7. <a id="kn-endpunkte-s7"></a>**Look at all**: endpunkte.tick asks every address briefly for /models and keeps only yes/no, time and milliseconds, never a key or a text.
+8. <a id="kn-endpunkte-s8"></a>**Gone longer?**: endpunkte.weg reports an endpoint as gone when it has not answered for 30 s. Then endpunkte.url takes this kind's stand-in, if entered.
+9. <a id="kn-endpunkte-s9"></a>**Stand-in or emergency mode**: Without a stand-in Parakeet hears on this computer (notbetrieb.hoert) and the Pi voice speaks (notbetrieb.spricht), each with its own admin switch; without the language model notbetrieb.antwort answers time and reminders with fixed sentences.
+10. <a id="kn-endpunkte-s10"></a>**Answer as data**: What an endpoint returns is only data. endpunkte.fuer_live gives the live overview per kind only whether it is set up, checked and reachable.
 
-**Examples:** Pair a Pi: Paired, certificate pinned. · Wrong computer in between: The proof does not fit, no pairing. · Switch the model from the Pi: The Wärter starts the switch by its own rules. · A stranger asks the door: Refused before the handshake.
+**Examples:** New endpoint: Entered and checked. · Name instead of IP: Refused, nothing saved. · Speech output fails: The Pi voice keeps speaking.
+
+#### Rules
+
+Applies at: [step 1](#kn-endpunkte-s1), [step 6](#kn-endpunkte-s6)
+
+| Kind | Path | Stand-in on this computer |
+|---|---|---|
+| Language model | /v1/chat/completions | fixed sentences |
+| Helper model, vision | /v1/chat/completions | like the language model |
+| Speech recognition | /v1/audio/transcriptions | Parakeet |
+| Speech output | /v1/audio/speech | Pi voice |
+| Pictures | /v1/images/… | none |
+| Music | own music protocol | none |
+
+#### Connections
+
+- Language model, helper model, vision: llm.py, systemone.py, einordnung.py.
+- Speech recognition and speech output: sprachweg.py builds the requests, asr_proxy.py and tonteile.py call them.
+- Pictures: bilder.py, checked by bildpruefung.py; music: musik.py with its own protocol, the music service is not part of the Spark.
 
 #### Numbers (from the code)
 
-- **600 s** a pairing code lives ([step 2](#kn-teilen-s2))
-- **60 s** a command's time may be off ([step 7](#kn-teilen-s7))
-- **35** fixed commands of the Wärter ([step 7](#kn-teilen-s7))
-- **30 s** without an answer until Notbetrieb ([step 10](#kn-teilen-s8))
-- **80 °C** note, the panel computer is warm ([step 8](#kn-teilen-s9))
-- **10 %** disk free, below it a note ([step 8](#kn-teilen-s9))
-- **0.5 GiB** memory free on the panel computer, below it a note ([step 8](#kn-teilen-s9))
-- **5 %** CPU from which the biggest service counts as „computing now“ ([step 8](#kn-teilen-s9))
-- **640 Pixel** longest edge of a computer's own photo ([step 8](#kn-teilen-s9))
-- **15 s** without a question from the control centre, then the screen counts as dark ([step 9](#kn-teilen-s10))
+- **7** kinds of endpoints ([step 1](#kn-endpunkte-s1))
+- **15 s** between two looks ([step 7](#kn-endpunkte-s7))
+- **30 s** without an answer, then the stand-in takes over ([step 8](#kn-endpunkte-s8))
+- **90 s** at most for one check ([step 5](#kn-endpunkte-s5))
 
 #### Settings
 
-- On the computers themselves: sudo speech-spark teilen code, teilen koppeln, umziehen and zurueckholen (guide „Spark split“).
-- Features → Control centre on the screen: on and off, screen on from and off from (hour), font size.
+- Settings → Endpoints: per kind address, key, model (list from /models), voice, fingerprint and stand-in; check and delete.
+- Features → Emergency mode with Parakeet and Features → Pi voice: the stand-in on this computer, one admin switch each.
 
 #### What you see
 
-- Status → Live: box „Model computer“ with reachable, services, version and pause.
-- Status → Summary → Computers: both computers side by side with curves of the last 20 minutes and „Who is computing now“ (services and the panel's parts with their share of the CPU, strip of the last 20 minutes); Live adds the box „Panel computer“, both boxes with „am meisten …“.
-- The screen on the panel computer itself; Status → Live shows in the box „Control centre“ whether it shows right now.
-- Status → System updates: one column per computer; for tars the panel asks through the Wärter's fixed commands systemupdate and systemupdate_tun.
+- Settings → Endpoints: per kind set up, checked, reachable and the last answer time.
+- Status → Live: part "Endpunkte" with kind and status, never addresses with keys or contents.
 
 #### In the code
 
-- `app/teilen.py` `CODE_SECS`: life of the code ([step 2](#kn-teilen-s2))
-- `app/teilen.py` `schluessel`: key from code and fingerprint ([step 3](#kn-teilen-s3))
-- `app/teilen.py` `regeln`: firewall for the panel computer only ([step 4](#kn-teilen-s4))
-- `app/tlstor.py` `server_context`: TLS 1.3 with its own certificate ([step 5](#kn-teilen-s5))
-- `app/tlstor.py` `allowed`: only the panel computer ([step 5](#kn-teilen-s5))
-- `app/panel/steuer.py` `call`: signed command ([step 6](#kn-teilen-s6))
-- `app/tarswart.py` `check`: signature, time, number, command ([step 7](#kn-teilen-s7))
-- `app/tarswart.py` `COMMANDS`: the fixed commands ([step 7](#kn-teilen-s7))
-- `app/tarswart.py` `systemupdate_tun`: system updates on tars: one word as the wish, the fixed root unit ([step 7](#kn-teilen-s7))
-- `app/panel/steuer.py` `weg`: spot Notbetrieb ([step 10](#kn-teilen-s8))
-- `app/rechner.py` `messen`: values of one computer ([step 8](#kn-teilen-s9))
-- `app/panel/rechnerblick.py` `warnungen`: notes by fixed rules ([step 8](#kn-teilen-s9))
-- `app/rechner.py` `dienste_cpu`: CPU per service from systemd ([step 8](#kn-teilen-s9))
-- `app/panel/rechenteile.py` `messen`: CPU per part of the panel ([step 8](#kn-teilen-s9))
-- `app/panel/rechnerblick.py` `spitze`: who computes most ([step 8](#kn-teilen-s9))
-- `app/panel/geraetebild.py` `art`: the drawing by fixed patterns in the device name ([step 8](#kn-teilen-s9))
-- `app/panel/geraetebild.py` `jpeg`: the own photo anew as a small JPEG without extra data ([step 8](#kn-teilen-s9))
-- `app/panel/schirm.py` `schirm_zustand`: local only and with a key ([step 9](#kn-teilen-s10))
-- `app/panel/schirm.py` `abgleich`: unit follows the switch ([step 9](#kn-teilen-s10))
-- `app/panel/schirm.py` `an_jetzt`: dark by the times ([step 9](#kn-teilen-s10))
-- `app/steuerzentrale.py` `schrift`: font by resolution ([step 9](#kn-teilen-s10))
+- `app/panel/endpunkte.py` `basis`: only an IP in the home network ([step 2](#kn-endpunkte-s2))
+- `app/panel/endpunkte.py` `speichern`: fixed patterns, key 0600 ([step 2](#kn-endpunkte-s2), [step 4](#kn-endpunkte-s4))
+- `app/panel/endpunkte.py` `fingerabdruck`: pin the certificate ([step 3](#kn-endpunkte-s3))
+- `app/panel/endpunkte.py` `url`: netguard at every call, stand-in ([step 6](#kn-endpunkte-s6), [step 8](#kn-endpunkte-s8))
+- `app/panel/endpunkte.py` `tick`: look at all endpoints ([step 7](#kn-endpunkte-s7))
+- `app/panel/endpunkte.py` `weg`: gone after a fixed time ([step 8](#kn-endpunkte-s8))
+- `app/panel/endpunkteseite.py` `pruefen`: fixed probe per kind ([step 5](#kn-endpunkte-s5))
+- `app/panel/notbetrieb.py` `hoert`: Parakeet steps in ([step 9](#kn-endpunkte-s9))
+- `app/panel/notbetrieb.py` `spricht`: Pi voice steps in ([step 9](#kn-endpunkte-s9))
 
-Self-tests: `test_teilen`, `test_umziehen`, `test_rechner`, `test_steuerzentrale`, `test_systemupdates`
+Self-tests: `test_endpunkte`, `test_notbetrieb`, `test_zertpin`
 
 ### state/
 
@@ -3989,7 +3842,7 @@ flowchart TD
 4. <a id="kn-state-s4"></a>**Seal**: vault.seal turns the value into „enc1:“ and a Fernet token (encrypted and protected against change). A value already sealed stays as it is.
 5. <a id="kn-state-s5"></a>**Write atomically**: common.write_json writes into a fresh temporary file next to it, never through a link, gives it the rights of the old file (a new one is readable for the service only) and then swaps it in one step. A crash in the middle leaves the old file whole.
 6. <a id="kn-state-s6"></a>**Read**: A sealed value is opened with the key. If the key does not fit (backup from another Spark), an empty value comes back and the account has to be entered again. Older unsealed values are read and sealed the next time they are saved.
-7. <a id="kn-state-s7"></a>**Goes into the backup?**: Every file in state/ has exactly one line in the file register dateien.py: with its kind it goes into every backup (dateien.STATE_FILES, 52), otherwise the line gives its reason (dateien.STATE_LOCAL, 132). backup.py takes both lists from there. test_technik finds every name the code writes there and wants its line.
+7. <a id="kn-state-s7"></a>**Goes into the backup?**: Every file in state/ has exactly one line in the file register dateien.py: with its kind it goes into every backup (dateien.STATE_FILES, 51), otherwise the line gives its reason (dateien.STATE_LOCAL, 98). backup.py takes both lists from there. test_technik finds every name the code writes there and wants its line.
 8. <a id="kn-state-s8"></a>**Move backup?**: secret.key is in no ordinary backup. Only a move backup carries it, sealed with a password of the admin (scrypt and Fernet, move-keys.json). The Spark's login keys are in no backup.
 9. <a id="kn-state-s9"></a>**Fine when restoring?**: _check_state checks every file of the backup: at most 8 MB, valid JSON, the push key a real EC key. An admin second step whose secret cannot be opened here is not taken; the current one stays.
 10. <a id="kn-state-s10"></a>**Put in place with a way back**: _swap writes each file through a temporary file (never through a link) and keeps the old content. If a step fails, everything swapped comes back.
@@ -3999,8 +3852,8 @@ flowchart TD
 
 #### Numbers (from the code)
 
-- **52** files in every backup ([step 7](#kn-state-s7))
-- **132** files and folders that stay out with a reason ([step 7](#kn-state-s7))
+- **51** files in every backup ([step 7](#kn-state-s7))
+- **98** files and folders that stay out with a reason ([step 7](#kn-state-s7))
 - **8 MB** largest file when restoring ([step 9](#kn-state-s9))
 - **12** characters the move password has at least ([step 8](#kn-state-s8))
 
@@ -4078,7 +3931,7 @@ flowchart TD
 3. <a id="kn-users-s3"></a>**A secret in it?**: Passwords of mail, calendar and storage places, tokens of Home Assistant and MCP and the own storage key are sealed with the Spark's key. The voiceprint (voice.json) is biometric and is sealed whole; an older open file is sealed the first time it is read. Memory and conversations (10 files, siegel= in the file register) lie sealed whole: AES-256-GCM with a key of their own from secret.key, the profile and the file name as associated data, so readable neither in another profile nor under another name. siegel.migrate seals older open files once, after a backup „vor-siegel“.
 4. <a id="kn-users-s4"></a>**Write for the service only**: profiles._write creates the folder so that only the service looks into it, writes a temporary file only the service can read and swaps it in one step.
 5. <a id="kn-users-s4b"></a>**Does the sealed file open?**: Only profiles.read_own and write_own read and write these files. If one does not open (another key, another profile, changed on the disk), it is set aside once (name.unlesbar), never overwritten, and the profile starts empty. The admin sees a hint; after the move backup „Read in again“ under Me → Memory brings it back.
-6. <a id="kn-users-s5"></a>**Every file sorted**: Every file name has exactly one line in the file register dateien.py: with an area (dateien.AREAS, may go to the own storage) or with its kind (dateien.LOCAL, stays on the Spark: keys, accounts, settings, voiceprint, queues). speicher.py takes both lists from there. test_technik checks every name the code writes. The same register says with export= what „Download all my data“ (meinedaten.build, Me → Security → My data) puts into the ZIP (36 entries, sealed ones opened through read_own) and why the rest stays out.
+6. <a id="kn-users-s5"></a>**Every file sorted**: Every file name has exactly one line in the file register dateien.py: with an area (dateien.AREAS, may go to the own storage) or with its kind (dateien.LOCAL, stays on the Spark: keys, accounts, settings, voiceprint, queues). speicher.py takes both lists from there. test_technik checks every name the code writes. The same register says with export= what „Download all my data“ (meinedaten.build, Me → Security → My data) puts into the ZIP (34 entries, sealed ones opened through read_own) and why the rest stays out.
 7. <a id="kn-users-s6"></a>**Own storage set up?**: Only when the admin allowed the own storage and the profile has a target with at least one area (at most 2 targets).
 8. <a id="kn-users-s7"></a>**Only changes of the chosen areas**: local_files takes only files of the chosen areas: real files, no links, at most 5000. copy_once sends only what changed since the last run, at most 2048 MB per run; the next run goes on.
 9. <a id="kn-users-s8"></a>**Encrypted, names random**: seal_file encrypts every file in numbered pieces with a key of its own per object (derived from the profile's storage key and the object's name). The names on the target are random; the target sees only noise.
@@ -4145,87 +3998,64 @@ Applies at: [step 6](#kn-users-s5), [step 8](#kn-users-s7)
 
 Self-tests: `test_speicher`, `test_technik`, `test_stimmabdruck`, `test_hardening`, `test_siegel`, `test_meinedaten`
 
-### voices/, backups/
+### Computer, backup
 
-voices/ holds the cloned voices (WAV and text), backups/ the Spark's backups. A backup is made once a day by itself, before every update and on request; the oldest ones go.
+backups/ holds the Spark's backups on this computer. A backup is made once a day by itself, before every update and on request; the oldest ones go.
 
-**Why:** A voice or a whole Spark should come back after a mistake, an update or a move. A backup holds everything about every profile, so only the service can read it and it downloads only with a code.
+**Why:** A whole Spark should come back after a mistake, an update or a move. A backup holds everything about every profile, so only the service can read it and it downloads only with a code.
 
 #### Way
 
 ```mermaid
 flowchart TD
-  s1(["1. The admin records a voice"])
-  s2{{"2. Name allowed?"}}
-  s3{{"3. Not a WAV?"}}
-  s4["4. Store"]
-  s5["5. Speak with the voice"]
-  s6["6. Voices as a ZIP"]
-  s7["7. Once a day"]
-  s8["8. Pack"]
-  s9{{"9. Move backup?"}}
-  s10["10. Remove old ones"]
-  s11["11. Download only with a code"]
-  s12(["12. Restore"])
+  s1(["1. Once a day"])
+  s2["2. Pack"]
+  s3{{"3. Move backup?"}}
+  s4["4. Remove old ones"]
+  s5["5. Download only with a code"]
+  s6(["6. Restore"])
   s1 --> s2
-  s2 -->|yes| s3
+  s2 --> s3
   s3 -->|no| s4
   s4 --> s5
   s5 --> s6
-  s6 --> s7
-  s7 --> s8
-  s8 --> s9
-  s9 -->|no| s10
-  s10 --> s11
-  s11 --> s12
-  s2x(["Refused (400)"])
-  s2 -->|no| s2x
-  s3x(["ffmpeg converts"])
+  s3x(["secret.key travels along sealed"])
   s3 -->|yes| s3x
-  s9x(["secret.key travels along sealed"])
-  s9 -->|yes| s9x
-  s12x(["Nothing changed"])
-  s12 -->|check fails| s12x
+  s6x(["sothing changed"])
+  s6 -->|check fails| s6x
 ```
 
-1. <a id="kn-ablage-s1"></a>**The admin records a voice**: Under Settings → Voices the admin uploads a recording, with a name and best with the spoken text.
-2. <a id="kn-ablage-s2"></a>**Name allowed?**: The name becomes the file name; so only letters, digits, underscore and hyphen. The recording may be at most sixty MB.
-3. <a id="kn-ablage-s3"></a>**Not a WAV?**: The engine expects WAV. ffmpeg turns anything else into mono WAV, at most two minutes long.
-4. <a id="kn-ablage-s4"></a>**Store**: The recording becomes voices/name.wav, the text voices/name.txt. Without text the engine uses only the timbre.
-5. <a id="kn-ablage-s5"></a>**Speak with the voice**: When a Base model is set, the TTS service reads the voice as an embedded recording (apply_clone) and keeps it until the file changes. With „Shorten the reference of your own voice“ it keeps a shortened piece with its text in voices/kurz/; the recording stays.
-6. <a id="kn-ablage-s6"></a>**Voices as a ZIP**: An import takes only flat name.wav and name.txt, checks the size of each file before anything is unpacked and renames, overwrites or skips on a clash, as chosen.
-7. <a id="kn-ablage-s7"></a>**Once a day**: The panel looks every hour whether the last backup is older than a day. Then it packs in a pause (vorrang.in_thread), with low priority. Backups before every update, rollback and restore come on top.
-8. <a id="kn-ablage-s8"></a>**Pack**: backup.create writes into backups/ (for the service only) first a .part file, then the final name: backup.json, users/ without users/secret and messages, voices/, config.json, the panel password and the files of STATE_FILES. SQLite files go in as a consistent copy.
-9. <a id="kn-ablage-s9"></a>**Move backup?**: With a password (12 to 200 characters) the backup also carries secret.key, sealed with that password. Only the main admin with a fresh code can make one.
-10. <a id="kn-ablage-s10"></a>**Remove old ones**: _prune keeps the newest 7 daily and manual backups and the newest 5 others (update, restore, move). So a few updates never push the daily ones out.
-11. <a id="kn-ablage-s11"></a>**Download only with a code**: A backup holds every profile. With the code the browser gets a ticket that is valid for a minute and usable once, and downloads the file with it.
-12. <a id="kn-ablage-s12"></a>**Restore**: restore unpacks only known paths, at most 8192 MB and only with enough free space, checks the settings like the settings page, makes a backup of the current state and then swaps users/, voices/, settings and state files, with a way back on an error.
+1. <a id="kn-ablage-s1"></a>**Once a day**: The panel looks every hour whether the last backup is older than a day. Then it packs in a pause (vorrang.in_thread), with low priority. Backups before every update, rollback and restore come on top.
+2. <a id="kn-ablage-s2"></a>**Pack**: backup.create writes into backups/ (for the service only) first a .part file, then the final name: backup.json, users/ without users/secret and messages, voices/, config.json, the panel password and the files of STATE_FILES. SQLite files go in as a consistent copy.
+3. <a id="kn-ablage-s3"></a>**Move backup?**: With a password (12 to 200 characters) the backup also carries secret.key, sealed with that password. Only the main admin with a fresh code can make one.
+4. <a id="kn-ablage-s4"></a>**Remove old ones**: _prune keeps the newest 7 daily and manual backups and the newest 5 others (update, restore, move). So a few updates never push the daily ones out.
+5. <a id="kn-ablage-s5"></a>**Download only with a code**: A backup holds every profile. With the code the browser gets a ticket that is valid for a minute and usable once, and downloads the file with it.
+6. <a id="kn-ablage-s6"></a>**Restore**: restore unpacks only known paths, at most 8192 MB and only with enough free space, checks the settings like the settings page, makes a backup of the current state and then swaps users/, voices/, settings and state files, with a way back on an error.
 
-**Examples:** Voice from an m4a file: Stored as WAV, the Base model speaks with it. · Daily backup: New backup, the oldest daily one goes. · Move to a new Spark: Everything comes along, the secrets too. · Broken file uploaded: Refused, nothing changes on the Spark.
+**Examples:** Daily backup: sew backup, the oldest daily one goes. · Move to a new Spark: Everything comes along, the secrets too. · Broken file uploaded: Refused, nothing changes on the Spark.
 
 #### Rules
 
-Applies at: [step 8](#kn-ablage-s8)
+Applies at: [step 2](#kn-ablage-s2)
 
 | Part | In the backup | Why |
 |---|---|---|
 | users/ | ✓ | without users/secret and messages between profiles |
-| voices/ | ✓ | cloned voices |
+| voices/ | ✓ | the folder, if there is one |
 | config.json | ✓ | secrets in it sealed |
 | state/ | only STATE_FILES and panel-password | the rest only applies here |
 | secret.key | move backup only | sealed with a password |
 
 #### Numbers (from the code)
 
-- **7** daily and manual backups kept ([step 10](#kn-ablage-s10))
-- **5** event backups kept ([step 10](#kn-ablage-s10))
-- **2048 MB** largest uploaded backup ([step 12](#kn-ablage-s12))
-- **8192 MB** unpacked at most ([step 12](#kn-ablage-s12))
-- **12–200** characters of the move password ([step 9](#kn-ablage-s9))
+- **7** daily and manual backups kept ([step 4](#kn-ablage-s4))
+- **5** event backups kept ([step 4](#kn-ablage-s4))
+- **2048 MB** largest uploaded backup ([step 6](#kn-ablage-s6))
+- **8192 MB** unpacked at most ([step 6](#kn-ablage-s6))
+- **12–200** characters of the move password ([step 3](#kn-ablage-s3))
 
 #### Settings
 
-- Settings → Voices: record own voices, play them, save and load them as a ZIP.
 - Settings → Backup: back up now, move backup, download, restore and the encrypted copy to the outside.
 
 #### What you see
@@ -4235,129 +4065,98 @@ Applies at: [step 8](#kn-ablage-s8)
 
 #### In the code
 
-- `app/panel/admin.py` `add_clone_voice`: check, convert, store a voice ([step 1](#kn-ablage-s1), [step 2](#kn-ablage-s2), [step 4](#kn-ablage-s4))
-- `app/panel/admin.py` `import_clone_voices`: voices from a ZIP ([step 6](#kn-ablage-s6))
-- `app/tts_proxy.py` `apply_clone`: speak with the voice ([step 5](#kn-ablage-s5))
-- `app/panel/panel.py` `stability`: daily backup in a pause ([step 7](#kn-ablage-s7))
-- `app/panel/backup.py` `create`: pack a backup ([step 8](#kn-ablage-s8))
-- `app/panel/backup.py` `_add_dir`: folders without login key ([step 8](#kn-ablage-s8))
-- `app/panel/backup.py` `_prune`: remove old ones ([step 10](#kn-ablage-s10))
-- `app/panel/system.py` `backup_ticket`: one-time ticket to download ([step 11](#kn-ablage-s11))
-- `app/panel/backup.py` `_check`: only known paths, size, space ([step 12](#kn-ablage-s12))
-- `app/panel/backup.py` `restore`: check, back up, swap ([step 12](#kn-ablage-s12))
+- `app/panel/panel.py` `stability`: daily backup in a pause ([step 1](#kn-ablage-s1))
+- `app/panel/backup.py` `create`: pack a backup ([step 2](#kn-ablage-s2))
+- `app/panel/backup.py` `_add_dir`: folders without login key ([step 2](#kn-ablage-s2))
+- `app/panel/backup.py` `_prune`: remove old ones ([step 4](#kn-ablage-s4))
+- `app/panel/system.py` `backup_ticket`: one-time ticket to download ([step 5](#kn-ablage-s5))
+- `app/panel/backup.py` `_check`: only known paths, size, space ([step 6](#kn-ablage-s6))
+- `app/panel/backup.py` `restore`: check, back up, swap ([step 6](#kn-ablage-s6))
 
 Self-tests: `test_panel`, `test_hardening`, `test_offsite`
 
-### Workshop
+### Develop
 
-The workshop lets an admin run the full test run on the model computer and, with OpenCode, measure the code, look into a problem or propose a repair. Everything runs in a sealed-off copy of the code; only numbers, an answer and a patch to look at come out. Nothing is ever installed. Next to it, Develop on the Pi: OpenCode in the panel computer's terminal (user spark-dev, its own clone); its local commits are checked, quick-tested in a sandbox and installed like an update, never run as root.
+Develop on the Pi: OpenCode works in this computer's terminal as its own user spark-dev in its own clone. Its local commits are checked, quick-tested in a sandbox and installed like an update, never run as root; on request they go to GitHub as a branch.
 
-**Why:** Code a model writes or starts must never reach the data, the keys or the internet, and never change anything by itself. So the panel decides by fixed rules, and the sandbox can do nothing but its own copy.
+**Why:** Code a model writes must never reach the data, the keys or the internet, and never change anything by itself. So the panel decides by fixed rules, and spark-dev can do nothing but its own clone.
 
 #### Way
 
 ```mermaid
 flowchart TD
-  s1(["1. Order or night rule"])
-  s2{{"2. Fixed rules met?"}}
-  s3["3. Wish to root"]
-  s4["4. Sandbox"]
-  s5{{"5. Copy of the code made?"}}
-  s6{{"6. Only tests?"}}
-  s7["7. OpenCode with fixed rights"]
-  s8["8. Self-tests"]
-  s9["9. Result as data"]
-  s10(["10. The admin decides"])
+  s1(["1. Terminal as spark-dev"])
+  s2["2. Terminal in the browser"]
+  s3["3. Code order in the chat"]
+  s4["4. Take the commits"]
+  s5{{"5. Only allowed files?"}}
+  s6{{"6. Quick test green?"}}
+  s7["7. Install like an update"]
+  s8["8. Hand to GitHub"]
+  s9(["9. A person reviews"])
   s1 --> s2
-  s2 -->|yes| s3
+  s2 --> s3
   s3 --> s4
   s4 --> s5
   s5 -->|yes| s6
-  s6 -->|no| s7
+  s6 -->|yes| s7
   s7 --> s8
   s8 --> s9
-  s9 --> s10
-  s2x(["Refused with a fixed reason"])
-  s2 -->|no| s2x
-  s5x(["Code copy missing"])
+  s5x(["Refused with a fixed reason"])
   s5 -->|no| s5x
-  s6 -.->|yes| s8
+  s6x(["Stays at the old state"])
+  s6 -->|no| s6x
 ```
 
-1. <a id="kn-werkstatt-s1"></a>**Order or night rule**: On the page Status → Workshop an admin taps "Test everything", "Look into a problem", "Try a repair" or "Measure the language model" (werkstattseite.auftrag_geben; the three with the language model need the second-step code). "Test only the red ones again" names only the result; werkstattseite.nachtest_namen takes the names from the kept result, never from the page. With "Test every night" on, werkstattseite.nacht_art starts a test run in the first 5 hours after the set hour, and a code measurement after a model switch. The tile "Probe attacks" (its own switch Angriffsprobe) stays in the panel: angriffsprobe.lauf asks the language model once per case of the attack self-test and only counts whether it would have followed the hidden order; no tool runs, only numbers are kept.
-2. <a id="kn-werkstatt-s2"></a>**Fixed rules met?**: werkstatt.pruefen takes only a known kind, nothing runs yet, OpenCode and the own language model are there where the kind needs them. The admin's text is cleaned and fenced: it only describes the problem. "Red tests again" takes only test names, each once, at most 30.
-3. <a id="kn-werkstatt-s3"></a>**Wish to root**: The panel writes a wish and may start only the fixed unit speech-spark-werkstatt through sudo. werkstatt.wunsch_nehmen reads it as root exactly once and checks everything again.
-4. <a id="kn-werkstatt-s4"></a>**Sandbox**: werkstatt.sandbox starts the order with systemd-run as the user spark-werkstatt: only its own folder is writable, the Spark's data, settings and keys are invisible, network only to this computer and there, by nftables, only to the LLM-Tor (it checks the key) and the free ports of its own tests, never an engine or the panel; without this firewall no order starts. A memory and time limit per kind (werkstatt.GRENZE_S).
-5. <a id="kn-werkstatt-s5"></a>**Copy of the code made?**: werkstatt.kopie clones the installer's clone, never from GitHub. Because root owns it, werkstatt.git_umgebung names exactly this folder as safe in the sandbox's own git file.
-6. <a id="kn-werkstatt-s6"></a>**Only tests?**: Test everything and "Red tests again" need neither OpenCode nor the language model; they go straight to the tests.
-7. <a id="kn-werkstatt-s7"></a>**OpenCode with fixed rights**: werkstatt.rechte: diagnosis only reads, repair may change files of the copy and start the self-tests; no web, no git push, every other command refused. OpenCode asks the language model through the LLM-Tor at the very back of the line, so conversations go first.
-8. <a id="kn-werkstatt-s8"></a>**Self-tests**: werkstatt.testlauf runs the copy's self-tests like GitHub; whatever turns green on the second try counts as wobbly. Skipped tests (no browser in the copy) count as not run, never as green. For "Red tests again" werkstatt.namen_testen runs each named test alone in its own process: green now, still red or not run.
-9. <a id="kn-werkstatt-s9"></a>**Result as data**: werkstatt.pruefe_ergebnis takes only known fields, numbers in range and words from fixed lists; a patch over 200000 characters is cut. The page shows everything as text only, with fixed sentences on what the result means and what can come next.
-10. <a id="kn-werkstatt-s10"></a>**The admin decides**: The admin hands the patch to a Claude thread or a person; the workshop never installs or pushes anything. Develop on the Pi is different (OpenCode in the panel computer's terminal, user spark-dev): "sudo speech-spark lokal einspielen" takes its commits (entwickeln.vorbereiten), allows only files the service user runs (entwickeln.pfade_pruefen), tests them in a sandbox without network (entwickeln.sandbox) and installs them like an update, never run as root. An update puts them on the new version with entwickeln.aufsetzen; when that does not fit, the running version stays; what is on main by then drops out. Way A (its own switch "Hand to GitHub"): sudo speech-spark lokal an-github also takes the branch only as a bundle (entwickeln.an_github), never lets .github, links or submodules through (entwickeln.pfade_github) and pushes it as root with a deploy key of its own only to opencode/<thema> (entwickeln.ziel_ref: never main, never forced), over ssh with GitHub's pinned host key (entwickeln.GH_HOSTKEY); spark-dev stays without the internet. Without network the order waits. A Claude thread reviews the branch and brings it onto main. Status → Workshop → Develop shows all this with buttons; there the tab Terminal (its own switch) opens a shell as spark-dev in the browser: a ticket for 30 s after a fresh code, bound to the sign-in and the address; the panel only runs root's fixed program /usr/local/bin/spark-dev-terminal without arguments, which starts as spark-dev in a sealed unit (entwickeln.terminal_befehl) and opens OpenCode there at once, a fixed script with nothing from outside (entwickeln.TERM_START); after OpenCode a shell stays; one session (entwickelnseite.Terminal), it ends after 3600 s without input, after 28800 s, on signing out and on the emergency stop. Code order in the chat (its own switch): codeauftrag.offer offers the tool code_auftrag only to an admin in the typed chat of the panel and the apps (codeauftrag.CLIENTS); the goal (at most 500 characters) is only data for OpenCode. root (entwickeln.auftrag_lauf) lets OpenCode work once as spark-dev on a branch of its own opencode/auftrag-<n> (at most 1800 s); the card shows the proposal, installing and handing to GitHub only go on the page with a fresh code.
+1. <a id="kn-entwickeln-s1"></a>**Terminal as spark-dev**: The panel only runs root's fixed program /usr/local/bin/spark-dev-terminal without arguments; it starts as spark-dev in a sealed unit (entwickeln.terminal_befehl) and opens OpenCode there at once, a fixed script with nothing from outside (entwickeln.TERM_START); after that a shell stays.
+2. <a id="kn-entwickeln-s2"></a>**Terminal in the browser**: Under Status → Develop the tab Terminal (its own switch) opens the shell in the browser: a ticket after a fresh code, bound to the sign-in and the address; one session (entwickelnseite.Terminal), it ends after 3600 s without input, after 28800 s, on signing out and on the emergency stop.
+3. <a id="kn-entwickeln-s3"></a>**Code order in the chat**: Its own switch: codeauftrag.offer offers the tool code_auftrag only to an admin in the typed chat of the panel and the apps (codeauftrag.CLIENTS); the goal is only data for OpenCode. root (entwickeln.auftrag_lauf) lets OpenCode work once as spark-dev on a branch of its own opencode/auftrag-<n>, at most 1800 s; the card shows the proposal.
+4. <a id="kn-entwickeln-s4"></a>**Take the commits**: "sudo speech-spark lokal einspielen" or the button on the page (only with a fresh code) takes spark-dev's commits as a bundle (entwickeln.vorbereiten).
+5. <a id="kn-entwickeln-s5"></a>**Only allowed files?**: entwickeln.pfade_pruefen allows only files the service user runs, never root's installer or units.
+6. <a id="kn-entwickeln-s6"></a>**Quick test green?**: entwickeln.sandbox runs the copy's self-tests without network and without data.
+7. <a id="kn-entwickeln-s7"></a>**Install like an update**: The new state runs like an update, never as root. A later update puts the commits onto the new version with entwickeln.aufsetzen; when that does not fit, the running version stays.
+8. <a id="kn-entwickeln-s8"></a>**Hand to GitHub**: Its own switch: sudo speech-spark lokal an-github takes the branch as a bundle (entwickeln.an_github), never lets .github, links or submodules through (entwickeln.pfade_github) and pushes it as root with a deploy key of its own only to opencode/<thema> (entwickeln.ziel_ref: never main, never forced), over ssh with GitHub's pinned host key (entwickeln.GH_HOSTKEY); spark-dev stays without the internet.
+9. <a id="kn-entwickeln-s9"></a>**A person reviews**: A Claude thread or a person reviews the branch and brings it onto main; the panel never pushes to main by itself.
 
-**Examples:** Test run at night: Green, red and wobbly show under Status → Workshop. · Red tests again: Each red test alone: green now or still red. · Propose a repair: A patch with its test result to look at. · No own language model: Refused before anything starts.
+**Examples:** Install locally: The new state runs. · Test red: Nothing installed. · Code order to GitHub: A branch to review.
 
 #### Numbers (from the code)
 
-- **600 s** a wish may be old ([step 3](#kn-werkstatt-s3))
-- **2000** characters at most in an order ([step 2](#kn-werkstatt-s2))
-- **4** parts of the test run at once ([step 8](#kn-werkstatt-s8))
-- **30** test names at most per result and "again" ([step 2](#kn-werkstatt-s2))
-- **20** results are kept ([step 9](#kn-werkstatt-s9))
-- **200000** characters of a patch, more is cut ([step 9](#kn-werkstatt-s9))
-- **5 h** after the hour the night may start ([step 1](#kn-werkstatt-s1))
-- **30 s** a ticket of the terminal counts ([step 10](#kn-werkstatt-s10))
-- **3600 s** without input, then the terminal ends ([step 10](#kn-werkstatt-s10))
-- **28800 s** a session of the terminal lasts at most ([step 10](#kn-werkstatt-s10))
-- **500** characters at most in a code order's goal ([step 10](#kn-werkstatt-s10))
-- **1800 s** OpenCode works at most on a code order ([step 10](#kn-werkstatt-s10))
+- **30 s** a ticket of the terminal counts ([step 2](#kn-entwickeln-s2))
+- **3600 s** without input, then the terminal ends ([step 2](#kn-entwickeln-s2))
+- **28800 s** a session of the terminal lasts at most ([step 2](#kn-entwickeln-s2))
+- **500** characters at most in a code order's goal ([step 3](#kn-entwickeln-s3))
+- **1800 s** OpenCode works at most on a code order ([step 3](#kn-entwickeln-s3))
 
 #### Settings
 
-- On the model computer once sudo ./install.sh --werkstatt (OpenCode with a pinned version and checksum).
-- Features → Workshop: on and off, "Test every night" with the start hour.
-- Status → Workshop: start the four orders, look at results, red tests again, copy for Claude, delete.
-- Develop on the Pi: on the panel computer once sudo ./install.sh --entwickeln, then Features → Develop on the Pi on; install under Status → Workshop → Develop or with sudo speech-spark lokal einspielen (zurueck, verwerfen, status).
-- Terminal in the browser: Features → Develop on the Pi → Terminal in the browser on, then Status → Workshop → Develop, tab Terminal (fresh code, second sign-in step).
+- On this computer once sudo ./install.sh --entwickeln, then Features → Develop on the Pi on; install under Status → Develop or with sudo speech-spark lokal einspielen (zurueck, verwerfen, status).
+- Terminal in the browser: Features → Develop on the Pi → Terminal in the browser on, then Status → Develop, tab Terminal (fresh code, second sign-in step).
 - Hand to GitHub: sudo speech-spark entwickeln github-schluessel neu, add the line on GitHub as a deploy key with write access, protect main with a ruleset, then Features → Develop on the Pi → Hand to GitHub on; hand over with sudo speech-spark lokal an-github <thema>.
 
 #### What you see
 
-- Status → Workshop → Develop: local changes with commits, branches on GitHub with their test state, settings, the course and the terminal; Live counts open terminals, never input or output.
-- Status → Workshop: the history on the left, one result on the right with big numbers, what it means (such as "What does red mean?"), the red tests by area, the answer or patch and the next steps.
-- Status → Live, Monitoring and the control centre: part "Workshop" with kind and status, never contents.
+- Status → Develop: local changes with commits, branches on GitHub with their test state, settings, the course and the terminal; Live counts open terminals, never input or output.
 - Status → Live: part "Entwickeln" with "lokale Änderungen: N" and the last fixed reason of a refusal; sudo speech-spark lokal status shows the same in the terminal.
 - sudo speech-spark lokal zweige: the branches handed to GitHub with link and the state of GitHub's tests; on top of the admin pages the hint "Gib den Zweig opencode/<thema> einem Claude-Thread zum Prüfen".
 
 #### In the code
 
-- `app/panel/werkstattseite.py` `auftrag_geben`: order from the panel ([step 1](#kn-werkstatt-s1))
-- `app/panel/werkstattseite.py` `nacht_art`: fixed night rule ([step 1](#kn-werkstatt-s1))
-- `app/werkstatt.py` `pruefen`: fixed rules of an order ([step 2](#kn-werkstatt-s2))
-- `app/werkstatt.py` `wunsch_nehmen`: root takes the wish once ([step 3](#kn-werkstatt-s3))
-- `app/werkstatt.py` `sandbox`: limits of the sandbox ([step 4](#kn-werkstatt-s4))
-- `app/werkstatt.py` `kopie`: copy from the installer's clone ([step 5](#kn-werkstatt-s5))
-- `app/werkstatt.py` `git_umgebung`: only this clone counts as safe ([step 5](#kn-werkstatt-s5))
-- `app/werkstatt.py` `rechte`: OpenCode's rights ([step 7](#kn-werkstatt-s7))
-- `app/werkstatt.py` `testlauf`: self-tests in parts ([step 8](#kn-werkstatt-s8))
-- `app/werkstatt.py` `namen_testen`: red tests alone again ([step 8](#kn-werkstatt-s8))
-- `app/panel/werkstattseite.py` `nachtest_namen`: names only from the result ([step 1](#kn-werkstatt-s1))
-- `app/werkstatt.py` `pruefe_ergebnis`: result as data ([step 9](#kn-werkstatt-s9))
-- `app/entwickeln.py` `vorbereiten`: take, check and test local changes ([step 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `pfade_pruefen`: only files the service user runs ([step 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `sandbox`: limits of the quick test ([step 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `aufsetzen`: local commits onto the new version ([step 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `an_github`: way A: branch as a bundle, root pushes ([step 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `ziel_ref`: only opencode/<thema>, never main ([step 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `pfade_github`: never .github, no link, no submodule ([step 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `GH_HOSTKEY`: GitHub's pinned host key ([step 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `terminal_befehl`: terminal as spark-dev, sealed ([step 10](#kn-werkstatt-s10))
-- `app/panel/entwickelnseite.py` `Terminal`: one session in the browser, limits ([step 10](#kn-werkstatt-s10))
-- `app/panel/codeauftrag.py` `offer`: code order only admins and typed ([step 10](#kn-werkstatt-s10))
-- `app/panel/codeauftrag.py` `CLIENTS`: only the chat of panel and apps ([step 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `auftrag_lauf`: root: OpenCode once on its own branch ([step 10](#kn-werkstatt-s10))
+- `app/entwickeln.py` `terminal_befehl`: terminal as spark-dev, sealed ([step 1](#kn-entwickeln-s1))
+- `app/panel/entwickelnseite.py` `Terminal`: one session in the browser, limits ([step 2](#kn-entwickeln-s2))
+- `app/panel/codeauftrag.py` `offer`: code order only admins and typed ([step 3](#kn-entwickeln-s3))
+- `app/panel/codeauftrag.py` `CLIENTS`: only the chat of panel and apps ([step 3](#kn-entwickeln-s3))
+- `app/entwickeln.py` `auftrag_lauf`: root: OpenCode once on its own branch ([step 3](#kn-entwickeln-s3))
+- `app/entwickeln.py` `vorbereiten`: take, check and test local changes ([step 4](#kn-entwickeln-s4))
+- `app/entwickeln.py` `pfade_pruefen`: only files the service user runs ([step 5](#kn-entwickeln-s5))
+- `app/entwickeln.py` `sandbox`: limits of the quick test ([step 6](#kn-entwickeln-s6))
+- `app/entwickeln.py` `aufsetzen`: local commits onto the new version ([step 7](#kn-entwickeln-s7))
+- `app/entwickeln.py` `an_github`: branch as a bundle, root pushes ([step 8](#kn-entwickeln-s8))
+- `app/entwickeln.py` `ziel_ref`: only opencode/<thema>, never main ([step 8](#kn-entwickeln-s8))
+- `app/entwickeln.py` `pfade_github`: never .github, no link, no submodule ([step 8](#kn-entwickeln-s8))
+- `app/entwickeln.py` `GH_HOSTKEY`: GitHub's pinned host key ([step 8](#kn-entwickeln-s8))
 
-Self-tests: `test_werkstatt`, `test_entwickeln`, `test_codeauftrag`
+Self-tests: `test_entwickeln`, `test_codeauftrag`
 
 ### Mail and contacts
 
@@ -4492,7 +4291,7 @@ flowchart TD
 4. <a id="kn-fernzugang-s4"></a>**Ticket for the window**: „Shell“ hands out a one-time ticket (fernzugang.admin_session) that opens exactly one web terminal for 30 seconds (fernzugang.terminal_ws); at most 8 sessions at once. Each one is a tab; side by side, 2 × 2 or as an overview only the page shows several at once, on the panel each stays on its own. „Send to all“ (fernzugang.admin_alle, own switch, off) writes one checked line into several shells of the own login.
 5. <a id="kn-fernzugang-s5"></a>**Another host key?**: If the server shows another host key than at pairing, there is no connection (fernzugang.hostkey_wrong); after a reinstall remove and pair again.
 6. <a id="kn-fernzugang-s6"></a>**Shell, files, screen**: SSH runs through the anchor's channel; if the window drops, the shell waits 120 seconds. A heartbeat every 5 seconds measures round trip and rate; output waits for the window in at most 32 pieces, then SSH slows the server (backpressure). Files through SFTP in the same connection (ferndateien.listing; the page quietly reads the shown folder again on a beat, which never counts as use, so idle ends it all the same), downloads with a one-time link for 60 seconds; big files in pieces of 8 MB MB with a SHA-256 per piece (ferngross.upload_piece). As root or another user only when the server itself gave it free (sudoers only for its sftp-server with -R) and the admin switched it on per system (fernals.choose); writing with a fresh code. The screen goes through guacd on 127.0.0.1 only (fernbild.GUACD), at most 15 pictures a second; the Spark builds guacd 1.6.0 itself from Apache's source, pinned with SHA-256 (fernbild.dienst tells the page why it is missing). On Windows the anchor from 1.10.0 on (fernbild.ANKER_WIN) sets up TightVNC on 127.0.0.1 only, pinned with SHA-256 and signature; the panel takes that kind only from a Windows anchor (fernbild.anchor_screen). The assistant (fernzugang.admin_help) asks only the own model and suggests, nothing is typed by itself. Notes per system are stored sealed, 10 versions stay; the model reads them only when ticked (fernnotiz.fuer_modell). Folders only order the list (fernordner.view), at most 30; rights stay per system. Web services come through the tunnel door on port 31090, an origin of its own, never the panel's (fernweb.verbindung): without the panel's cookies and without sign-in, each service's cookies apart, only the panel may embed it. Targets only by fixed rules (fernweb.ziel_ok), which the anchor checks again itself: 127.0.0.1 there and the system's own addresses that only the anchor itself reports (fernweb.eigen_von), private addresses only with „Netz dahinter“, never the Spark's networks. Unlike the shell this is not SSH end to end but goes through the anchor's TLS line with a pinned certificate; at most 4 tunnels with 8 connections each and backpressure. sshTermy as jump host (fernsshtermy.kanal, own switch, off): sshTermy on an admin's computer speaks SSH end to end with the server, the panel only passes bytes through the anchor; only the admin pairs, in the browser with a fresh code (fernsshtermy.admin_koppeln), at most 5 devices, every route checks switch, kill switch, key, role and unlock (fernsshtermy._pruefen); a channel ends when idle, at the latest after 12 hours. Only root adds the keys on the server, the anchor reports only their fingerprints (fernsshtermy.anker_schluessel).
-7. <a id="kn-fernzugang-s7"></a>**Spontaneous help**: A help (spontanhilfe.admin_new) gives a number for 10 minutes, after 5 wrong ones it is dead. The screen goes by WebRTC directly between the two browsers, on the way through TURN on tars; the panel only connects them. Control (spontansteuern.program_ws) goes through the program SparkHilfe with a one-time key for 10 minutes; pictures and inputs then pass through the panel. Only GitHub builds the program; the Spark fetches it daily from the release (spontansteuern.fetch), only with a matching signature, size and SHA-256, and hands it out only from its store. On Linux X11 there is no file: the page shows the anchor's line without a secret (spontansteuern._zeile), the person pastes the key in the terminal; the program sends PNG pictures. On a Mac only with Developer ID and notarization; the Spark keeps the zip only without parts outside the app and with the ticket (spontansteuern.mac_teile) and packs it anew in memory for every help, with address and key in the app's name (spontansteuern.mac_zip). Number and wrong keys count per address, file and program only after the right key per help (spontanhilfe.rate), since from outside everyone has the reverse proxy's address. The service watch expects only releases GitHub has (spontansteuern.erwartet), one part per release.
+7. <a id="kn-fernzugang-s7"></a>**Spontaneous help**: A help (spontanhilfe.admin_new) gives a number for 10 minutes, after 5 wrong ones it is dead. The screen goes by WebRTC directly between the two browsers, on the way through a TURN server; the panel only connects them. Control (spontansteuern.program_ws) goes through the program SparkHilfe with a one-time key for 10 minutes; pictures and inputs then pass through the panel. Only GitHub builds the program; the Spark fetches it daily from the release (spontansteuern.fetch), only with a matching signature, size and SHA-256, and hands it out only from its store. On Linux X11 there is no file: the page shows the anchor's line without a secret (spontansteuern._zeile), the person pastes the key in the terminal; the program sends PNG pictures. On a Mac only with Developer ID and notarization; the Spark keeps the zip only without parts outside the app and with the ticket (spontansteuern.mac_teile) and packs it anew in memory for every help, with address and key in the app's name (spontansteuern.mac_zip). Number and wrong keys count per address, file and program only after the right key per help (spontanhilfe.rate), since from outside everyone has the reverse proxy's address. The service watch expects only releases GitHub has (spontansteuern.erwartet), one part per release.
 8. <a id="kn-fernzugang-s8"></a>**Logs and history**: Logs with fixed words and numbers only (fernzugang.log), the history only time, system, admin, kind and duration (fernzugang.verlauf_add). The kill switch closes every line (fernzugang.notaus_close).
 
 **Examples:** Open a shell: Unlocked, ticket, host key fits: the shell runs. · Server reinstalled: Another host key: no connection. · Page locked: Unlock with a code or passkey first.
@@ -4656,7 +4455,7 @@ flowchart TD
   s7 -->|no| s7x
 ```
 
-1. <a id="kn-journal-s1"></a>**A service writes a line**: Panel, ASR, TTS, engines and watchers write with print. systemd hands the line to the journal; every unit has LogNamespace=speech-spark.
+1. <a id="kn-journal-s1"></a>**A service writes a line**: Panel, emergency mode and watchers write with print. systemd hands the line to the journal; every unit has LogNamespace=speech-spark.
 2. <a id="kn-journal-s2"></a>**Fixed words and numbers**: Every line of the panel starts with a word from logfilter.AREAS (36 areas) and carries only fixed words and numbers. A profile appears there only through profiles.log_name: its name only with its consent, else „Profil“ and the end of its ID. test_log_luecken wants a line for every outcome of every action.
 3. <a id="kn-journal-s3"></a>**Detail on?**: For some areas the admin can switch on extra lines, at most 240 minutes. They too carry only numbers and decisions; a restart switches them off.
 4. <a id="kn-journal-s4"></a>**Polls quiet**: Successful status polls the panel makes every few seconds write no line.

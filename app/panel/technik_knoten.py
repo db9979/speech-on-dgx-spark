@@ -243,7 +243,7 @@ def _tokens(seg):
         for t in tokenize.generate_tokens(io.StringIO(text).readline):
             kind = tokenize.tok_name.get(t.type, "")
             # Python 3.12+ splits f-strings (and 3.14 t-strings) into pieces: rebuilt from the source as one string,
-            # like 3.11 reads them, so the fingerprint is the same on every Python version (tars, GitHub, threads)
+            # like 3.11 reads them, so the fingerprint is the same on every Python version (Pi, GitHub, threads)
             if kind.endswith("STRING_START"):
                 depth, begin = depth + 1, begin if depth else t.start
             elif kind.endswith("STRING_END") and depth:

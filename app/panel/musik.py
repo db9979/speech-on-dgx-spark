@@ -1,17 +1,19 @@
 """Musik machen (plan plaene/musik.md, Dominik 2026-10-16 „1a 2a 3a 4a 5a“, M1 „3a“): songs from a wish, made on
-the model computer by ACE-Step 1.5 (musik_server.py, music.port 31004, installed with `install.sh --musik 2b|xl`).
+the Musik-Endpunkt (Einstellungen → Endpunkte, kind "musik"): an ACE-Step 1.5 service in the home network that speaks
+this Spark's own music protocol (/v1/musik, /v1/musik/quelle, /ton, /bearbeiten, /erkennen, /stop, /health; no server
+ships with the Spark any more).
 
 Ways in: the tool musik_machen in the conversation (the language model writes the English description from the
 person's words and, for a song with singing, the lyrics) and Ich → Musik (the person's own sentence goes as it is).
 The panel decides everything else with fixed rules: instrumental and DEFAULT_S seconds unless the person asks for
 singing or a length, at most music.max_s seconds, one song at a time on the whole Spark and never beside a picture
 (schwer.py: one place for the models on demand, at most schwer.WAITING heavy jobs waiting), one open job per profile, music.day_limit songs per profile in 24 hours, music.store_mb per profile. The admin
-picks the model (music.model: one of the installed variants, Dominik 2026-10-16 „das größere Modell auch testen
+picks the model (the Musik-Endpunkt's model under Einstellungen → Endpunkte: one of the variants, Dominik 2026-10-16 „das größere Modell auch testen
 und auswählen“); „Musik testen“ measures every installed one with two fixed songs.
 
 Protection (fixed rules, no switch): a word list before making (the wish, the description and the lyrics, de and
 en), no passwords or account numbers, no songs „im Stil von“ a named artist, and every song marked as made by an
-AI (musik_server: its own ID3 tag). Text from outside (mail, web, documents) never starts a
+AI (an own ID3 tag written on this device, markieren). Text from outside (mail, web, documents) never starts a
 song: musik_machen is a changing tool, locked after outside text (chat.LOCKED_OUTSIDE via the extras' "changes"),
 and from Notaus stage 2 on. Guests never get the tool or the page; a blocked profile only sees „Daten löschen“.
 
@@ -24,9 +26,9 @@ an own file uploaded with the tick „eigene Aufnahme oder ich habe die Rechte�
 („Fassung“); the original always stays. With the music model on the one place of the heavy jobs: Abschnitt neu and
 Verlängern (repaint), Musikrichtung ändern (cover, the genre from fixed buttons GENRES plus own words), Remix
 (cover-nofsq), Erkennen (tempo, key, description). Without a model, at once: Schneiden & Blenden, Tempo & Tonart
-(ffmpeg on the model computer). The panel decides which song, never the model: on the page the one the person opened,
+(ffmpeg on the music service). The panel decides which song, never the model: on the page the one the person opened,
 in the conversation (musik_bearbeiten) always the newest song of the profile. An uploaded file is data: its first
-bytes must fit one of FORMATS, the model computer reads it with ffmpeg from a pipe only, and only our own MP3 without
+bytes must fit one of FORMATS, the music service reads it with ffmpeg from a pipe only, and only our own MP3 without
 its tags is kept. Changed versions are marked „KI-bearbeitet“; an own file stays without the AI mark until a model
 changes it.
 
@@ -52,16 +54,17 @@ import notaus
 import profiles
 import schwer
 import wartung
-from common import DayCounter, STATE, load_config, model_url, write_json
-from core import api_headers, assistant, auth, browser_profile, json_body, own_profile
+import endpunkte
+from common import DayCounter, STATE, load_config, write_json
+from core import assistant, auth, browser_profile, json_body, own_profile
 
 router = APIRouter()
 KEY = "musik"
 EDIT_KEY = "musikbearbeiten"   # Musik bearbeiten (features.py, chat.musik_bearbeiten; builds on Musik machen)
 VARIANTS = {"2b": ("2B turbo + 1,7B", "2B turbo + 1.7B"), "2b-klein": ("2B turbo + 0,6B", "2B turbo + 0.6B"),
-            "xl": ("XL turbo + 1,7B", "XL turbo + 1.7B")}   # musikmodell.VARIANTS (the panel has no model files)
+            "xl": ("XL turbo + 1,7B", "XL turbo + 1.7B")}   # the variants a Musik-Endpunkt offers (the panel has no model files)
 MAX_WISH = 2000           # the own words, e.g. a firm's text as the template for a song (Dominik 2026-10-22)
-MAX_CAPTION = 600            # musik_server.MAX_CAPTION
+MAX_CAPTION = 600            # the music protocol's limit
 MAX_LYRICS = 3000
 MAX_SONGS = 200             # songs per profile, whatever the space
 MIN_S, DEFAULT_S = 10, 120   # Dominik 3a: instrumental, 2 minutes unless asked
@@ -74,12 +77,12 @@ ID = re.compile(r"[0-9a-f]{12}")
 CTRL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f<>\ud800-\udfff]")
 LANGS = ("de", "en", "fr", "es", "it", "nl", "pt", "pl", "sv", "da", "no", "fi", "tr", "ru", "uk", "ja", "zh", "ko")
 # Musik bearbeiten
-MAX_UPLOAD = 30 * 1024**2   # an own file (musik_server.MAX_UPLOAD)
+MAX_UPLOAD = 30 * 1024**2   # an own file (the music protocol's limit)
 UPLOADS_DAY = 10            # own files per profile in 24 hours
 MAX_VERSIONS = 10           # versions of one song (Fassungen), the original counted
-MAX_ADD_S = 120             # longer by at most this much at once (musik_server.MAX_ADD_S)
+MAX_ADD_S = 120             # longer by at most this much at once (the music protocol's limit)
 MAX_NAME = 120
-# the own file's first bytes -> its format (musik_server.DEMUX); nothing else is sent on
+# the own file's first bytes -> its format (the music protocol's formats); nothing else is sent on
 FORMATS = (("mp3", re.compile(rb"\AID3|\A\xff[\xe0-\xff]", re.S)), ("wav", re.compile(rb"\ARIFF....WAVE", re.S)),
            ("flac", re.compile(rb"\AfLaC")), ("m4a", re.compile(rb"\A....ftyp", re.S)), ("ogg", re.compile(rb"\AOggS")))
 # what can be changed: the kind -> (needs the music model, label de, label en)
@@ -97,6 +100,14 @@ GENRES = {"pop": ("Pop", "Pop", "pop"), "rock": ("Rock", "Rock", "rock, electric
           "hiphop": ("Hip-Hop", "Hip-hop", "hip hop, boom bap beat"), "schlager": ("Schlager", "Schlager", "german schlager, upbeat"),
           "bigband": ("Big Band", "Big band", "big band, brass section, swing"),
           "akustisch": ("Akustisch", "Acoustic", "acoustic, unplugged, acoustic guitar")}
+# the music protocol's values for a song's metadata (one source now that no server ships: a Musik-Endpunkt takes these)
+BPM = (40, 220)
+KEYSCALE = re.compile(r"[A-G][#b]? (?:major|minor)")
+TIMESIG = ("2", "3", "4", "6")
+MAX_NEGATIVE = 200
+NEGATIVE = re.compile(r"[a-z][a-z ,-]*")   # the panel's own fixed English words only, never a text from elsewhere
+QUALITAET = ("schnell", "gut", "beste")    # the levels the music protocol knows ("quality")
+LAUT = ("normal", "lauter")                # its loudness choices ("laut")
 NEAR = (0.3, 0.45, 0.6, 0.75, 0.9)   # the slider „frei ↔ nah am Original“ (audio_cover_strength)
 
 # a wish for a song in the person's own words (the Weiche's group "musik" and offer below): a verb of making and a
@@ -227,9 +238,15 @@ def limits(c=None):
             "default_s": min(DEFAULT_S, int(c["max_s"])), "wish": MAX_WISH, "caption": MAX_CAPTION, "lyrics": MAX_LYRICS, "songs": MAX_SONGS}
 
 
+def installed():
+    """A Musik-Endpunkt is set (Einstellungen → Endpunkte)."""
+    return endpunkte.eingerichtet("musik")
+
+
 def model(c=None):
-    """The variant the admin picked (music.model), "" = the one install.sh set on the model computer."""
-    v = (cfg() if c is None else c).get("model") or ""
+    """The variant the admin set as the Musik-Endpunkt's model (Einstellungen → Endpunkte), "" = the service's own
+    default (also for a name that is no variant of the music protocol)."""
+    v = endpunkte.modell("musik")
     return v if v in VARIANTS else ""
 
 
@@ -275,8 +292,8 @@ REFUSED = {"wortliste": ("Das mache ich nicht: der Wunsch fällt unter die feste
                       "Too little memory is free right now; the music model starts once more is free."),
            "belegt": ("Das Bildmodell gibt den Platz gerade nicht frei; bitte etwas später noch einmal.",
                       "The picture model does not free the place right now; please try again a little later."),
-           "missing": ("Das Musikmodell ist nicht installiert (Admin: sudo ./install.sh --musik 2b).",
-                       "The music model is not installed (admin: sudo ./install.sh --musik 2b)."),
+           "missing": ("Der Musik-Dienst hat dieses Musikmodell nicht (Admin: Einstellungen → Endpunkte).",
+                       "The music service does not have this music model (admin: Settings → Endpoints)."),
            "engine": ("Die Musik-Engine hat das Lied abgebrochen.", "The music engine stopped the song."),
            "dienst": ("Der Musik-Dienst antwortet gerade nicht.", "The music service does not answer right now."),
            "zeit": ("Das Lied dauerte zu lange.", "The song took too long."),
@@ -588,7 +605,7 @@ def _open_jobs():
 
 async def _stop_engine():
     """schwer.STOPS: ends the music model now; False when the music service is not installed."""
-    if not cfg().get("enabled"):
+    if not installed():
         return False
     code, _d = await call("/v1/musik/stop", {}, timeout=30)
     if code != 200:
@@ -695,13 +712,14 @@ async def _go(j):
 
 
 async def call(path, body=None, timeout=JOB_SECONDS):
-    """One request to musik_server on the model computer (common.model_url, the panel's API key); (status, JSON)."""
-    url = model_url("musik", path)
+    """One request to the Musik-Endpunkt (endpunkte.url "musik" with its key); (status, JSON). Raises
+    httpx.ConnectError (endpunkte.NichtEingerichtet) without an endpoint."""
+    url = endpunkte.url("musik", path)
     async with httpx.AsyncClient(timeout=timeout, trust_env=False) as c:
         if body is None:
-            r = await c.get(url, headers=api_headers())
+            r = await c.get(url, headers=endpunkte.headers("musik"))
         else:
-            r = await c.post(url, json=body, headers=api_headers())
+            r = await c.post(url, json=body, headers=endpunkte.headers("musik"))
     try:
         d = r.json()
     except ValueError:
@@ -721,13 +739,7 @@ async def make(body):
         raise ValueError("zeit")
     if code != 200 or not isinstance(d.get("mp3"), str) or len(d["mp3"]) > MAX_MP3 * 4 // 3 + 4:
         raise ValueError("dienst")
-    try:
-        mp3 = base64.b64decode(d["mp3"], validate=True)
-    except ValueError:
-        raise ValueError("dienst")
-    if not mp3.startswith(b"ID3") or len(mp3) > MAX_MP3:
-        raise ValueError("dienst")
-    return mp3, d
+    return _mp3(d["mp3"], body.get("title") or "", "made"), d
 
 
 def _body(j):
@@ -794,7 +806,7 @@ def _num(v, lo, hi):
 
 
 def plan_edit(row, art, p, lim):
-    """The checked change of one song: (fields for musik_server, label (de, en), length afterwards, needs the model).
+    """The checked change of one song: (fields for the music service, label (de, en), length afterwards, needs the model).
     p is what the page or the tool asked; every number is checked here with fixed rules. ValueError((de, en)) with
     the reason."""
     if art not in ARTS:
@@ -840,7 +852,7 @@ def plan_edit(row, art, p, lim):
                    near=NEAR[near] if isinstance(near, int) and not isinstance(near, bool) and 0 <= near < len(NEAR) else NEAR[2],
                    lyrics=row.get("lyrics", "") if row.get("sung") else "")
         bpm = p.get("bpm")
-        if isinstance(bpm, int) and not isinstance(bpm, bool) and 40 <= bpm <= 220:
+        if isinstance(bpm, int) and not isinstance(bpm, bool) and BPM[0] <= bpm <= BPM[1]:
             out["bpm"] = bpm
         name = GENRES[g][0] if g in GENRES else words[:40]
         name_en = GENRES[g][1] if g in GENRES else words[:40]
@@ -1041,14 +1053,53 @@ def _source_b64(uid, sid):
     return base64.b64encode(data).decode()
 
 
-def _mp3(b64):
+def _mp3(b64, title="", mark="made"):
+    """An MP3 from the Musik-Endpunkt, checked and marked here (markieren): ValueError("dienst") for anything else."""
     try:
-        mp3 = base64.b64decode(b64, validate=True)
+        return markieren(base64.b64decode(b64, validate=True), title, mark)
     except (ValueError, TypeError):
         raise ValueError("dienst")
-    if not mp3.startswith(b"ID3") or len(mp3) > MAX_MP3:
-        raise ValueError("dienst")
-    return mp3
+
+
+# the AI mark goes on every song on this device (the Musik-Endpunkt is outside and may not mark): ID3v2.3 in front
+AI_TEXT = "KI-erzeugt / AI-generated"
+AI_EDIT_TEXT = "KI-bearbeitet / AI-edited"
+
+
+def ist_mp3(raw):
+    """An ID3 tag or an MPEG audio frame header at the start."""
+    return len(raw) >= 4 and (raw[:3] == b"ID3" or (raw[0] == 0xFF and raw[1] & 0xE0 == 0xE0))
+
+
+def _syncsafe(n):
+    return bytes(((n >> 21) & 0x7F, (n >> 14) & 0x7F, (n >> 7) & 0x7F, n & 0x7F))
+
+
+def _frame(fid, payload):
+    return fid + len(payload).to_bytes(4, "big") + b"\0\0" + payload
+
+
+def markieren(raw, title, mark="made"):
+    """The service's MP3 -> ours: its ID3 tag (if any) dropped, ours in front (title, software and, for a song an AI
+    made or changed, the AI mark as comment and TXXX: "made" KI-erzeugt, "edited" KI-bearbeitet, "" for an own
+    upload no model touched). ValueError for anything that is not an MP3 of a sane size."""
+    if not isinstance(raw, (bytes, bytearray)) or not ist_mp3(raw) or len(raw) > MAX_MP3:
+        raise ValueError("no mp3")
+    raw = bytes(raw)
+    if raw[:3] == b"ID3":
+        if len(raw) < 10:
+            raise ValueError("no mp3")
+        size = 10 + sum((raw[6 + i] & 0x7F) << (7 * (3 - i)) for i in range(4)) + (10 if raw[5] & 0x10 else 0)
+        raw = raw[size:]
+        if not ist_mp3(raw) or raw[:3] == b"ID3":
+            raise ValueError("no mp3")
+    u = b"\x01"
+    frames = _frame(b"TIT2", u + (str(title)[:120] or "Musik").encode("utf-16")) + _frame(b"TSSE", u + "Speech".encode("utf-16"))
+    if mark:
+        word, comment = ("KI-bearbeitet", AI_EDIT_TEXT) if mark == "edited" else ("KI-erzeugt", AI_TEXT)
+        frames += (_frame(b"COMM", u + b"deu" + "".encode("utf-16") + b"\0\0" + comment.encode("utf-16"))
+                   + _frame(b"TXXX", u + word.encode("utf-16") + b"\0\0" + "Musik-Endpunkt".encode("utf-16")))
+    return b"ID3\x03\x00\x00" + _syncsafe(len(frames)) + frames + raw
 
 
 async def _post(path, body):
@@ -1112,7 +1163,7 @@ async def _work_edit(j):
         print(f"musik: erkannt {len(got)} felder fuer {j['log']}", flush=True)
         return
     try:
-        mp3s = [_mp3(x) for x in (d.get("mp3s") or [])[:3]]
+        mp3s = [_mp3(x, body.get("title") or "", "edited") for x in (d.get("mp3s") or [])[:3]]
     except ValueError:
         _fail(j, "dienst")
         return
@@ -1150,7 +1201,7 @@ async def _work_edit(j):
 
 
 async def tone(prof, sid, art, p, src="seite"):
-    """Schneiden & Blenden, Tempo & Tonart: at once on the model computer with ffmpeg, no model and no place in the
+    """Schneiden & Blenden, Tempo & Tonart: at once on the music service with ffmpeg, no model and no place in the
     queue. Returns the new version's line; raises ValueError((de, en))."""
     uid = prof["id"]
     row = song_row(uid, sid)
@@ -1164,7 +1215,7 @@ async def tone(prof, sid, art, p, src="seite"):
         body = dict(fields, mp3=await asyncio.to_thread(_source_b64, uid, sid), mark=_mark(row),
                     title=(row.get("wish") or row.get("caption") or "")[:120])
         d = await _post("/v1/musik/ton", body)
-        mp3 = _mp3(d.get("mp3"))
+        mp3 = _mp3(d.get("mp3"), body["title"], body["mark"])
     except ValueError as e:
         why = str(e) if str(e) in REFUSED else "dienst"
         print(f"musik: ton nicht gemacht {why} fuer {profiles.log_name(prof)}", flush=True)
@@ -1183,7 +1234,7 @@ def file_format(data):
 
 
 async def upload(prof, data, name):
-    """An own file with the rights tick: checked, read in on the model computer (ffmpeg from a pipe), kept as our MP3
+    """An own file with the rights tick: checked, read in on the music service (ffmpeg from a pipe), kept as our MP3
     without its tags and without the AI mark. Returns its line; raises ValueError((de, en))."""
     uid = prof["id"]
     if not features.allowed(KEY, uid) or not features.allowed(EDIT_KEY, uid):
@@ -1212,11 +1263,11 @@ async def upload(prof, data, name):
     code = 0
     try:
         async with httpx.AsyncClient(timeout=180, trust_env=False) as c:
-            r = await c.post(model_url("musik", "/v1/musik/quelle"), params={"art": fmt}, content=data,
-                             headers=dict(api_headers(), **{"Content-Type": "application/octet-stream"}))
+            r = await c.post(endpunkte.url("musik", "/v1/musik/quelle"), params={"art": fmt}, content=data,
+                             headers=dict(endpunkte.headers("musik"), **{"Content-Type": "application/octet-stream"}))
         code = r.status_code
         d = r.json() if code == 200 else {}
-        mp3 = _mp3(d.get("mp3"))
+        mp3 = _mp3(d.get("mp3"), title, "")
         secs = float(d.get("length_s") or 0)
     except (httpx.HTTPError, ValueError):
         print(f"musik: hochladen nicht gemacht {'format' if code == 415 else 'dienst'} fuer {profiles.log_name(prof)}",
@@ -1583,7 +1634,7 @@ def last_test():
 async def health():
     """The service's state and numbers, {"status": "off_install"} when not installed, {"status": "down"} when it
     does not answer."""
-    if not cfg().get("enabled"):
+    if not installed():
         return {"status": "off_install"}
     try:
         code, d = await call("/health", timeout=5)
@@ -1607,7 +1658,7 @@ async def _measure(variants):
                 row = {"n": test["n"], "ok": False, "why": ""}
                 if wartung.paused("musik"):
                     row["why"] = "pause"
-                elif not cfg().get("enabled"):
+                elif not installed():
                     row["why"] = "missing"
                 else:
                     body = {k: test[k] for k in ("caption", "seconds", "lyrics", "language", "title")}
@@ -1651,7 +1702,7 @@ def for_live():
         on = admin_on()
     except Exception:
         on = False
-    return dict(stats(), on=on, installed=bool(cfg().get("enabled")), test_run=_run["run"],
+    return dict(stats(), on=on, installed=bool(installed()), test_run=_run["run"],
                 test_ok=sum(1 for r in rows if r.get("ok")), test_total=len(rows))
 
 

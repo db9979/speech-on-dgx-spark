@@ -33,6 +33,7 @@ import re
 import threading
 import time
 
+import sprachweg
 from common import STATE, ist_pistimme
 
 BRIDGE_S = 6.0          # seconds after the question without any sound of the answer: the second sentence
@@ -733,23 +734,13 @@ def later(coro):
 async def _record(c, url, headers, body):
     """One sentence through the TTS (stream, PCM): the bytes or None."""
     pcm = b""
-    async with c.stream("POST", url, json=dict(body, stream=True, response_format="pcm"), headers=headers) as r:
+    async with c.stream("POST", url, json=body, headers=headers) as r:
         if r.status_code != 200:
             return None
-        async for line in r.aiter_lines():
-            if not line.startswith("data:"):
-                continue
-            try:
-                ev = json.loads(line[5:])
-            except ValueError:
-                continue
-            if ev.get("type") == "speech.audio.delta" and ev.get("audio"):
-                try:
-                    pcm += base64.b64decode(ev["audio"])
-                except ValueError:
-                    return None
-                if len(pcm) > MAX_CLIP_BYTES:
-                    return None
+        async for part in sprachweg.pcm(r):
+            pcm += part
+            if len(pcm) > MAX_CLIP_BYTES:
+                return None
     return pcm or None
 
 
@@ -758,9 +749,8 @@ async def record_missing(url, headers, tts_body, lang, texts=None, sleep=asyncio
     nobody spoke for vorrang.GRACE seconds, asks the TTS with the lowest stage so a person's request goes first, and
     stops as soon as an answer streams again; the rest follows after the next answer that misses one)."""
     import httpx
-    import stufe
     import vorrang
-    if ist_pistimme(url):   # the Pi-Stimme: never kept as this voice's clip
+    if not url or ist_pistimme(url):   # no Sprachausgabe endpoint, or the Pi-Stimme: never kept as this voice's clip
         return 0
     texts = texts or all_texts(lang == "English", name)
     todo = []
@@ -773,8 +763,7 @@ async def record_missing(url, headers, tts_body, lang, texts=None, sleep=asyncio
     if not todo:
         return 0
     made = 0
-    body = {x: tts_body[x] for x in ("voice", "speed", "instructions") if tts_body.get(x)}
-    hdrs = dict(headers, **stufe.headers("hinten"))
+    hdrs = sprachweg.tts_kopf("hinten")   # (the stage only ever reaches this device's stand-in)
     try:
         await vorrang.quiet("Sätze für die Rückmeldung", sleep)
         start = time.time()
@@ -784,7 +773,9 @@ async def record_missing(url, headers, tts_body, lang, texts=None, sleep=asyncio
                 if vorrang._local[0] > start:   # an answer streams again: the rest in the next pause
                     break
                 try:
-                    pcm = await _record(c, url, hdrs, dict(body, input=t, language=lang))
+                    pcm = await _record(c, url, hdrs, sprachweg.tts_body(
+                        t, voice=tts_body.get("voice", ""), speed=tts_body.get("speed"), stream=True,
+                        instructions=tts_body.get("instructions", ""), sprache=lang))
                 except Exception as e:   # the TTS restarting ...: next time again
                     print(f"ack: recording stopped ({type(e).__name__})", flush=True)
                     break

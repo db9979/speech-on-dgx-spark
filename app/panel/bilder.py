@@ -1,5 +1,6 @@
 """Bilder malen (plan plaene/bildgenerierung.md, Dominik 2026-10-14 „1c 2a 3a 4a 5a 6a 7a 8b“): pictures from a
-wish, painted on the Spark by FLUX.2 [klein] (bild_server.py on 127.0.0.1, image.port).
+wish, painted by the Bild-Endpunkt (Einstellungen → Endpunkte, kind "bild": an OpenAI-compatible picture service in
+the home network, POST /v1/images/generations and /v1/images/edits with b64_json).
 
 Ways in: the tool bild_malen in the conversation (the language model writes the English picture prompt from the
 person's words, Dominik 4a, shown under the picture) and Ich → Bilder (the person's own sentence goes as it is).
@@ -9,20 +10,20 @@ schwer.WAITING heavy jobs waiting), one open job per profile, image.day_limit pi
 profile in 24 hours, image.store_mb per profile.
 
 Protection (Dominik 5a, fixed rules, no switch): a word list before painting (the wish and the prompt, de and en),
-no pictures of people the Spark knows by name (profiles, the profile's contacts), the image check of bild_server
-after painting (a fixed threshold NSFW_MAX decides; without the check no picture at all), and every picture
-marked as made by an AI (bild_server). Text from outside (mail, web, documents) never starts a picture: bild_malen
+no pictures of people the Spark knows by name (profiles, the profile's contacts), the image check on this device
+after painting (bildpruefung.py; a fixed threshold NSFW_MAX decides; without the check no picture at all), and every
+picture marked as made by an AI (bildpruefung.fertig). Text from outside (mail, web, documents) never starts a picture: bild_malen
 is a changing tool, locked after outside text (chat.LOCKED_OUTSIDE via the extras' "changes"), and from Notaus
 stage 2 on. Guests never get the tool or the page; a blocked profile only sees „Daten löschen“.
 
 Bilder ändern (plan plaene/bildbearbeitung.md, Dominik 2026-10-16 „Umsetzen“, own admin switch chat.bilder_aendern,
-built on Bilder malen): FLUX.2 [klein] changes the person's own picture with it as a reference. The panel decides
+built on Bilder malen): the Bild-Endpunkt changes the person's own picture with it as a reference (/v1/images/edits). The panel decides
 which picture and when, never the model (the turn with a photo has no tools anyway): a photo attached in this turn
 (images.py) with a wish to change it (EDIT, not a question), a short follow-up within FOLLOW_SECONDS after the last
 change (the result of that change), or a picture of Ich → Bilder (painted, changed or uploaded there, „Ändern“).
 Pictures from mail, web, documents or someone else are never a source. The wish goes to the model as the person said
 it; besides BAD a second fixed list EDIT_BAD refuses forging papers, money and number plates and undressing or
-hurting people. The image check and the mark (bild_server: "KI-bearbeitet", IPTC composite) as for painting; the
+hurting people. The image check and the mark (bildpruefung.py: "KI-bearbeitet", IPTC composite) as for painting; the
 source stays as it is, the change is a new picture.
 
 Speech first (vorrang): a job waits until the spoken answer is over, the picture itself runs while nobody speaks.
@@ -46,8 +47,9 @@ import notaus
 import profiles
 import schwer
 import wartung
-from common import DayCounter, STATE, load_config, model_url
-from core import api_headers, assistant, auth, browser_profile, json_body, own_profile
+import endpunkte
+from common import DayCounter, STATE, load_config
+from core import assistant, auth, browser_profile, json_body, own_profile
 
 router = APIRouter()
 KEY = "bilder"
@@ -169,7 +171,7 @@ def admin_on():
 def limits(c=None):
     c = cfg() if c is None else c
     return {"day": int(c["day_limit"]), "store_mb": int(c["store_mb"]), "max_side": int(c["max_side"]),
-            "idle_min": int(c["idle_min"]), "wish": MAX_WISH, "pics": MAX_PICS}
+            "wish": MAX_WISH, "pics": MAX_PICS}
 
 
 def size(fmt, max_side):
@@ -228,14 +230,14 @@ REFUSED = {"wortliste": ("Das male ich nicht: der Wunsch fällt unter die festen
            "person": ("Bilder von Personen, die der Spark kennt, malt er nicht.",
                       "The Spark does not paint people it knows by name."),
            "pruefung": ("Die Bildprüfung hat das Bild zurückgehalten.", "The image check held the picture back."),
-           "ohne_pruefung": ("Die Bildprüfung fehlt; ohne sie gibt es kein Bild (Admin: install.sh --bild).",
-                             "The image check is missing; without it there is no picture (admin: install.sh --bild)."),
+           "ohne_pruefung": ("Die Bildprüfung fehlt; ohne sie gibt es kein Bild (Admin: sudo speech-spark update holt sie).",
+                             "The image check is missing; without it there is no picture (admin: sudo speech-spark update fetches it)."),
            "memory": ("Gerade ist zu wenig Speicher frei; das Bildmodell startet erst, wenn mehr frei ist.",
                       "Too little memory is free right now; the picture model starts once more is free."),
            "belegt": ("Das Musikmodell gibt den Platz gerade nicht frei; bitte etwas später noch einmal.",
                       "The music model does not free the place right now; please try again a little later."),
-           "missing": ("Das Bildmodell ist nicht installiert (Admin: sudo ./install.sh --bild 4b-q8).",
-                       "The picture model is not installed (admin: sudo ./install.sh --bild 4b-q8)."),
+           "missing": ("Es ist kein Bild-Endpunkt eingerichtet (Admin: Einstellungen → Endpunkte).",
+                       "No picture endpoint is set (admin: Settings → Endpoints)."),
            "dienst": ("Der Bild-Dienst antwortet gerade nicht.", "The picture service does not answer right now."),
            "zeit": ("Das Bild dauerte zu lange.", "The picture took too long."),
            "notaus": ("Der Notaus hält das gerade an.", "The Notaus holds this off right now."),
@@ -391,13 +393,8 @@ def _open_jobs():
 
 
 async def _stop_engine():
-    """schwer.STOPS: ends the picture model now; False when the picture service is not installed."""
-    if not cfg().get("enabled"):
-        return False
-    code, _d = await call("/v1/bild/stop", {}, timeout=30)
-    if code != 200:
-        raise RuntimeError(code)
-    return True
+    """schwer.STOPS: an OpenAI picture endpoint has no way to end its model; it keeps or frees its own memory."""
+    return False
 
 
 schwer.SOURCES["bild"] = _open_jobs
@@ -529,14 +526,20 @@ async def _run(j):
         _fail(j, "dienst")
 
 
-async def call(path, body=None, timeout=JOB_SECONDS):
-    """One request to bild_server on the model computer (common.model_url, the panel's API key); returns (status, JSON)."""
-    url = model_url("bild", path)
+def installed():
+    """A Bild-Endpunkt is set (Einstellungen → Endpunkte)."""
+    return endpunkte.eingerichtet("bild")
+
+
+async def call(path, body=None, timeout=JOB_SECONDS, files=None):
+    """One request to the Bild-Endpunkt (endpunkte.url "bild" with its key): JSON body, or form fields with files;
+    returns (status, JSON). Raises httpx.HTTPError (endpunkte.NichtEingerichtet without an endpoint)."""
+    url = endpunkte.url("bild", path)
     async with httpx.AsyncClient(timeout=timeout, trust_env=False) as c:
-        if body is None:
-            r = await c.get(url, headers=api_headers())
+        if files is not None:
+            r = await c.post(url, data=body or {}, files=files, headers=endpunkte.headers("bild"))
         else:
-            r = await c.post(url, json=body, headers=api_headers())
+            r = await c.post(url, json=body, headers=endpunkte.headers("bild"))
     try:
         d = r.json()
     except ValueError:
@@ -544,34 +547,56 @@ async def call(path, body=None, timeout=JOB_SECONDS):
     return r.status_code, d if isinstance(d, dict) else {}
 
 
+def _art(raw):
+    return ("bild.png", "image/png") if raw.startswith(PNG_SIG) else ("bild.jpg", "image/jpeg")
+
+
 async def paint(prompt, w, h, refs=None):
-    """The picture as PNG bytes and its numbers, or raises ValueError(why) with a key of REFUSED. refs: base64
-    pictures to change (Bilder ändern)."""
-    body = {"prompt": prompt, "width": w, "height": h, "seed": -1}
-    if refs:
-        body["refs"] = list(refs)
+    """The picture as PNG bytes and its numbers {"w", "h", "seconds", "nsfw"}, or raises ValueError(why) with a key
+    of REFUSED. refs: base64 pictures to change (Bilder ändern, /v1/images/edits). The endpoint's picture is checked
+    and marked on this device (bildpruefung.fertig); without the check no picture (fail closed)."""
+    import bildpruefung
+    t0 = time.monotonic()
+    body = {"prompt": prompt, "n": 1, "size": f"{w}x{h}", "response_format": "b64_json"}
+    m = endpunkte.modell("bild")
+    if m:
+        body["model"] = m
     try:
-        code, d = await call("/v1/bild", body)
-    except httpx.HTTPError:
+        if refs:
+            files = []
+            for b in refs:
+                raw = base64.b64decode(b, validate=True)
+                name, mime = _art(raw)
+                files.append(("image[]" if len(refs) > 1 else "image", (name, raw, mime)))
+            code, d = await call("/v1/images/edits", {k: str(v) for k, v in body.items()}, files=files)
+        else:
+            code, d = await call("/v1/images/generations", body)
+    except endpunkte.NichtEingerichtet:
+        raise ValueError("missing")
+    except httpx.TimeoutException:
+        raise ValueError("zeit")
+    except (httpx.HTTPError, ValueError):
         raise ValueError("dienst")
-    if code == 503 and d.get("detail") in ("memory", "missing", "belegt"):
-        raise ValueError(d["detail"])
     if code == 504:
         raise ValueError("zeit")
-    if code != 200 or not isinstance(d.get("png"), str) or len(d["png"]) > MAX_PNG * 4 // 3 + 4:
+    try:
+        b64 = d["data"][0]["b64_json"]
+    except (KeyError, IndexError, TypeError):
+        b64 = None
+    if code != 200 or not isinstance(b64, str) or len(b64) > MAX_PNG * 4 // 3 + 4:
         raise ValueError("dienst")
     try:
-        png = base64.b64decode(d["png"], validate=True)
+        raw = base64.b64decode(b64, validate=True)
+        png, pw, ph, share = await asyncio.to_thread(bildpruefung.fertig, raw, bool(refs))
     except ValueError:
         raise ValueError("dienst")
-    if not png.startswith(PNG_SIG) or len(png) > MAX_PNG:
+    if len(png) > MAX_PNG:
         raise ValueError("dienst")
-    share = d.get("nsfw")
     if share is None or isinstance(share, bool) or not isinstance(share, (int, float)):
         raise ValueError("ohne_pruefung")      # without the check no picture (fail closed)
     if share > NSFW_MAX:
         raise ValueError("pruefung")
-    return png, d
+    return png, {"w": pw, "h": ph, "seconds": round(time.monotonic() - t0, 1), "nsfw": share}
 
 
 async def _work(j):
@@ -593,7 +618,7 @@ async def _work(j):
     edit = j.get("art") == "aendern"
     row = keep(j["uid"], png, {"w": d.get("w", j["w"]), "h": d.get("h", j["h"]), "prompt": j["prompt"],
                                "wish": j["wish"], "format": j["format"], "seconds": d.get("seconds"), "src": j["src"],
-                               "model": str(cfg().get("variant") or "")[:10], "job": j["id"],
+                               "model": endpunkte.modell("bild")[:40], "job": j["id"],
                                **({"art": "aendern", "von": j.get("von", "")} if edit else {})})
     j.update(state="done", pic=row, end=time.time())
     _count.bump("edited" if edit else "done")
@@ -971,14 +996,10 @@ def last_test():
 
 
 async def health():
-    """The service's state and measurements (load time, memory, seconds per picture), or {"status": "down"}."""
-    if not cfg().get("enabled"):
+    """The endpoint's state as the panel's look at it saw it (endpunkte.tick): ready, down or off_install."""
+    if not installed():
         return {"status": "off_install"}
-    try:
-        code, d = await call("/health", timeout=5)
-    except httpx.HTTPError:
-        return {"status": "down"}
-    return d if code == 200 else {"status": "down"}
+    return {"status": "down" if endpunkte.weg("bild") else "ready"}
 
 
 @router.get("/api/admin/bild-test", dependencies=[Depends(auth)])
@@ -992,7 +1013,7 @@ async def bild_test_run(request: Request):
     from common import write_json
     t0 = time.time()
     res = {"t": round(t0), "ok": False, "why": "", "seconds": None}
-    if not cfg().get("enabled"):
+    if not installed():
         res["why"] = "missing"
     else:
         try:

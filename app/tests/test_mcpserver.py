@@ -157,7 +157,7 @@ class OffAndKeys(Base):
         self.assertEqual(sp["content"][0]["type"], "audio")
         self.assertTrue(base64.b64decode(sp["content"][0]["data"]))
         import common
-        self.assertEqual(helpers.TTS_SEEN[-1].get(common.STAGE_HEADER.lower()), str(common.STAGE_LOW))   # people go first
+        self.assertIsNone(helpers.TTS_SEEN[-1].get(common.STAGE_HEADER.lower()))   # never the stage to the network
         self.assertTrue(call(self.lan, token, "speak", {"text": "x" * 3000})["isError"])
         self.assertTrue(call(self.lan, token, "transcribe", {"audio": "not base64!"})["isError"])
         self.assertEqual(rpc(self.lan, token, "resources/list").json()["error"]["code"], -32601)

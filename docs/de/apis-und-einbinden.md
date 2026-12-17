@@ -2,93 +2,11 @@
 
 ← [README](../../README.de.md)
 
-## APIs (OpenAI-ähnlich)
+## Sprache und Modelle über Endpunkte
 
-```bash
-# Transkription
-curl http://SPARK:31001/v1/audio/transcriptions -F file=@aufnahme.webm -F language=de
-# -> {"text": "...", "usage": {"type": "duration", "seconds": 4}, "processing_s": 0.6}
+Der Spark bietet selbst keine Spracherkennung, Sprachausgabe oder Bilder als API an. Er nutzt dafür OpenAI-kompatible Dienste im Heimnetz, die der Admin unter Einstellungen → Endpunkte einträgt (siehe [Endpunkte](endpunkte.md)). Andere Programme wie Open WebUI, Hermes Agent oder OpenClaw sprechen diese Dienste direkt an, mit deren eigener Adresse und deren eigenem Schlüssel.
 
-# Sprachausgabe
-curl http://SPARK:31002/v1/audio/speech -H 'Content-Type: application/json' \
-  -d '{"input":"Hallo Welt","voice":"ryan","language":"German"}' -o hallo.mp3
-```
-
-`GET /health` liefert bei beiden Diensten Status und Zähler, `GET /v1/voices` (TTS) die verfügbaren Stimmen, `GET /v1/models` das geladene Modell.
-
-Die Spracherkennung nimmt alles, was ffmpeg lesen kann (wav, mp3, webm, mp4, ogg …), und lange Aufnahmen. `language` als Code (`de`) oder Name (`German`), ohne Angabe erkennt das Modell die Sprache selbst. `response_format`: `json`, `text` oder `verbose_json` (mit `language` und `duration`, ohne Zeitstempel). Mit `-F stream=true` kommt der Text stückweise als Server-Sent Events im OpenAI-Format (`transcription.chunk`, am Ende `[DONE]`).
-
-### Gestreamte Sprachausgabe
-
-Mit `"stream": true` (und `"response_format": "pcm"`, das ist dann der Standard) kommt die Antwort als Server-Sent Events, sobald die ersten Laute erzeugt sind:
-
-```
-event: speech.audio.delta
-data: {"type": "speech.audio.delta", "audio": "<base64>", "response_format": "pcm"}
-...
-event: speech.audio.done
-data: {"type": "speech.audio.done", "usage": {...}}
-```
-
-`audio` ist PCM, 16 bit, mono, 24 kHz. Bei einem Fehler kommt `speech.audio.error`. Das ist das Format von vllm-omni, der Dienst reicht es unverändert durch.
-
-```bash
-curl -N http://SPARK:31002/v1/audio/speech -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-  -d '{"input":"Hallo Welt","voice":"ryan","language":"German","stream":true,"response_format":"pcm"}'
-```
-
-**Gleichmäßigere Aussprache:** Qwen würfelt mit `temperature` 0.9 und `top_p` 1.0, dadurch schwanken Tempo und Betonung von Satz zu Satz. Der Server setzt deshalb `temperature` 0.7, `top_p` 0.9 und `seed` 42 (Einstellungen → Sprachausgabe). Pro Anfrage überschreibbar mit denselben Feldern. In Open WebUI „Antwort aufteilen“ auf **Absätze** stellen: Jeder Teil wird einzeln erzeugt, längere Teile klingen zusammenhängender. Standardsprache fest auf „German“ stellen statt „auto“.
-
-**Lachen und Stimmungswechsel:** Das Modell liest Emojis, „haha“, `*lacht*` und Markdown als Hinweise und lacht dann oder wechselt den Ton. Der Server entfernt das vor dem Sprechen (Einstellungen → Sprachausgabe → „Text bereinigen“, Standard an).
-
-**Zu viel Gefühl:** Ausrufezeichen und Ausrufe („Oh“, „Wow“) lassen die Stimme Begeisterung spielen. Mit „Ruhig sprechen lassen“ (Standard an) macht der Server aus „!“ einen Punkt und streicht solche Ausrufe am Satzanfang. Die Standard-Systemanweisung des Sprach-Chats bittet das LLM außerdem um schlichte, ruhige Alltagssprache.
-
-**Zahlen:** Der Server schreibt Zahlen vor dem Sprechen aus, weil das Modell sonst rät. Datum, Uhrzeit, Geldbeträge, Prozent und Kommazahlen werden zu Wörtern („am 06.10.2026 um 9:30 Uhr, 49,90 €“ → „am sechsten Oktober zweitausendsechsundzwanzig um neun Uhr dreißig, neunundvierzig Euro neunzig“), Telefonnummern zu Zweierblöcken. Einstellungen → Sprachausgabe → „Zahlen vorlesen“: als Wörter (Standard), in Zweierblöcken, Ziffer für Ziffer oder unverändert. Funktioniert für Deutsch und Englisch.
-
-**Sprechstil** (wie die Stimme spricht): `"instructions": "ruhig und freundlich, eher langsam"` in der Anfrage. Ohne Angabe gilt die Standard-Anweisung aus Einstellungen → Sprachausgabe. Beispiele: „Begeistert, etwas schneller“, „Sachlich wie eine Nachrichtensprecherin“, „Leise und beruhigend“. Nur die 1.7B-Modelle (CustomVoice, VoiceDesign) werten Anweisungen aus; die 0.6B-Modelle ignorieren sie (laut Qwen-Modellkarte).
-
-**VoiceDesign** (Stimme per Beschreibung): `"task_type": "VoiceDesign"` und `"instructions": "tiefe, ruhige Männerstimme"`. Dafür braucht es ein eigenes Modell. Im Panel unter Einstellungen → Sprachausgabe „VoiceDesign zusätzlich bereitstellen“ einschalten. Das startet eine zweite Engine mit nochmal demselben Speicherbedarf; seit V01.1.374 lädt sie nur bei Bedarf: die erste Anfrage bekommt 503 „TTS engine loading“ mit `Retry-After`, nach `tts.voicedesign_leerlauf_min` Minuten ohne Anfrage (Standard 5, 0 = immer geladen) wird sie wieder entladen. Die gestalteten Stimmen (`sd-…`, `eigen-…`) spricht die Engine „Eigene Stimmen“; sie stehen nicht in `/v1/audio/voices`.
-
-Im Panel unter **Zustand → Prüfen** spielt „gestreamt“ den Ton schon während der Erzeugung ab und zeigt die Zeit bis zum ersten Ton.
-
-### Allgemein
-
-Die Dienste verhalten sich wie die OpenAI-Audio-API: TTS liefert standardmäßig mp3 (auch wav, flac, opus, pcm), STT versteht `response_format=text`, und die Sprache darf ein ISO-Code wie `de` sein. OpenAI-Stimmnamen wie `alloy` landen bei der Standardstimme. Ist im Panel ein API-Schlüssel gesetzt, müssen Apps `Authorization: Bearer <Schlüssel>` senden.
-
-### Open WebUI
-
-Admin-Panel → Einstellungen → Audio:
-
-| Feld | STT | TTS |
-|---|---|---|
-| Engine | OpenAI | OpenAI |
-| API Base URL | `http://SPARK:31001/v1` | `http://SPARK:31002/v1` |
-| API Key | Schlüssel aus dem Panel (Einstellungen → Sicherheit → API-Schlüssel; der Installer setzt immer einen) | dito |
-| Modell | beliebig | beliebig |
-| Stimme | | z. B. `ryan` |
-
-Läuft Open WebUI in Docker auf derselben Spark, statt `SPARK` entweder die LAN-IP oder `host.docker.internal` nehmen (Container mit `--add-host=host.docker.internal:host-gateway`). Das Panel zeigt diese Werte unter Personen und Geräte → Apps und Schnittstellen zum Kopieren an.
-
-### KI-Agenten: Hermes Agent und OpenClaw
-
-Ein Agent wie [Hermes Agent](https://hermes-agent.nousresearch.com) (Nous Research) oder [OpenClaw](https://docs.openclaw.ai) kann die Spracherkennung und Sprachausgabe der Spark nutzen. Der Agent läuft auf einem anderen Rechner und bekommt nur Audio und Vorlesetext, keinen Zugang zu Profilen, Gedächtnis oder Werkzeugen des Assistenten. Das Panel zeigt die fertigen Bausteine unter Personen und Geräte → Apps und Schnittstellen zum Kopieren.
-
-Hermes Agent, `~/.hermes/config.yaml`:
-
-```yaml
-stt:
-  enabled: true
-  provider: openai
-  language: de
-  openai: {base_url: "http://SPARK:31001/v1", api_key: "SCHLÜSSEL", model: "qwen3-asr"}
-tts:
-  provider: openai
-  openai: {base_url: "http://SPARK:31002/v1", api_key: "SCHLÜSSEL", model: "qwen3-tts", voice: "ryan"}
-```
-
-OpenClaw: `tts.provider: "openai"` mit `tts.providers.openai.baseUrl` = `http://SPARK:31002/v1` (dazu `apiKey`, `model`, `speakerVoice`, `responseFormat: "mp3"`), und für Sprachnachrichten ein Eintrag in `tools.media.models` mit `provider: "openai"`, `baseUrl` = `http://SPARK:31001/v1` und `capabilities: ["audio"]`; den Schlüssel als OpenAI-API-Key-Profil hinterlegen.
-
-Den Agenten nicht auf der Spark selbst installieren: Er führt Befehle aus und käme an Einstellungen und Schlüssel. Ohne API-Schlüssel kann jeder im Heimnetz die Sprachdienste nutzen.
+Was der Spark weiter anbietet: das Sprachmodell per API unter `/v1` des Panels (nur Text, Schlüssel je Profil, siehe unten) und den Spark als MCP-Server.
 
 ### Spark als MCP-Server
 
@@ -123,9 +41,8 @@ Seit V01.1.346 (Plan „LLM von außen per API-Key“, Dominik 2026-11-05 „1a 
 **Einschalten:** Admin: Funktionen → *Sprachmodell per API* (`chat.llm_api`, aus); darunter *Sprachmodell per API von außen* (`chat.llm_api_extern`, aus), *Anfragen pro Minute je Schlüssel* (`chat.llm_api_minute`, 20) und *Tausend Tokens in 24 Stunden je Schlüssel* (`chat.llm_api_tag_k`, 300). Freigegeben gilt es für jedes Profil; einzelne Profile sperrt nur der Admin, Gäste nie. Im Profil: Ich → *Sprachmodell per API* → „＋ Schlüssel anlegen“: Name, erreichbar („nur Heimnetz“ oder „auch von außen“), auf Wunsch ein kleineres Tageslimit, „Schlüssel erzeugen“ mit dem Code. Der Schlüssel (`sk-spark-…`) ist nur einmal sichtbar; höchstens 5 je Profil, ohne Nutzung enden sie nach 90 Tagen.
 
 **Feste Regeln:**
-- Nur Text: Bilder, Ton und Dateien in einer Nachricht werden mit 400 abgelehnt. Nur bekannte Felder gehen durch, `n` ist 1, `max_tokens` höchstens 8192, Nachdenken nur über `chat_template_kwargs.enable_thinking`. Der Modellname ist immer das eigene Sprachmodell (nie „sehen“ oder „helfer“); dahinter prüft der Feldwächter des LLM-Tors noch einmal.
-- Fester Modellname (seit V01.1.358, Dominik 2026-11-10): `GET /v1/models` nennt das Sprachmodell immer `sprachmodell`, egal welches Modell gerade läuft; ein Programm muss nach einem Modellwechsel nichts umstellen. Welches Modell wirklich läuft, steht im Zusatzfeld `modell`. Das LLM-Tor (Port 31006) fragt dafür die Engine selbst (höchstens alle 15 Sekunden), nicht nur die Einstellung, und schickt jede Anfrage mit dem Namen, den die Engine wirklich bedient. Weichen Einstellung und Engine ab, steht im Log einmal `llmtor: modell weicht von einstellung ab`.
-- Nur mit dem eigenen LLM-Tor: Steht unter Einstellungen → Sprachmodell ein anderer Server, antwortet `/v1` mit 503.
+- Nur Text: Bilder, Ton und Dateien in einer Nachricht werden mit 400 abgelehnt. Nur bekannte Felder gehen durch, `n` ist 1, `max_tokens` höchstens 8192, Nachdenken nur über `chat_template_kwargs.enable_thinking`.
+- Fester Modellname (seit V01.1.358, Dominik 2026-11-10): `GET /v1/models` nennt das Sprachmodell immer `sprachmodell`, egal welches Modell gerade läuft; ein Programm muss nach einem Modellwechsel nichts umstellen. Welches Modell wirklich läuft, steht im Zusatzfeld `modell`. Weichen Einstellung und Engine ab, steht im Log einmal `llmtor: modell weicht von einstellung ab`.
 - Vorrang: Jede Anfrage geht mit der Stufe „hinten“; wer mit dem Spark spricht, geht immer vor.
 - Grenzen je Schlüssel: 20 Anfragen pro Minute, 2 gleichzeitig (alle Schlüssel zusammen 4), höchstens 300 000 Tokens in 24 Stunden; dazu zählt das Kontingent des Profils (Ich → Verbrauch, Aufgabe „Sprachmodell per API“). Admin-Profile haben keine dieser Grenzen; Größe (2 MB) und Feldwächter gelten für alle. Zu viel: 429 mit `Retry-After`.
 - Von außen: nur mit dem eigenen Schalter, dem zweiten Anmeldeschritt des Profils und einem frischen Code, mit Warnhinweis. Ein Schlüssel „nur Heimnetz“ gilt nie über den Reverse-Proxy. Notaus Stufe 1 schließt den Weg von außen, Mein Notaus sperrt die Schlüssel des Profils.
@@ -159,7 +76,6 @@ Seit V01.0.363 (Plan `plaene/eigene-mcp-dienste.md`) bindet jedes Profil eigene 
 - Höchstens 5 Dienste pro Profil, je höchstens 30 Werkzeuge. Jedes Werkzeug steht auf „Aus“, bis das Profil es auf „Lesen“ oder „Handeln mit Ja“ stellt. Ändert der Dienst Beschreibung oder Eingaben eines Werkzeugs, steht es nach „Werkzeuge neu abrufen“ wieder auf „Aus“.
 - Nie für Gäste, nie für andere Profile, nie für eine fremde Stimme am Lautsprecher (nur wenn die Spracherkennung sicher die eigene Stimme gehört hat), über Telegram nur mit „private Daten“.
 - Dienst anbinden, neue Adresse, neuer Schlüssel: nur im eigenen Browser-Login mit frischem Code (zweiter Anmeldeschritt, wenn eingerichtet). Eine neue Adresse braucht immer einen neuen Schlüssel; alle Werkzeuge stehen dann wieder auf „Aus“. Schlüssel und Anmeldedaten liegen verschlüsselt (vault), werden nie zurückgegeben und nie ins Log geschrieben.
-- Verbindungen über den Wächter (`netguard.USER`): öffentliche Adressen mit https; Heimnetz-Adressen (auch http) nur, wenn der Admin sie unter Sicherheit erlaubt; die Dienste des Spark selbst (auf seinem Rechner die Ports 30000–31099, auf dem Modell-Rechner 31000–31099) nie.
 - „Lesen“: Die Antwort ist fremder Text (eingerahmt, danach schaltet und speichert der Assistent in dieser Antwort nichts, nie gelernt). „Handeln mit Ja“: nur ein Vorschlag; ausgeführt nach einem schlichten „Ja“ in der nächsten Nachricht vom selben Gerät und Gespräch, 15 Minuten lang, nie nach fremdem Text, nie in Hintergrundaufträgen, nicht bei Notaus Stufe 2 oder Mein Notaus.
 - Grenzen: 30 Sekunden pro Aufruf, höchstens 2 MB lesen, 8000 Zeichen ans Modell, Angaben höchstens 4000 Zeichen, 10 Aufrufe pro Minute und 2 gleichzeitig pro Profil.
 - Hintergrundaufträge (mit Admin-Schalter und Haken am Dienst): nur lesende Werkzeuge, nur in Aufträgen mit privaten Daten.
@@ -182,7 +98,7 @@ Seit V01.0.552 (Synology-Plan S7, nur Anleitung, kein Code im Spark). Wer seine 
 - Erreichbar nur über den Reverse-Proxy der NAS mit HTTPS und einem gültigen Zertifikat (der Spark prüft es; ein selbst signiertes lehnt er ab). Der Türsteher verlangt `Authorization: Bearer <Schlüssel>` und gibt den Schlüssel nicht weiter.
 
 **Einrichten:**
-1. Die vier Dateien auf die NAS kopieren (z. B. `/volume1/docker/nas-mcp`). Einmal `npm install --package-lock-only` ausführen (auf einem anderen Rechner genügt), damit `package-lock.json` die genauen Versionen festhält.
+1. Die vier Dateien auf die NAS kopieren (z. B. Einmal `npm install --package-lock-only` ausführen (auf einem anderen Rechner genügt), damit `package-lock.json` die genauen Versionen festhält.
 2. Die beiden Digests eintragen (Befehle stehen in den Dateien), in `compose.yaml` den Ordner anpassen, in `nginx.conf` `SCHLUESSEL` durch einen langen Zufallswert ersetzen (`openssl rand -hex 32`).
 3. Container Manager → Projekt → Erstellen, Pfad wählen, `compose.yaml` übernehmen, bauen und starten.
 4. DSM → Systemsteuerung → Anmeldeportal → Erweitert → Reverse Proxy → Erstellen: Quelle HTTPS mit eigenem Port oder Namen, Ziel HTTP `localhost:8765`. Zertifikat unter Sicherheit → Zertifikat zuordnen.

@@ -29,8 +29,7 @@ import threading
 import time
 
 import llm
-import steuer
-from common import DayCounter, SPEECH_MARK, model_url, speech_mark
+from common import DayCounter, SPEECH_MARK, speech_mark
 
 GRACE = 20          # seconds after the last speech that still count as "speaking" (follow-up question)
 POLL = 0.25         # how often a running background request checks for speech
@@ -269,43 +268,32 @@ def _wav(pcm, rate=24000):
             + b"data" + struct.pack("<I", len(pcm)) + pcm)
 
 
-async def _speak(c, cfg, headers):
-    """One TTS request like an answer sentence: (first audio s, real-time factor, pcm or wav)."""
-    import base64
-    import json
-    url = model_url("tts", "/v1/audio/speech", cfg)
+async def _speak(c, cfg, headers=None):
+    """One TTS request like an answer sentence (streamed): (first audio s, real-time factor, wav)."""
+    import sprachweg
     t0 = time.time()
-    if cfg["tts"].get("backend") != "vllm-omni":   # the old backend does not stream
-        r = await c.post(url, headers=headers, json={"input": TEST_TEXT, "language": "German", "response_format": "wav"})
-        r.raise_for_status()
-        total = time.time() - t0
-        secs = max(len(r.content) - 44, 0) / 48000
-        return None, (total / secs if secs else None), r.content
     first, pcm = None, b""
-    async with c.stream("POST", url, headers=headers, json={"input": TEST_TEXT, "language": "German", "stream": True,
-                                                            "response_format": "pcm"}) as r:
+    async with c.stream("POST", sprachweg.tts_url(), headers=sprachweg.tts_kopf() if headers is None else headers,
+                        json=sprachweg.tts_body(TEST_TEXT, stream=True, sprache="German")) as r:
         if r.status_code != 200:
             raise RuntimeError(f"TTS HTTP {r.status_code}")
-        buf = b""
-        async for chunk in r.aiter_raw():
-            buf += chunk
-            while b"\n" in buf:
-                line, buf = buf.split(b"\n", 1)
-                if line.startswith(b"data:") and b"speech.audio.delta" in line:
-                    piece = base64.b64decode(json.loads(line[5:])["audio"])
-                    if piece and first is None:
-                        first = time.time() - t0
-                    pcm += piece
+        async for piece in sprachweg.pcm(r):
+            if piece and first is None:
+                first = time.time() - t0
+            pcm += piece
     secs = len(pcm) / 48000
     return first, ((time.time() - t0) / secs if secs else None), _wav(pcm)
 
 
 async def _hear(c, cfg, headers, wav):
-    if not wav or not cfg["asr"].get("enabled", True):
+    """One recognition of that sentence: seconds, or None without a Spracherkennung endpoint."""
+    import endpunkte
+    import sprachweg
+    if not wav or not endpunkte.eingerichtet("asr"):
         return None
     t0 = time.time()
-    r = await c.post(model_url("asr", "/v1/audio/transcriptions", cfg), headers=headers,
-                     files={"file": ("vorrang.wav", wav)}, data={"language": "German"})
+    r = await c.post(sprachweg.asr_url(), headers=sprachweg.asr_kopf(),
+                     files={"file": ("vorrang.wav", wav)}, data=sprachweg.asr_form("de"))
     r.raise_for_status()
     return time.time() - t0
 
@@ -315,7 +303,7 @@ async def _load(c, ccfg, headers, model, started):
     payload = {"model": model, "max_tokens": LOAD_TOKENS, "temperature": 0.7, "stream": True,
                "chat_template_kwargs": {"enable_thinking": False},
                "messages": [{"role": "user", "content": LOAD_PROMPT}]}
-    async with c.stream("POST", llm.url(ccfg), json=payload, headers=headers) as r:
+    async with c.stream("POST", llm.url(), json=payload, headers=headers) as r:
         r.raise_for_status()
         async for _ in r.aiter_lines():
             started.set()
@@ -353,60 +341,21 @@ def t2(de, en):
     return {"de": de, "en": en}
 
 
-async def _people(c, cfg, h):
-    """Case "Zwei Personen gleichzeitig" (priority for people, stufe.py): the TTS is full with sentences of
-    others (as many as it takes at once plus two waiting), then one more sentence comes, once as a normal
-    profile and once with Vorrang. With Vorrang it skips the waiting ones and only waits for a free slot."""
-    import stufe
-    n = cfg["tts"].get("engine_max_seqs", 4)
-    n = (n if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 8 else 4) + 2
-    out = {"load": n}
-    for name, extra in (("normal", {}), ("vorrang", stufe.headers("vorrang"))):
-        loads = [asyncio.ensure_future(_speak(c, cfg, h)) for _ in range(n)]
-        try:
-            await asyncio.sleep(0.5)        # the others are in the TTS first
-            first, rtf, _ = await _speak(c, cfg, dict(h, **extra))
-            out[name] = {"first": _r(first), "rtf": _r(rtf)}
-        finally:
-            for task in loads:
-                task.cancel()
-            for task in loads:
-                try:
-                    await task
-                except BaseException:
-                    pass
-        await asyncio.sleep(1)
-    return out
-
-
-def people_verdict(p):
-    a, b = (p or {}).get("normal") or {}, (p or {}).get("vorrang") or {}
-    if a.get("first") is None or b.get("first") is None:
-        return None
-    if b["first"] <= a["first"] * 0.8:
-        d = round(a["first"] - b["first"], 1)
-        return {"level": "ok", "title": t2(f"Mit Vorrang kommt der erste Ton {d} s früher, wenn mehrere gleichzeitig reden.",
-                                            f"With priority the first audio comes {d} s sooner when several people talk at once.")}
-    return {"level": "warn", "title": t2("Kaum Unterschied: Die Sprachausgabe staut sich hier wenig.",
-                                          "Hardly a difference: speech output hardly queues here.")}
-
-
 async def measure(sleep=asyncio.sleep):
     """Zustand → Prüfen → "Vorrang prüfen": a sentence spoken and heard (a) alone, (b) while a long
     background answer of the language model runs without the rule, (c) the same with the rule."""
     import httpx
     from common import load_config
-    from core import api_headers
     cfg = load_config()
-    ccfg = llm.eigen(cfg.get("chat", {}))
-    h = api_headers()
+    ccfg = cfg.get("chat", {})
+    h = None   # each request takes its endpoint's own key (sprachweg)
     res = {"t": int(time.time()), "alone": None, "load": None, "vorrang": None, "error": ""}
     async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=5)) as c:
         first, rtf, wav = await _speak(c, cfg, h)
         question = wav   # stands in for the person's question in (c)
         res["alone"] = {"first": _r(first), "rtf": _r(rtf), "asr": _r(await _hear(c, cfg, h, wav))}
-        if ccfg.get("llm_url") and not steuer.mischbetrieb():   # Mischbetrieb: no own model to load (V01.1.530)
-            lh = llm.headers(ccfg)
+        if llm.eingerichtet():
+            lh = llm.headers()
             model = await llm.model(c, ccfg, lh)
             # (b) without the rule: the load runs straight on, as it did before V01.0.225
             started = asyncio.Event()
@@ -443,9 +392,6 @@ async def measure(sleep=asyncio.sleep):
                     await job
                 except BaseException:
                     pass
-        if cfg["tts"].get("backend") == "vllm-omni":
-            res["people"] = await _people(c, cfg, h)
-            res["people_verdict"] = people_verdict(res["people"])
     res["verdict"] = verdict(res)
     return res
 

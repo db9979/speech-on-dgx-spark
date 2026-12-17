@@ -604,7 +604,7 @@ async def start_login(uid, sid, back):
         except mcp.NeedsLogin as e:
             www = e.www
         d = await discover(s["url"], www)
-        reg = await _post_json(d["register"], {"client_name": "Speech auf DGX Spark", "redirect_uris": [back],
+        reg = await _post_json(d["register"], {"client_name": "Speech", "redirect_uris": [back],
                                                "grant_types": ["authorization_code", "refresh_token"],
                                                "response_types": ["code"], "token_endpoint_auth_method": "none"})
     except (httpx.HTTPError, ValueError) as e:

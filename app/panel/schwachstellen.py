@@ -4,26 +4,20 @@ off until the admin switches Funktionen → Schwachstellen on.
 
 What is checked (every CHECK_EVERY and on „Jetzt prüfen“, at most every CHECK_GAP):
 - pi: the panel's Python packages (app/requirements-*.lock), the versions the Spark installs;
-- tars: what the model computer really has installed in its venvs (Wärter command `pakete`, app/installiert.py),
-  else the engines pinned in install.sh (vLLM, vllm-omni);
-- the panel computer's other venvs (those without a lock file, e.g. the Notbetrieb's);
-- docker: the model engines' Docker images (modelle.DOCKER): OSV has no entry for an image, so one older than
-  DOCKER_TAGE days is named (a newer digest should be looked for);
-- docker contents: the Python packages inside the engines' images (read once per digest on the model computer);
+- the other venvs of this computer (those without a lock file, e.g. the stand-ins' Parakeet and Pi-Stimme,
+  app/installiert.py);
 - apps: what the apps and companions bring along, from the repository (osv.apps: iPhone Swift packages, Android
   build plugins, NuGet, npm, the panel's vendored JavaScript);
-- os: the security updates System-Updates counts for each computer (only when that function is on).
+- os: the security updates System-Updates counts for this computer (only when that function is on).
 Only package names and versions go out (one batch question), then one question per id for its weight and fix
 (app/osv.py, the one place, the same as GitHub's nightly „Pakete prüfen“); only ids, numbers and versions come back,
 OSV's texts are never read. Without internet the page shows the last result with its age.
 
 Each finding gets one fixed action (AKTIONEN), never a text from outside:
 - anheben: a panel package with a fix: „Lücke schließen“ on GitHub raises it (Weg 1), it comes with the next update;
-- neu: an engine (vLLM, yt-dlp) with a fix: a person or a Claude thread pins the new version (GitHub's tests do not
-  start the engines);
-- abbild: a package inside an engine's Docker image with a fix: a newer image (digest) brings it;
+- neu: a package of another venv (yt-dlp, the stand-ins) or of an app with a fix: a person or a Claude thread pins the
+  new version;
 - kein_fix: OSV names no fixed version yet: watch;
-- alt: a Docker image older than DOCKER_TAGE days;
 - os: security updates of the operating system: Zustand → System-Updates.
 
     STATE/schwachstellen.json  {"t", "t_fehler", "fehler", "funde": [...], "n": {ort: count}, "seit": {key: t}}
@@ -31,7 +25,6 @@ Each finding gets one fixed action (AKTIONEN), never a text from outside:
     POST   /api/admin/schwach/pruefen   check now (at most every CHECK_GAP)
 """
 import asyncio
-import datetime
 import glob
 import os
 import sys
@@ -46,15 +39,13 @@ import core  # noqa: E402
 import guard  # noqa: E402
 import installiert  # noqa: E402
 import meldung  # noqa: E402
-import modelle  # noqa: E402
 import netguard  # noqa: E402
 import notaus  # noqa: E402
 import osv  # noqa: E402
-import steuer  # noqa: E402
 import systemupdates  # noqa: E402
 import schwachstellen_stand as stand  # noqa: E402
 from schwachstellen_stand import _file, _live_cache, _read, live_sub  # noqa: E402,F401
-from common import model_local, write_json  # noqa: E402
+from common import write_json  # noqa: E402
 from core import auth, json_body  # noqa: E402
 
 router = APIRouter()
@@ -66,17 +57,14 @@ CHECK_GAP = 60             # „Jetzt prüfen“ at most this often
 LOOP = 60
 MAX_BODY = 256
 MAX_RECORDS = 80           # records asked per check (one per id), the rest counts as unknown
-DOCKER_TAGE = osv.DOCKER_TAGE
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(APP)
-ORTE = ("pi", "tars", "docker", "apps", "os")
-ORT_NAME = {"pi": ("Pi · Python", "Pi · Python"), "tars": ("tars · Python", "tars · Python"),
-            "docker": ("Docker-Abbilder", "Docker images"), "apps": ("Apps und Begleiter", "Apps and companion"),
+ORTE = ("pi", "apps", "os")
+ORT_NAME = {"pi": ("Pi · Python", "Pi · Python"), "apps": ("Apps und Begleiter", "Apps and companion"),
             "os": ("Betriebssystem", "Operating system")}
-AKTIONEN = ("anheben", "neu", "abbild", "alt", "os", "kein_fix")
+AKTIONEN = ("anheben", "neu", "os", "kein_fix")
 # the group of each action on the page and in an issue (schwachstellen.js takes them from the overview)
 AKTION_NAME = {"anheben": ("Neue Version nötig", "New version needed"), "neu": ("Neue Version nötig", "New version needed"),
-               "abbild": ("Abbild erneuern", "Renew the image"), "alt": ("Abbild erneuern", "Renew the image"),
                "os": ("Betriebssystem: einspielen", "Operating system: install"),
                "kein_fix": ("Noch kein Fix: beobachten", "No fix yet: watch")}
 HIN_TAGE = 30              # „Bewusst hinnehmen“ holds this long, for the same version only
@@ -121,39 +109,7 @@ def locks(app=APP):
     return out
 
 
-def motoren(root=ROOT):
-    """{name: version} of the engines pinned in install.sh ({} in a copy without it)."""
-    try:
-        with open(os.path.join(root, "install.sh"), encoding="utf-8") as f:
-            text = f.read()
-    except OSError:
-        return {}
-    return osv.motoren(text)
-
-
-def abbilder():
-    """[(image name, day pinned)] of modelle.DOCKER."""
-    out = []
-    for x in modelle.DOCKER.values():
-        try:
-            out.append((str(x["image"]).split("@")[0], datetime.date.fromisoformat(x["seit"])))
-        except (KeyError, TypeError, ValueError):
-            continue
-    return out
-
-
 LOCK_VENVS = ("panel", "ytdlp")   # venvs built from a lock file: the lock is what they have
-
-
-def tars_installiert():
-    """What the model computer has installed ({"venvs", "abbilder"}), None when it does not answer. On one computer
-    for both it is read here."""
-    try:
-        if model_local():
-            return installiert.lesen([x.get("image") for x in modelle.DOCKER.values() if isinstance(x, dict)])
-        return installiert.fremd(steuer.call("pakete", timeout=60))
-    except Exception:   # noqa: BLE001  (not answering: the engines pinned in install.sh stand in)
-        return None
 
 
 def _venv_pakete(out, ort, venvs):
@@ -167,24 +123,15 @@ def _venv_pakete(out, ort, venvs):
             out.setdefault(k, (ort, n, v, "neu", "PyPI", vname))
 
 
-def pakete(app=APP, root=ROOT, tars=None, hier=None):
+def pakete(app=APP, root=ROOT, hier=None):
     """{key: (ort, name, version, wie, ecosystem, wo)}: wie is "anheben" for the panel's own lock (Weg 1 raises it),
-    "abbild" for a package inside a Docker image, "neu" for the rest; wo names the venv, image or app part."""
+    "neu" for the rest; wo names the lock, venv or app part."""
     out = {}
     for lock, pins in locks(app):
         wie = "anheben" if lock == "requirements-panel.lock" else "neu"
         for n, v in pins.items():
             out.setdefault(f"pi:{n}", ("pi", n, v, wie, "PyPI", lock))
-    lokal = model_local()
-    _venv_pakete(out, "tars" if lokal else "pi", installiert.venvs() if hier is None else hier)
-    if tars and tars.get("venvs") and not lokal:
-        _venv_pakete(out, "tars", tars["venvs"])
-    if not any(v[0] == "tars" for v in out.values()):
-        for n, v in motoren(root).items():
-            out[f"tars:{n}"] = ("tars", n.split(" ")[0], v, "neu", "PyPI", "install.sh")
-    for image, pk in sorted(((tars or {}).get("abbilder") or {}).items()):
-        for n, v in (pk or {}).items():
-            out[f"docker:{image}:{n}"] = ("docker", n, v, "abbild", "PyPI", image)
+    _venv_pakete(out, "pi", installiert.venvs() if hier is None else hier)
     for teil, n, v, oeko in osv.apps(root):
         out.setdefault(f"apps:{n}", ("apps", n, v, "neu", oeko, teil))
     return out
@@ -235,7 +182,7 @@ async def genauer(warn, pak, c):
 
 
 def os_funde():
-    """Security updates System-Updates counts per computer (only when it is on): [(rolle, count)]."""
+    """Security updates System-Updates counts for this computer (only when it is on): [(rolle, count)]."""
     try:
         if not systemupdates.admin_on():
             return []
@@ -249,15 +196,13 @@ def os_funde():
         return []
 
 
-async def pruefen(c=None, heute=None, now=None):
+async def pruefen(c=None, now=None):
     """One check of everything; returns "" or the error's type name (then the last result stays)."""
     now = time.time() if now is None else now
-    heute = heute or datetime.date.fromtimestamp(now)
     if notaus.blocks("internet"):
         print("schwachstellen: pruefen abgelehnt notaus", flush=True)
         return "notaus"
-    tars = await asyncio.to_thread(tars_installiert)
-    pak = await asyncio.to_thread(pakete, APP, ROOT, tars)
+    pak = await asyncio.to_thread(pakete, APP, ROOT)
     err, warn = "", {}
     try:
         if c is None:
@@ -278,18 +223,10 @@ async def pruefen(c=None, heute=None, now=None):
         ort, name, v, wie, _oeko, wo = pak[k]
         funde.append({"key": k, "ort": ort, "n": name, "v": v, "ids": w["ids"], "stufe": w["stufe"], "wo": wo,
                       "score": w["score"], "behoben": w["behoben"], "ohne_fix": w["ohne_fix"], "aktion": aktion(wie, w)})
-    for name, day in abbilder():
-        tage = (heute - day).days
-        if tage > DOCKER_TAGE:
-            funde.append({"key": f"docker:{name}", "ort": "docker", "n": name, "v": day.isoformat(), "ids": [],
-                          "stufe": "unbekannt", "score": None, "behoben": None, "ohne_fix": 0, "aktion": "alt", "tage": tage})
     for rolle, anzahl in os_funde():
         funde.append({"key": f"os:{rolle}", "ort": "os", "n": rolle, "v": "", "ids": [], "stufe": "unbekannt",
                       "score": None, "behoben": None, "ohne_fix": 0, "aktion": "os", "anzahl": anzahl})
-    n = {o: sum(1 for v in pak.values() if v[0] == o) for o in ("pi", "tars", "docker", "apps")}
-    n["abbilder"] = len(abbilder())
-    n["ungelesen"] = sum(1 for x in ((tars or {}).get("abbilder") or {}).values() if x is None)
-    n["tars_da"] = tars is not None
+    n = {o: sum(1 for v in pak.values() if v[0] == o) for o in ("pi", "apps")}
 
     def fn(d):
         alt = d.get("seit") or {}
@@ -347,7 +284,7 @@ def overview(now=None):
     orte = {o: sum(1 for f in zaehlen if f["ort"] == o) for o in ORTE}
     return {"on": True, "t": int(d.get("t") or 0), "fehler": d.get("fehler") is True, "t_fehler": int(d.get("t_fehler") or 0),
             "next": int(max(d.get("t") or 0, d.get("t_fehler") or 0) + CHECK_EVERY), "funde": funde, "zahl": zahl,
-            "orte": orte, "n": d["n"], "internet": not notaus.blocks("internet"), "docker_tage": DOCKER_TAGE,
+            "orte": orte, "n": d["n"], "internet": not notaus.blocks("internet"),
             "system_updates": bool(_sysup_on()), "aktionen": AKTION_NAME, "ort_name": ORT_NAME, "hin_tage": HIN_TAGE,
             "melden": meldung.bereit()}
 

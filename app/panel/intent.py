@@ -1113,7 +1113,7 @@ GROUP_SAYS = {
 
 
 async def ask_systemone(ccfg, text, info=None):
-    """chat.route_model "systemone": the pick from INTENT_NAMES as one choice of the LLM-Tor's /v1/systemone, only
+    """chat.route_model "systemone": the pick from INTENT_NAMES as one choice of System One (systemone.py, logprobs), only
     from systemone.route_min on; None for "unklar", too unsure (also a label mass under systemone.MIN_MASS), busy
     or missing (the turn goes on as without). `info` gets the probability for Logs → Anfragen. Like ask_model, it
     can only narrow."""
@@ -1149,7 +1149,7 @@ async def ask_model(ccfg, text, info=None, uid=None):
         if not uid or not features.allowed("einordnung", uid, ccfg):
             return None
         return await ask_systemone(ccfg, text, info)
-    if not ccfg.get("llm_url"):
+    if not llm.eingerichtet():
         return None
     schema = {"type": "object", "properties": {"absicht": {"type": "string", "enum": INTENT_NAMES + ["unklar"]}},
               "required": ["absicht"], "additionalProperties": False}

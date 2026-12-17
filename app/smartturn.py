@@ -1,4 +1,4 @@
-"""Satzende am Tonfall (panel satzende.py, admin chat.turn_tone, off by default): Smart Turn v3.2 on the model computer.
+"""Satzende am Tonfall (panel satzende.py, admin chat.turn_tone, off by default): Smart Turn v3.2 in the panel.
 
 Smart Turn (pipecat-ai/smart-turn, BSD-2-Clause) hears from the last 8 seconds of a recording whether the speaker
 sounds finished and gives a number from 0 to 1 (1: finished). It only measures (plan "Ins Wort fallen und Satzende am
@@ -7,8 +7,8 @@ its pipecat-ai wheel: install.sh fetches that wheel from PyPI at the pinned vers
 against their SHA-256 below and keeps only the model. No pickle, no code from the model, no transformers: the
 Whisper log-mel features are computed here with numpy, the session runs on onnxruntime (already in venv-panel).
 
-asr_proxy.py answers POST /v1/turn with {"p": 0.82, "ms": 31}; without the model file the answer is a 503 and the
-panel logs "p=none".
+satzende.py runs predict() in a thread of the panel (one inference ~30 ms on the Pi's CPU); without the model file there
+is no number and the panel logs "p=none".
 """
 import hashlib
 import os

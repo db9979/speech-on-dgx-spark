@@ -223,15 +223,11 @@ class InstallScript(unittest.TestCase):
     def test_update_does_only_what_changed(self):
         ins, upd = self.files()
         self.assertIn('if [ "$FROM_UPDATE" = 1 ] && dpkg -s $PKGS', ins)                 # apt only when a package is missing
-        self.assertIn("same_pkgs", ins)                                                   # pip only when the list changed
-        self.assertIn('"$(cat "$PREFIX/venv-panel/.locked" 2>/dev/null)" = "$lock_sum"', ins)
-        self.assertIn('"$(cat "$PREFIX/.models")" = "$MODELS_SIG"', ins)                 # downloads only for new models
-        self.assertIn("restart_front asr", ins)
-        self.assertIn("restart_front tts", ins)
-        self.assertNotIn("systemctl restart speech-spark-asr.service", ins)
-        self.assertNotIn("systemctl restart speech-spark-tts.service", ins)
-        self.assertIn('restart_engine tts-design', ins)
-        self.assertIn('engine.sh=$(sha256sum "$PREFIX/app/engine.sh"', ins)   # new start options reach the engines
+        self.assertIn('"$(cat "$PREFIX/venv-panel/.locked" 2>/dev/null)" = "$lock_sum"', ins)   # pip only for a new lock
+        self.assertIn("restart_front notasr", ins)
+        self.assertIn("restart_front nottts", ins)
+        self.assertNotIn("systemctl restart speech-spark-notasr.service", ins)
+        self.assertNotIn("systemctl restart speech-spark-nottts.service", ins)
         self.assertIn("restart-map", ins)
 
     def test_self_test_is_gentle_and_short_only_for_a_tested_version(self):

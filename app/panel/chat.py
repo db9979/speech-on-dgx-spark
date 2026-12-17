@@ -62,8 +62,10 @@ import ack  # noqa: E402  (the instant ready-made sentence)
 import sofort  # noqa: E402  (Einfaches sofort beantworten: fixed sentences, no model)
 import rechnen  # noqa: E402  (Rechnen mit festem Werkzeug: sums in an answer computed again)
 import verbrauch  # noqa: E402  (Verbrauchszähler: tokens per task and profile)
-from common import load_config, model_url  # noqa: E402
-from core import admin_cookie_ok, api_headers, app_version, assistant, json_body  # noqa: E402
+import endpunkte  # noqa: E402  (the OpenAI-compatible endpoints, Einstellungen → Endpunkte)
+import sprachweg  # noqa: E402  (one way to the speech endpoints)
+from common import load_config  # noqa: E402
+from core import admin_cookie_ok, app_version, assistant, json_body  # noqa: E402
 
 router = APIRouter()
 
@@ -76,7 +78,7 @@ async def learn_once():
     "auto"). Runs only while nobody is chatting, so it never slows down an answer."""
     cfg = load_config()
     ccfg = cfg.get("chat", {})   # with the shipped defaults (common.load_config)
-    if not (ccfg.get("memory", True) and ccfg.get("history", True) and ccfg.get("llm_url")):
+    if not (ccfg.get("memory", True) and ccfg.get("history", True) and llm.eingerichtet()):
         return 0
     adm = profiles.defaults(ccfg.get("defaults"))
     saved = 0
@@ -115,18 +117,6 @@ BOUNDARY = re.compile(r"[.!?…]+[\"“”»')\]]*\s+|\n+")
 
 
 FIRST_CUT = 50   # a first sentence longer than this goes to TTS at its last comma (from 20 characters on)
-# Erster Ton früher (plan echtzeit-schneller, 6): the first piece of an answer asks the speech service for a smaller first
-# audio block (frames of 80 ms) than tts.initial_chunk_frames, never a bigger one; later pieces go while sound is still
-# playing and keep the setting. Not with tts.engine_chunk_adaptive (vllm-omni sizes its blocks itself then).
-FIRST_FRAMES = 6
-
-
-def first_frames(tcfg):
-    """The first audio block of an answer's first piece (initial_codec_chunk_frames), or None to keep the service's."""
-    ic = tcfg.get("initial_chunk_frames")
-    if tcfg.get("engine_chunk_adaptive") is True or isinstance(ic, bool) or not isinstance(ic, int) or ic <= 0:
-        return None
-    return min(ic, FIRST_FRAMES)
 # While the LLM still writes it shares the GPU with the speech engine, which then makes only ~1.2x real
 # time (engine.sh). The next piece goes to TTS while this much audio is still to play (seconds, times the
 # speaking rate: at 1.2 the listener uses up audio 1.2x faster), so a slower piece does not run dry.
@@ -2139,12 +2129,15 @@ async def _answer(request, turn):
     logfilter.detail("chat", f"turn: {len(messages)} messages, {sum(len(str(m.get('content') or '')) for m in messages)} "
                              f"chars of history, {len(tools or [])} tools offered, {'locked' if locked else 'not locked'}")
     lheaders = llm.headers(ccfg)
-    tts_url = model_url("tts", "/v1/audio/speech", cfg)
-    # priority for people (stufe.py): the profile's own turn goes before others in the TTS queue
+    try:
+        tts_url = sprachweg.tts_url()   # "" without a Sprachausgabe endpoint: the answer stays text (chat_ton)
+    except endpunkte.NichtEingerichtet:
+        tts_url = ""
+    # priority for people (stufe.py): the profile's own turn goes before others, only at this device's stand-in
     turn.stufe = stufe.turn_level(turn)
-    tts_headers = dict(api_headers(), **stufe.headers(turn.stufe))
+    tts_headers = sprachweg.tts_kopf(turn.stufe)
+    # what the turn asks of the voice (sprachweg.tts_body makes the OpenAI body of it; "language" only prepares the text)
     tts_body = {k: body[k] for k in ("language", "instructions") if body.get(k)}
-    tts_first = first_frames(cfg.get("tts", {}))   # Erster Ton früher: the first piece's first audio block
     if pset["voice"]:
         tts_body["voice"] = pset["voice"]
     if pset["speed"] != 1.0:
@@ -2231,7 +2224,7 @@ async def _answer(request, turn):
         if names != ["plaudern"] and not (set(names) & {"smarthome"}):
             ack.count(grp or (route.label() if route else "unklar"), acked)
         if not ack.missing_ok(tts_body, ack_lang, turn.ack_name):   # recorded once per voice, in a pause of the TTS
-            ack.later(ack.record_missing(tts_url, api_headers(), tts_body, ack_lang, name=turn.ack_name))
+            ack.later(ack.record_missing(tts_url, tts_headers, tts_body, ack_lang, name=turn.ack_name))
     trace = {"calls": list(cal_note), "said": "", "llm": ""}  # for the profile's tool log; llm: the model's own words
     # Logs → Anfragen (tracelog.py, admin switch logs.trace): only ways, tool names and numbers, never text
     tr = turn.tr = start_trace(request, turn, tm["req"], t0)
@@ -2588,7 +2581,7 @@ async def _answer(request, turn):
         tools=tools, tr=tr, trace=trace, turn=turn, vip=vip, who=who)
     speech = chat_ton.speech_out(   # the speech output, cut out of here (chat_ton.py)
         body=body, c=c, device_owner=device_owner, messages=messages, out=out, play_clip=play_clip, request=request,
-        sentences=sentences, t0=t0, tm=tm, tr=tr, tts_body=tts_body, tts_first=tts_first, tts_headers=tts_headers, tts_url=tts_url, who=who)
+        sentences=sentences, t0=t0, tm=tm, tr=tr, tts_body=tts_body, tts_headers=tts_headers, tts_url=tts_url, who=who)
     tasks = [asyncio.create_task(model), asyncio.create_task(speech)] + ([asyncio.create_task(bridge())] if ack_lang else [])
 
     # guests get the kind of an error, not its text (which can name internal addresses)

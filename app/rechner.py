@@ -1,10 +1,8 @@
-"""The values of one computer for Zustand → Überblick → Rechner (Dominik 2026-10-16, both computers when the panel
-and the models run apart): CPU, memory, disk, network, temperature, fan, power flags, running time, device and system
+"""The values of this computer for Zustand → Überblick → Rechner (Dominik 2026-10-16): CPU, memory, disk, network, temperature, fan, power flags, running time, device and system
 name, and how much of the CPU each own service takes (dienste_cpu, Dominik 2026-10-18 "woran gerade gearbeitet wird").
 Numbers and fixed words only, never a process, a path, an address or a file name.
 
-The Wärter on the model computer sends messen() with its status (tarswart.status "rechner"); the panel computer
-measures itself (panel/rechnerblick.py). The case driver reads temperature, fan and power flags from here too
+The panel measures itself every 3 s (panel/rechnerblick.py). The case driver reads temperature, fan and power flags from here too
 (panel/gehaeuse.py), with its own reader for the self-tests.
 """
 import os
@@ -22,33 +20,23 @@ VIRTUELL = ("lo", "docker", "veth", "br-", "virbr", "tailscale", "wg", "tun", "t
 _NAME = re.compile(r"[^A-Za-z0-9 .()+_-]")
 _fest = {}
 _cpu = {}              # the CPU times of the last measurement (its own, psutil.cpu_percent(None) is shared)
-# every service's CPU time in systemd's counters (cgroup v2, always on): own units by their name, the units of
-# Docker's model containers together; everything else counts as "rest" (computed by the panel)
+# every service's CPU time in systemd's counters (cgroup v2, always on): own units by their name; everything else
+# counts as "rest" (computed by the panel)
 CGROUP = "/sys/fs/cgroup/system.slice"
 _EIGEN = re.compile(r"speech-spark-([a-z][a-z0-9-]{0,23})\.service")
 DIENSTE_MAX = 24       # entries at most (more own units do not exist)
 _dienst = {}           # the counters of the last measurement: {"t": monotonic, "u": {part: µs}}
 DIENST_ID = re.compile(r"[a-z][a-z0-9-]{0,23}")
-# the services' names (de, en): the ids rechner.dienste_cpu gives (speech-spark-<id>.service, docker) and the
+# the services' names (de, en): the ids rechner.dienste_cpu gives (speech-spark-<id>.service) and the
 # chips „Dienste“; an unknown own unit shows its id
-DIENST_NAMEN = {"asr": ("Spracherkennung", "Speech recognition"), "asr-engine": ("Spracherkennung (Engine)", "Speech recognition (engine)"),
-                "tts": ("Sprachausgabe", "Speech output"), "tts-engine": ("Sprachausgabe (Engine)", "Speech output (engine)"),
-                "tts-design": ("Stimmen gestalten", "Voice design"),
-                "tts-klon": ("Eigene Stimmen", "Own voices"), "llm": ("Sprachmodell", "Language model"),
-                "llm-docker": ("Sprachmodell in Docker", "Language model in Docker"),
-                "llmtor": ("LLM-Tor", "LLM-Tor"), "sehen": ("Bildverständnis", "Image understanding"),
-                "helfer": ("Hilfsmodell", "Helper model"), "einbetten": ("Einbetten", "Embeddings"),
-                "nachsortieren": ("Nachsortieren", "Re-ranking"), "bild": ("Bilder malen", "Painting pictures"), "musik": ("Musik machen", "Making music"),
-                "werkstatt": ("Werkstatt", "Werkstatt"),
+DIENST_NAMEN = {"panel": ("Panel", "Panel"), "notasr": ("Notbetrieb-Erkennung", "Emergency recognition"),
+                "nottts": ("Pi-Stimme", "Pi voice"), "turn": ("Anrufe (TURN)", "Calls (TURN)"),
                 "lokaltest": ("Schnelltest lokaler Änderungen", "Quick test of local changes"),
-                "lokaltest-umgebung": ("Testumgebung lokaler Änderungen", "Test environment of local changes"), "github": ("An GitHub geben", "Hand to GitHub"), "auftrag": ("Code-Auftrag (OpenCode)", "Code order (OpenCode)"), "waerter": ("Wärter", "Wärter"), "panel": ("Panel", "Panel"),
-                "turn": ("Anrufe (TURN)", "Calls (TURN)"), "notasr": ("Notbetrieb-Erkennung", "Emergency recognition"),
-                "nottts": ("Pi-Stimme", "Pi voice"),
-                "gehaeuse": ("Gehäuse", "Case"), "systemupdate": ("System-Updates", "System updates"), "gpu-takt": ("GPU-Taktgrenze", "GPU clock cap"), "clients-fw": ("Spark-Clients (Firewall)", "Spark clients (firewall)"), "konsole": ("Spark-Konsole", "Spark-Konsole"), "koppelcode": ("Assistent koppeln", "Pair an assistant"), "koppeln": ("Spark koppeln", "Pair a Spark"), "schirm": ("Steuerzentrale", "Control centre"),
-                "guacd": ("Bildschirm (guacd)", "Screen (guacd)"), "tlstor": ("TLS-Tor", "TLS gate"),
-                "watch": ("API-Wächter", "API watchdog"), "update": ("Update", "Update"), "wechsel": ("Modellwechsel", "Model switch"),
-                "messen-wunsch": ("Modelle messen", "Measuring models"),
-                "docker": ("Modell in Docker", "Model in Docker"), "rest": ("System und Rest", "System and rest")}
+                "lokaltest-umgebung": ("Testumgebung lokaler Änderungen", "Test environment of local changes"),
+                "github": ("An GitHub geben", "Hand to GitHub"), "auftrag": ("Code-Auftrag (OpenCode)", "Code order (OpenCode)"),
+                "gehaeuse": ("Gehäuse", "Case"), "systemupdate": ("System-Updates", "System updates"),
+                "schirm": ("Steuerzentrale", "Control centre"), "guacd": ("Bildschirm (guacd)", "Screen (guacd)"),
+                "update": ("Update", "Update"), "rest": ("System und Rest", "System and rest")}
 
 
 def lesen(path):
@@ -109,13 +97,9 @@ def cpu_pct():
 
 
 def _dienst_von(name):
-    """The part a unit of system.slice counts for: own units by their name, Docker together, else None."""
+    """The part a unit of system.slice counts for: own units by their name, else None."""
     m = _EIGEN.fullmatch(name)
-    if m:
-        return m.group(1)
-    if name.startswith("docker-") and name.endswith(".scope"):   # only model engines run in Docker (modelle.DOCKER)
-        return "docker"
-    return None
+    return m.group(1) if m else None
 
 
 def dienste_cpu(base=CGROUP, read=lesen, now=None, kerne=None):

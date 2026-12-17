@@ -8,9 +8,9 @@ Die Abschnitte zwischen den Markierungen `<!-- technik:… -->` entstehen aus de
 
 ## Überblick
 
-Geräte und Programme sprechen nur mit dem Panel. Das Panel prüft jede Anfrage, fragt das Sprachmodell, ruft Werkzeuge über den Wächter auf und schreibt in die Ordner unter `/var/lib/speech-spark`. Spracherkennung, Sprachausgabe, Bilder und das Sprachmodell sind eigene Dienste.
+Geräte und Programme sprechen nur mit dem Panel. Das Panel prüft jede Anfrage, fragt das Sprachmodell, ruft Werkzeuge über den Wächter auf und schreibt in die Ordner unter `/var/lib/speech-spark`. Sprachmodell, Spracherkennung, Sprachausgabe, Bilder und Musik kommen von OpenAI-kompatiblen Endpunkten im Heimnetz, die der Admin unter Einstellungen → Endpunkte einträgt ([Endpunkte](endpunkte.md)).
 
-Das Bild ist in Zonen geteilt, damit man sieht, wo etwas liegt: oben die Geräte, die im Heimnetz oder unterwegs sein können (kleine Marken „Heimnetz“ und „unterwegs“; sie kommen direkt an :31080/:31443 oder über den Reverse-Proxy herein), in der Mitte der DGX Spark mit Panel, Modellen und Speicher, unten was hinausgeht, getrennt nach Heimnetz und Internet und nur über den Wächter oder feste Wege. Bei [Spark teilen](spark-teilen.md) läuft die Zone Panel mit dem Speicher auf einem eigenen Rechner, die Modelle bleiben auf dem DGX und werden über das TLS-Tor erreicht (Kasten „Spark teilen“). Im Panel sind die Linien blass, bis man einen Kasten anklickt; dann leuchten nur seine Wege. Lage, Zonen und Linien stehen in `technik.py` (`ZONEN`, `LINIEN`); `test_technik` prüft, dass kein Kasten einen anderen überdeckt, jeder in seiner Zone liegt und jede Linie rechtwinklig von Kasten zu Kasten läuft.
+Das Bild ist in Zonen geteilt, damit man sieht, wo etwas liegt: oben die Geräte, die im Heimnetz oder unterwegs sein können (kleine Marken „Heimnetz“ und „unterwegs“; sie kommen direkt an :31080/:31443 oder über den Reverse-Proxy herein), in der Mitte der Spark (ein Raspberry Pi 5) mit Panel und Speicher, unten was hinausgeht, getrennt nach Heimnetz (mit den Endpunkten der Modelle) und Internet und nur über den Wächter oder feste Wege. Im Panel sind die Linien blass, bis man einen Kasten anklickt; dann leuchten nur seine Wege. Lage, Zonen und Linien stehen in `technik.py` (`ZONEN`, `LINIEN`); `test_technik` prüft, dass kein Kasten einen anderen überdeckt, jeder in seiner Zone liegt und jede Linie rechtwinklig von Kasten zu Kasten läuft.
 
 <!-- technik:bild -->
 ```mermaid
@@ -22,8 +22,8 @@ flowchart TB
     lautsprecher["Lautsprecher/Telefon<br/>:31003 · :31060"]
     mcpc["MCP und API<br/>/mcp · /v1"]
   end
-  subgraph z_spark["DGX Spark · intern"]
-    subgraph z_panel["Panel :31080 / :31443 · bei Spark teilen auf eigenem Rechner"]
+  subgraph z_spark["Spark · intern"]
+    subgraph z_panel["Panel :31080 / :31443 · dieser Rechner"]
       middleware["Middleware<br/>panel.py"]
       sicherheit["Sicherheit<br/>alle Schichten"]
       zugang["Anmeldung, Profil<br/>guard · profiles"]
@@ -34,21 +34,21 @@ flowchart TB
       wissen["Wissen<br/>documents · wissen"]
       waechter["Wächter<br/>netguard.py"]
       betrieb["Logs und Live<br/>tracelog · live"]
-      werkstatt["Werkstatt<br/>werkstatt.py"]
+      entwickeln["Entwickeln<br/>entwickeln.py"]
       post["Post und Kontakte<br/>/caldav · /carddav"]
       fernzugang["Fernzugang<br/>SSH · SFTP · guacd"]
     end
-    subgraph z_modelle["Modelle · auf dem DGX"]
-      llm["Sprachmodell<br/>:31006 → :31016"]
-      asr["Spracherkennung<br/>:31001 → :31011"]
-      tts["Sprachausgabe<br/>:31002 → :31012"]
-      bild["Bilder und Musik<br/>:31005 → :31015<br/>:31004 → :31014"]
-      teilen["Spark teilen<br/>TLS-Tor · :31007"]
+    subgraph z_modelle["Endpunkte · Heimnetz"]
+      llm["Sprachmodell<br/>Endpunkt llm"]
+      asr["Spracherkennung<br/>Endpunkt asr"]
+      tts["Sprachausgabe<br/>Endpunkt tts"]
+      bild["Bilder und Musik<br/>bild · musik"]
+      endpunkte["Endpunkte<br/>endpunkte.py"]
     end
     subgraph z_speicher["Speicher"]
       state[("state/<br/>global")]
       users[("users/ID/<br/>pro Profil")]
-      ablage[("voices/, backups/<br/>Stimmen, Backups")]
+      ablage[("Rechner, Sicherung<br/>backups/ · Werte")]
       journal[("journald<br/>speech-spark")]
     end
   end
@@ -84,8 +84,7 @@ flowchart TB
   wissen --> users
   zugang --> users
   zugang --> state
-  tts --> ablage
-  zugang --> werkstatt
+  zugang --> entwickeln
   werkzeuge --> post
   post --> waechter
   post --> users
@@ -96,41 +95,26 @@ flowchart TB
 
 ## Prozesse und Ports
 
+Alle Ports gehören zu diesem Rechner. Die Modelle laufen auf den Endpunkten im Heimnetz, ihre Ports bestimmt der jeweilige Dienst.
+
 | Dienst | Port | Aufgabe |
 |---|---|---|
 | `speech-spark-panel` | 31080, HTTPS 31443 | Webportal, alle Endpunkte, Hintergrundaufgaben |
-| `speech-spark-asr` → `speech-spark-asr-engine` | 31001 → 31011 (nur lokal) | Spracherkennung |
-| `speech-spark-tts` → `speech-spark-tts-engine` | 31002 → 31012 (nur lokal) | Sprachausgabe; optional VoiceDesign auf 31013 (nur bei Bedarf geladen) und eigene Stimmen `speech-spark-tts-klon` auf 31019 |
 | Wyoming im Panel | 31003 | Home Assistant Assist |
 | Telefon im Panel | UDP 31060, Ton UDP 31062–31068 | Den Spark anrufen (SIP und RTP nur mit der Telefonanlage im Heimnetz) |
 | `speech-spark-turn` | 3478, Relais 49160–49200 | Vermittler für Anrufe von unterwegs (coturn), nur mit dem Schalter an |
 | `speech-spark-guacd` | 4822 (nur lokal) | guacd für Fernzugang → Bildschirm, nur mit `--fernbild`; das Panel startet es, wenn ein Bildschirm aufgeht, es erreicht nur 127.0.0.1 |
-| `speech-spark-llmtor` → `speech-spark-llm` | 31006 → 31016 (nur lokal) | Eigenes Sprachmodell (vLLM) hinter dem LLM-Tor; Bildverständnis `speech-spark-sehen` auf 31017 und Hilfsmodell `speech-spark-helfer` auf 31018 bei Bedarf; nur auf einem Spark allein Einbetten `speech-spark-einbetten` auf 31020 und Nachsortieren `speech-spark-nachsortieren` auf 31021, beide über die Spark-Konsole geladen; ein gemessenes Sprachmodell in Docker läuft in `speech-spark-llm-docker` (root, ohne Netz), `speech-spark-llm` ist dann nur das Tor zu seinem Socket |
-| `speech-spark-bild` | 31005 → 31015 (nur lokal) | Bilder malen und ändern (FLUX.2 klein) |
-| `speech-spark-musik` | 31004 → 31014 (nur lokal) | Musik machen (ACE-Step 1.5), die Engine nur während eines Lieds |
-| `speech-spark-waerter` | 127.0.0.1:31007 | Wärter: feste Befehle vom Panel-Rechner (nur bei Spark teilen, hinter dem TLS-Tor) |
-| `speech-spark-tlstor` | dieselben Ports mit TLS | TLS-Tor des Modell-Rechners (nur bei Spark teilen), dazu `speech-spark-teilen-fw` und `speech-spark-clients-fw` (Firewall neu für Spark-Clients) |
-| `speech-spark-konsole` | HTTPS 31010 | Spark-Konsole: eigene Webseite des Modell-Rechners (vier Bereiche: Überblick mit Modell genau, Modelle, Verbindungen mit Clients und Assistent koppeln, Wartung mit Updates und Logs), nur aus `konsole.netze`, nur mit `speech-spark konsole an`; dazu `speech-spark-koppelcode` (root zeigt auf Knopfdruck einen Kopplungscode, nur mit der Tür); auf dem Panel-Rechner `speech-spark-koppeln` (root koppelt mit Name und Code aus Einstellungen → Spark) |
-| `speech-spark-notasr` | 127.0.0.1:31009 | Notbetrieb mit Parakeet auf dem Panel-Rechner, wenn der Modell-Rechner weg ist |
-| `speech-spark-nottts` | 127.0.0.1:31022 | Pi-Stimme auf dem Panel-Rechner, wenn die Sprachausgabe des Modell-Rechners weg oder im Mischbetrieb freigegeben ist |
-| `speech-spark-watch` | – | Wächter, nur ohne Panel |
+| `speech-spark-notasr` | 127.0.0.1:31009 (nur lokal) | Notbetrieb mit Parakeet auf diesem Rechner, wenn der Endpunkt für Spracherkennung weg ist |
+| `speech-spark-nottts` | 127.0.0.1:31022 (nur lokal) | Pi-Stimme auf diesem Rechner, wenn der Endpunkt für Sprachausgabe weg ist |
 | `speech-spark-update` | – | Update, nur auf Knopfdruck |
-| `speech-spark-wechsel` | – | Ein Modell wechseln (Zustand → Modelle), nur auf Knopfdruck |
-| `speech-spark-messen-wunsch` | – | Ein Modell messen (Zustand → Modelle „Messen“), nur auf Knopfdruck |
 | `speech-spark-gehaeuse` | – | Gehäuse des Panel-Rechners einrichten (Pironman 5: Lüfter, OLED), nur mit `--gehaeuse` |
-| `speech-spark-systemupdate` | – | System-Updates: auf Wunsch des Panels (bzw. des Wärters) die Paketquellen prüfen, `apt-get upgrade --no-remove` aus den festen Quellen, Neustart nur auf das Wort des Admins (beide Rechner) |
-| `speech-spark-gpu-takt` | – | GPU-Taktgrenze (Einstellungen → Spark → Betrieb): root liest die Einstellung selbst und setzt nur die festen Werte mit `nvidia-smi`, bei jedem Start und nach einer Änderung (nur wo eine GPU ist) |
-| `speech-spark-werkstatt` | – (die Sandbox fragt nur 127.0.0.1:31006) | Ein Auftrag der Werkstatt (Funktionen → Werkstatt): Testlauf, Code-Messung, Diagnose, Reparatur in der Sandbox `speech-spark-werkstatt-lauf`, nur mit `--werkstatt`; dazu `speech-spark-werkstatt-fw` (die Sandbox erreicht auf 127.0.0.1 nur das LLM-Tor) |
-| `speech-spark-lokaltest-umgebung` | – (holt nur Pakete mit Prüfsumme) | Entwickeln auf dem Pi (`--entwickeln`, Panel-Rechner): Testumgebung des Schnelltests, nachts nur bei neuer Paketliste; der Schnelltest selbst läuft als `speech-spark-lokaltest` ohne Netz; dazu `speech-spark-entwickeln-fw` (der Nutzer `spark-dev` erreicht nur das LLM-Tor 31006) |
-| `speech-spark-auftrag` | – (kein Netz außer dem LLM-Tor) | Code-Auftrag im Chat (`--entwickeln`, Panel-Rechner): root nimmt den Wunsch des Panels, OpenCode arbeitet einmal als `spark-dev` auf einem eigenen Zweig `opencode/auftrag-<n>`, höchstens 30 Minuten; eingespielt wird nichts |
+| `speech-spark-systemupdate` | – | System-Updates: auf Wunsch des Panels die Paketquellen prüfen, `apt-get upgrade --no-remove` aus den festen Quellen, Neustart nur auf das Wort des Admins |
+| `speech-spark-lokaltest-umgebung` | – (holt nur Pakete mit Prüfsumme) | Entwickeln auf dem Pi (`--entwickeln`): Testumgebung des Schnelltests, nachts nur bei neuer Paketliste; der Schnelltest selbst läuft als `speech-spark-lokaltest` ohne Netz; dazu `speech-spark-entwickeln-fw` (der Nutzer `spark-dev` erreicht nur den Port des Panels auf diesem Rechner) |
+| `speech-spark-auftrag` | – (kein Netz außer dem Panel) | Code-Auftrag im Chat (`--entwickeln`): root nimmt den Wunsch des Panels, OpenCode arbeitet einmal als `spark-dev` auf einem eigenen Zweig `opencode/auftrag-<n>`, höchstens 30 Minuten; eingespielt wird nichts |
 | `speech-spark-github` | – (root: nur `ssh.github.com:443` mit festem Hostschlüssel) | Entwickeln auf dem Pi → An GitHub geben: gibt den Zweig von `spark-dev` als `opencode/<thema>` an GitHub (Deploy-Schlüssel nur für root, nie main, nie erzwungen), auf Knopfdruck oder mit dem Zeitgeber `speech-spark-github.timer` alle 15 Minuten, solange ein Auftrag auf Internet wartet; `spark-dev` selbst bleibt ohne Internet |
 | `speech-spark-schirm` | – (fragt nur 127.0.0.1:31080) | Steuerzentrale als Text auf dem Bildschirm des Panel-Rechners (tty1), nur mit dem Schalter an |
 
-**Modell-Rechner (V01.0.606, Plan „Spark teilen“ Stufe B1):** Das Panel spricht Spracherkennung, Sprachausgabe, Bilder und das LLM-Tor nur über eine Adresse an: `common.model_url(art, pfad)` mit der Einstellung `models.host`. Standard ist `127.0.0.1`, dann läuft alles wie bisher auf einem Spark über `http://127.0.0.1:<port>`. Steht dort ein anderer Rechner (Name oder IP, nie ein Pfad oder `http://`), geht jede Anfrage über `https` und der API-Schlüssel ist Pflicht (`admin.validate`); eine kaputte Angabe bleibt auf dem Spark. Das LLM-Tor auf dem Modell-Rechner bekommt den Schlüssel wie das eigene (`llm.own_tor`), und der Wächter (`netguard.model_addresses`) behandelt die Ports 31000–31099 des Modell-Rechners wie die eigenen (`netguard.own_service`): keine MCP-, Kalender- oder Home-Assistant-Adresse kann auf sie zeigen. Darunter darf dort ein anderes Programm laufen, etwa Alzeos Text-Lane auf 30001 (seit V01.1.524); auf dem Rechner des Panels selbst bleiben 30000–31099 gesperrt. Eingestellt wird der Modell-Rechner erst mit der geteilten Installation (Stufe B6); das Zertifikat pinnt die Kopplung (B3). Selbsttest `test_modell_rechner`.
-
-**TLS-Tor (V01.0.607, Stufe B2):** Läuft das Panel auf einem anderen Rechner, hören die Dienste auf dem DGX nur auf 127.0.0.1, und `app/tlstor.py` öffnet dieselben Ports auf `api.tls_listen` mit TLS 1.3 und dem Zertifikat aus `/etc/speech-spark/tls`, nur für die Adressen in `api.tls_from`. Das Panel vertraut genau dem gepinnten Zertifikat (`models.cert`); `common._pin_models` gibt es jeder httpx-Verbindung zum Modell-Rechner mit, die keinen eigenen Transport mitbringt. Selbsttest `test_teilen`.
-
-**Wärter (V01.0.609, Stufe B4a):** Auf dem Modell-Rechner führt `app/tarswart.py` (127.0.0.1:31007, hinter dem TLS-Tor) eine feste Befehlsliste aus: `status` und `einheit start|stop|restart <teil>`. Das Panel spricht ihn über `steuer.py` an (`unit_state`, `active_seconds`, `systemctl`, `gpu`); bei der Komplett-Installation ruft `steuer.py` wie bisher `systemctl` und `nvidia-smi` selbst. Unterschrift HMAC-SHA256 mit dem Wärter-Schlüssel aus der Kopplung. Selbsttest `test_waerter`. Seit V01.0.610 auch `einstellen` (Spracheinstellungen vom Panel, `common.model_settings`) und `logs <teil> <n>`. Seit V01.0.612 meldet der Status die Modellwahl (`common.MODEL_CHOICE`), die das Panel übernimmt; dazu `modelle`, `wechseln <art> <id|zurueck>`, `eigen_dazu` und `eigen_weg` für Zustand → Modelle (`modelle.wechsel_anfragen` ist die eine Quelle für beide Wege). Dazu meldet der Status die Wartungspause des Modell-Rechners (`common.WARTUNG_FILE`, nur Teile und Zeiten) und je Einheit den Startzeitpunkt (`eintritt`, für die Automatik); `weiter` beendet sie. `wartung.state` legt sie mit der eigenen Pause zusammen (`steuer.cached`, nie eine Anfrage im Fragepfad); Live-Kasten „Modell-Rechner“ aus `steuer.for_live`. Seit V01.0.614 startet `update` das eigene Update des Modell-Rechners; der Status trägt `commit` und `update`, `update.sh` des Panel-Rechners wartet über `speech-spark teilen modelle-update` darauf. `PREFIX` und `installed_version` liegen jetzt in `common`. Notbetrieb: `steuer.weg` (30 s ohne Antwort) macht `wartung.paused` für alle Teile wahr, `wartung.quiet` nicht; eigener Satz `wartung.NOTBETRIEB` und Lautsprecher-Dateien `notbetrieb-satz-*.pcm`. Kopplung (V01.0.616, B6a): `teilen.py warten|koppeln` auf Port 31008 nur während ein Code gezeigt wird; Schlüssel scrypt(Code, SHA-256 des Zertifikats), Beweis und Antwort mit HMAC-SHA256; `speech-spark teilen code|koppeln` schreibt Ergebnis mit `cfg_put` (die eine Stelle, die die Konfiguration in der Shell ändert) und `STATE/waerter.key`. Installation (V01.0.617, B6b): `install.sh --mode api --teilen` (Marke `$ETC/teilen`, Dienste auf 127.0.0.1, Tür-Zertifikat `common.TOR_CERT`, Einheiten `speech-spark-tlstor`, `-waerter`, `-teilen-fw`, beide in `restart-map`) und `--mode panel --modelle` (`PANEL_ONLY`: kein Modell, keine Engine, Kopplung vor den Einheiten); `steuer.rundlauf` prüft danach den Weg. Umziehen (V01.0.618, B6c): `panel/umziehen.py packen|auspacken` (Umzugs-Sicherung über stdin/stdout, `system._check_config`), `teilen.warten(umzug=…)`/`koppeln(umzug_ordner, einspielen)` mit unterschriebenem „fertig“; `speech-spark umziehen --code|--von`, `zurueckholen --von`; das Tür-Zertifikat macht nur `speech-spark teilen zertifikat`. Notbetrieb mit Parakeet (V01.0.620, B5c): `panel/notbetrieb.py` mit `chat.notbetrieb_asr`; `common.model_url("asr")` geht im Notbetrieb an `speech-spark-notasr` (`asr_proxy.py` mit `SPEECH_SPARK_NOTASR=1`, 127.0.0.1:`common.NOTASR_PORT`, lädt bei Bedarf, entlädt nach `common.NOTASR_IDLE`); `chat.py` fragt vor dem festen Satz `notbetrieb.antwort` (Home Assistant über `chat._ha_panel`, Uhrzeit, `reminder_list`); `esp32.pause_clip(en, text)` spielt dazu Dateien aus `STATE/notbetrieb-saetze/` (`notbetrieb.ton`, gemacht von `notbetrieb.make_clips` in `wartung.clips_tick`).
+**Endpunkte (V01.1.540):** Das Panel spricht jedes Modell nur über `endpunkte.py` an: je Art (Sprachmodell, Hilfsmodell, Bildverständnis, Spracherkennung, Sprachausgabe, Bilder, Musik) eine Adresse `http(s)://<IP>:<Port>/v1` im Heimnetz, dazu auf Wunsch ein Ersatz. netguard HOME prüft die Adresse bei jeder Nutzung, Schlüssel liegen nur in `STATE/endpunkte.json` (0600). Bei https mit eigenem Zertifikat gilt nach dem Bestätigen nur der gepinnte Fingerabdruck. Fehlt ein Endpunkt, sagt der Assistent das mit festen Sätzen; für Hören und Sprechen springen Parakeet und die Pi-Stimme auf diesem Rechner ein.
 
 Alle Dienste laufen als Systembenutzer `speech` und loggen in den journald-Namespace `speech-spark`. Das Panel startet seine Hintergrundaufgaben selbst (`panel.py`: Messwerte, Stabilität, Posteingang aufräumen, Dokumente lesen, reMarkable-Abgleich, Lernen aus Gesprächen). Hintergrundarbeit wartet, solange gesprochen wird (`vorrang.py`).
 
@@ -218,7 +202,7 @@ Bereitet eine Anfrage vor, fragt das Sprachmodell in Runden und prüft, was gesa
 | `app/panel/hoerwoerter.py` | Namen fürs Hören: Räume, Geräte und Personen als Kontext für die Spracherkennung |
 | `app/panel/images.py` | Bilder in der Frage: das Sprachmodell sieht sie selbst |
 | `app/panel/klaeren.py` | Rückfrage (welches Ding, welcher Weg), Korrektur und Merken von Zuordnungen |
-| `app/panel/llm.py` | Der eine Weg zum Sprachmodell: Adresse, Schlüssel, Modellname, Aufruf |
+| `app/panel/llm.py` | Der eine Weg zum Sprachmodell: Endpunkt, Schlüssel, Modellname, Aufruf |
 | `app/panel/quellenangabe.py` | Quellenangabe: woher eine Antwort stammt, nach festen Regeln, „Woher weißt du das?“, Hinweis bei unpassender Quelle |
 | `app/panel/rechnen.py` | Rechnen mit festem Werkzeug: eigener Parser statt eval, Datumsrechnung, Nachrechnen in Antworten |
 | `app/panel/roles.py` | Rollen: wie der Assistent antworten soll |
@@ -230,7 +214,7 @@ Bereitet eine Anfrage vor, fragt das Sprachmodell in Runden und prüft, was gesa
 | `app/panel/stille.py` | Aus Stille werden nie Wörter |
 | `app/panel/stoppwort.py` | Die eine Liste der Stoppwörter und Abschiede: ein ganzer Satz beendet das Gespräch ohne Modell |
 | `app/panel/stufe.py` | Vorrang für Personen in der Warteschlange der Sprachausgabe |
-| `app/panel/systemone.py` | Einordnung mit Wahrscheinlichkeit über das Sprachmodell (LLM-Tor) |
+| `app/panel/systemone.py` | Einordnung mit Wahrscheinlichkeit: logprobs vom Sprachmodell-Endpunkt, das Panel entscheidet |
 | `app/panel/taten.py` | Handlungs-Prüfung: hat ein Werkzeug wirklich getan, was der Satz sagt |
 | `app/panel/tipps.py` | Schlägt passende Funktionen vor, die noch aus sind |
 | `app/panel/verlaufkurz.py` | Lange Gespräche zusammenfassen: was die Kürzung weglässt, kommt als kurze Zusammenfassung wieder |
@@ -372,7 +356,7 @@ Home Assistant, Aufgaben, Für dich, Wetter, reMarkable, MCP und was der Spark v
 | `app/panel/dungeon_schrift.py` | Dungeon-Master: Schriftstücke als Pergament, der Gastgeber bestimmt, wer sie sieht |
 | `app/panel/dungeon_sicht.py` | Dungeon-Master-Sichtfilter: jedes Geheimnis der Runde mit seinen Betrachtern, letzter Schritt jeder Ansicht |
 | `app/panel/dungeon_sprachen.py` | Dungeon-Master: Sprachen der Völker, fremde Laute aus den Namenssilben, die Bedeutung nur für wer die Sprache kann |
-| `app/panel/dungeon_stimmen.py` | Dungeon-Master-Stimmen: Erzähler je Geschichte, eigene NSC-Stimmen aus festen Merkmalen |
+| `app/panel/dungeon_stimmen.py` | Dungeon-Master-Stimmen: NSC-Merkmale aus festen Listen, das Geschlecht wählt die feste Stimme |
 | `app/panel/dungeon_tabellen.py` | Dungeon-Master-Tabellen: Würfel auf die festen Tabellen des Katalogs und Namen aus Silben |
 | `app/panel/dungeon_tageszeit.py` | Dungeon-Master: Tageszeit vom Panel, Morgen bis Nacht nach Kalender und Zügen, nachts Läden zu und Dunkelheit ohne Licht |
 | `app/panel/dungeon_tempo.py` | Dungeon-Master-Tempo: Wartezeit je Zug und je Modellaufruf, Anteil nachgebesserter Züge, nur Tageszahlen |
@@ -502,7 +486,6 @@ Live-Übersicht, Logs, Wächter, Sicherung, Update, Hilfe und die Admin-Seiten.
 |---|---|
 | `app/panel/admin.py` | Admin-Seiten: Zustand, Einstellungen, Dienste, Stimmen |
 | `app/panel/aktiv.py` | Aktiv in den letzten 10 Minuten: Profile und Gäste als Zahl, nur im Speicher (OLED, Monitoring, Live) |
-| `app/panel/angriffsprobe.py` | Angriffsprobe: wie oft das echte Sprachmodell Befehlen in fremdem Text folgen würde, nur Zahlen, kein Werkzeug läuft |
 | `app/panel/auslassen.py` | Ordner auslassen: Liste je Profil mit Ordnern und Namen, die der Spark nie liest; schon Gelesenes verlässt die Suche |
 | `app/panel/backup.py` | Sicherungen und Wiederherstellen |
 | `app/panel/befund.py` | Befund: die Ursache eines Falls |
@@ -514,46 +497,34 @@ Live-Übersicht, Logs, Wächter, Sicherung, Update, Hilfe und die Admin-Seiten.
 | `app/entwickeln.py` | Entwickeln auf dem Pi: OpenCode für spark-dev, lokal prüfen, testen, einspielen; Zweig an GitHub; Terminal-Einheit |
 | `app/panel/entwickelnseite.py` | Entwickeln auf dem Pi im Panel: Seite mit lokalen Änderungen, Einspielen, Zweigen an GitHub, Terminal im Browser |
 | `app/panel/faelle.py` | Fälle: jedes Problem wird festgehalten |
-| `app/panel/fremdmodell.py` | Fremde Modell-Dienste: Adresse im Heimnetz, Prüfung, Für alle oder Ersatz; liest llm.py |
-| `app/panel/fremdseite.py` | Zustand → Modelle, Karte Fremde Modell-Dienste: eintragen, prüfen, nutzen, löschen |
 | `app/panel/ghtoken.py` | Lese-Token für GitHub |
-| `app/gputakt.py` | GPU-Taktgrenze: feste Werte, startet die root-Einheit nur bei Änderung, Stand für die GPU-Anzeige |
 | `app/panel/health.py` | Stabilität: Wächter für hängende Dienste, Echtprüfung |
 | `app/panel/hilfe.py` | Spark-Hilfe und Index der Doku |
-| `app/installiert.py` | Was ein Rechner wirklich installiert hat: Pakete der venvs, Pakete in den Docker-Abbildern |
+| `app/installiert.py` | Was dieser Rechner wirklich installiert hat: Pakete der venvs |
 | `app/panel/klartext.py` | Klartext eines Falls: was, woher, warum, was hilft; Fehlercodes in Worten |
-| `app/konsole.py` | Spark-Konsole: das Panel als eigene Webseite des Modell-Rechners, nur https, nur Heimnetz, nur eigene Wege |
 | `app/panel/latency.py` | Wartezeit bis zum ersten Ton |
 | `app/panel/live.py` | Live-Übersicht: was der Spark gerade tut |
 | `app/panel/logfilter.py` | Diagnose-Filter und Hinweise für die Logs |
 | `app/panel/loopwacht.py` | Hänge-Wächter: Logzeile mit der Stelle, wenn das Panel hängt; systemd startet es neu |
-| `app/mandanten.py` | Spark-Clients: Schlüssel je Client mit Rechten, Vorrangklasse und Grenzen, nur aus dem Heimnetz; /v1/spark/faehigkeiten |
 | `app/panel/meldung.py` | Probleme melden als GitHub-Issue |
-| `app/mischbetrieb.py` | Mischbetrieb: ein anderes Projekt bekommt die GPU, der Spark behält Hören und Sprechen (kleine Modelle) |
-| `app/modellblick.py` | Blick auf den Modell-Rechner (Wärter oder Panel ohne Pi): Dienste, Warteschlangen, vLLM, GPU; nur 127.0.0.1 |
-| `app/panel/modelleneu.py` | Neu verfügbar: einmal am Tag neue Modelle fester Herausgeber, nach den Regeln der Suche geprüft |
-| `app/panel/modellgenau.py` | Zustand → Modell-Rechner genau: Anfragen ohne Inhalt, Warteschlangen, GPU, Speicher, Verlauf, Ereignisse |
-| `app/panel/modellseite.py` | Zustand → Modelle: Katalog, Speicher-Budget, Messen, Wechseln und Zurückholen, eigene Modelle hinzufügen und löschen |
-| `app/panel/monitor.py` | Messwerte: GPU, Speicher, CPU |
+| `app/panel/monitor.py` | Messwerte: Speicher, CPU, Platte |
 | `app/panel/nas.py` | Speicher und NAS: Speicherorte (NAS, Cloud), eine Anmeldung pro Ort für Kopie und Sicherung |
 | `app/panel/nasablage.py` | Ablage-Ordner: spark_ablage im Heimnetz, der einzige Ordner, in den der Spark schreibt; Eingang wird zu Dokumenten |
 | `app/panel/nashilfe.py` | NAS im Heimnetz finden (nur mDNS) und Rechte am Ort zeigen, mit Warnung bei Admin-Konto |
 | `app/panel/nasquelle.py` | Wissensordner und Haushaltsordner: Ordner an einem Speicherort nur lesen und in die Dokumentensuche bringen |
 | `app/panel/naszustand.py` | Zustand der NAS: Volumes, Pools, USB-Platten, RAID, Festplatten und Temperatur über SNMPv3 (nur lesen, nur Admin) |
-| `app/panel/offline.py` | Ohne Internet: Modelle, Uhren, Zeitserver und Namen im Heimnetz auf Knopfdruck geprüft |
+| `app/panel/offline.py` | Ohne Internet: Endpunkte, Uhren, Zeitserver und Namen im Heimnetz auf Knopfdruck geprüft |
 | `app/panel/offsite.py` | Sicherung nach außen, verschlüsselt |
 | `app/osv.py` | OSV, die eine Stelle: Frage mit Namen und Versionen, Antwort nur Kennungen, Schweregrad (CVSS 3) und Version mit Fix |
 | `app/panel/praxistest.py` | Zustand → Praxistest: die Prüfpunkte aus praxistest.json, je Punkt klappt, Problem oder später (nur Admins) |
-| `app/panel/probetag.py` | Probetag nach dem Wechsel: Qualitätstest des neuen Sprachmodells, klar schlechter heißt zurück |
 | `app/panel/quality.py` | Qualitätstest gegen das echte Sprachmodell |
 | `app/panel/rundlauf.py` | Rundlauf-Wächter: alle paar Minuten ein Probelauf durch Sprechen, Hören, Sprachmodell; meldet über den Dienst-Wächter |
-| `app/panel/schwachstellen.py` | Schwachstellen: Pakete, Engines, Docker-Abbilder und Betriebssystem gegen OSV, je Fund ein fester Handlungssatz |
+| `app/panel/schwachstellen.py` | Schwachstellen: Pakete und Betriebssystem gegen OSV, je Fund ein fester Handlungssatz |
 | `app/panel/schwachstellen_stand.py` | Schwachstellen, das gespeicherte Ergebnis: Zahlen für Live und den Hinweis oben, nie ein Paketname |
-| `app/panel/sparkclients.py` | Spark-Clients im Panel: Schalter, Netze, Clients anlegen, sperren, löschen |
 | `app/panel/speicher.py` | Kopie meiner Daten pro Profil an einem Speicherort, verschlüsselt |
 | `app/panel/system.py` | Sicherung, Echtprüfung der Dienste, Hinweise oben |
-| `app/panel/systemupdates.py` | System-Updates: Betriebssystem beider Rechner prüfen und fest einspielen, OpenCode und OSV, Firmware nur zeigen |
-| `app/sysupdate.py` | System-Updates je Rechner: Wunsch prüfen, apt-Ausgabe der root-Einheit in Namen und Versionen, Lauf n von m |
+| `app/panel/systemupdates.py` | System-Updates: Betriebssystem prüfen und fest einspielen, OpenCode und OSV, Firmware nur zeigen |
+| `app/sysupdate.py` | System-Updates dieses Rechners: Wunsch prüfen, apt-Ausgabe der root-Einheit in Namen und Versionen, Lauf n von m |
 | `app/panel/technik.py` | Diese Seite: Zustand → Technik und die Architektur-Doku |
 | `app/panel/technik_knoten.py` | Knoten-Seiten: jeder Kasten ganz genau, mit Ablauf, Regeln, Zahlen und Code |
 | `app/panel/technik_seiten.py` | Knoten-Seiten: der Baustein S für einen Schritt |
@@ -562,7 +533,7 @@ Live-Übersicht, Logs, Wächter, Sicherung, Update, Hilfe und die Admin-Seiten.
 | `app/panel/technik_seiten_geraete.py` | Knoten-Seiten Geräte, Apps, Kanäle, Lautsprecher und MCP, Zahlen als Platzhalter aus dem Code |
 | `app/panel/technik_seiten_kern.py` | Knoten-Seiten Sprachmodell, eigenes Wissen und Betrieb, Zahlen als Platzhalter aus dem Code |
 | `app/panel/technik_seiten_modelle.py` | Knoten-Seiten Spracherkennung, Sprachausgabe und Bilder, Zahlen als Platzhalter aus dem Code |
-| `app/panel/technik_seiten_netz.py` | Knoten-Seiten Dienste außen, Internet, Spark teilen und Werkstatt, Zahlen als Platzhalter aus dem Code |
+| `app/panel/technik_seiten_netz.py` | Knoten-Seiten Dienste außen, Internet, Endpunkte und Entwickeln, Zahlen als Platzhalter aus dem Code |
 | `app/panel/technik_seiten_zugang.py` | Knoten-Seiten Wächter, Middleware und Zugang, Zahlen als Platzhalter aus dem Code |
 | `app/panel/tempotest.py` | Tempo-Test: feste Lesefragen auf dem echten Weg, Zeit je Schritt, ohne und mit Zwischenspeicher |
 | `app/panel/tracelog.py` | Logs → Anfragen: der Weg jeder Anfrage |
@@ -571,42 +542,25 @@ Live-Übersicht, Logs, Wächter, Sicherung, Update, Hilfe und die Admin-Seiten.
 | `app/panel/verbrauch.py` | Verbrauchszähler je Modell, Aufgabe und Profil, Kontingent für Tag, Woche und Monat |
 | `app/panel/wartung.py` | Wartungspause: Spark hält an, während ein Modell neu eingespielt wird |
 | `app/panel/wege.py` | Sprung-Links in Texten außerhalb des Panels |
-| `app/werkstatt.py` | Werkstatt: feste Regeln für Aufträge, Sandbox ohne Netz und Daten, OpenCode, Code-Messung mit 10 Reparaturen |
-| `app/panel/werkstattseite.py` | Zustand → Werkstatt: Aufträge anfragen, rote Tests noch mal, Ergebnisse mit nächsten Schritten, feste Nachtregel |
 
-### Sprachdienste
+### Sprache und Endpunkte
 
-Spracherkennung und Sprachausgabe als eigene Dienste, mit Vorrang vor allem anderen.
+Der Weg zu den OpenAI-kompatiblen Endpunkten im Heimnetz (Sprachmodell, Hören, Sprechen, Bilder, Musik), mit Vorrang für Sprache.
 
 | Modul | Aufgabe |
 |---|---|
-| `app/api_watchdog.py` | Wächter ohne Panel (Installationsart „api“) |
 | `app/panel/arbeiter.py` | Zweiter Prozess für schwere Arbeit (Dokumente bauen) mit niedrigerer Priorität |
-| `app/asr_proxy.py` | Spracherkennung: nimmt an und reicht an die Engine durch |
-| `app/asr_server.py` | Spracherkennung als eigener kleiner Dienst |
-| `app/bedarf.py` | Engine nur bei Bedarf: Kindprozess starten, nach Ruhe beenden, nur eine zur Zeit (bedarf.lock) |
-| `app/bench.py` | Leistung messen |
-| `app/bild_server.py` | Bild-Dienst: startet FLUX.2 klein bei Bedarf, prüft und kennzeichnet jedes Bild |
-| `app/bildmodell.py` | Bildmodelle: Varianten, Dateien mit festen Prüfsummen, Laden bei der Installation |
-| `app/common.py` | Gemeinsame Helfer für die Dienste: Einstellungen, Zustand |
-| `app/dockertor.py` | Docker-Tor: legt den Socket einer Engine in Docker (ohne Netz) auf 127.0.0.1, beim Messen und als Sprachmodell |
-| `app/einordnung.py` | Regeln für System-One-Fragen, gemeinsam für Panel und LLM-Tor |
-| `app/hardware.py` | Hardware-Profil: DGX Spark oder Station aus fester nvidia-smi-Abfrage, GiB des Katalogs als Anteil hier |
-| `app/hftoken.py` | Hugging-Face-Token des Admins: nur auf dem Modell-Rechner, 0600, nur an huggingface.co |
-| `app/kurzref.py` | Kürzere Referenz einer geklonten Stimme: schneidet an einer Pause, behält die Wörter des eigenen Textes |
-| `app/llm_tor.py` | LLM-Tor: Tür zum eigenen Sprachmodell mit Schlüssel, Feldgrenzen, System One, Einbetten, Nachsortieren und Lebensprobe |
-| `app/llmstart.py` | Was das eigene Sprachmodell beim Wechseln und Starten tut: feste Schritte, Zeiten, Phase der Engine, Satz für den Chat |
-| `app/modelle.py` | Modell-Katalog (modelle.json): Regeln je Eintrag, Prüfung der Dateien, Messen, Regeln für Wechsel und eigene Modelle |
-| `app/musik_server.py` | Musik-Dienst: startet ACE-Step 1.5 bei Bedarf, prüft und kennzeichnet jedes Lied |
-| `app/musikmodell.py` | Musikmodelle: Varianten, Dateien mit festen Prüfsummen, Laden bei der Installation |
+| `app/asr_proxy.py` | Parakeet im Notbetrieb: Spracherkennung auf diesem Rechner, nur für das Panel |
+| `app/bildpruefung.py` | Bildprüfung und KI-Kennzeichen auf diesem Rechner für jedes Bild eines Endpunkts |
+| `app/common.py` | Gemeinsame Helfer: Einstellungen, Zustand, Tore mit Vorrang |
+| `app/einordnung.py` | Regeln für System-One-Fragen im Panel |
+| `app/panel/endpunkte.py` | Endpunkte je Art: Adresse im Heimnetz, Schlüssel, Modell, Ersatz, angeheftetes Zertifikat, Blick |
+| `app/panel/endpunkteseite.py` | Einstellungen → Endpunkte: eintragen, Zertifikat anheften, mit festen Fragen prüfen, löschen |
+| `app/modelle.py` | Kleiner Katalog der CPU-Modelle dieses Rechners (Parakeet, Einbetten, Nachsortieren) mit festen Ständen |
 | `app/parakeet.py` | Zweite Spracherkennung (Parakeet) auf der CPU |
 | `app/smartturn.py` | Satzende am Tonfall: Smart Turn hört am Tonfall, ob ein Satz fertig klingt (nur messen) |
-| `app/stimmablage.py` | Stimmablage: prüft Name, WAV und Anzahl der Proben gestalteter Stimmen und legt sie ab |
-| `app/panel/stimmdesign.py` | Eigene Stimmen gestalten: 20 fertige und eigene Stimmen aus festen Feldern, einmal mit VoiceDesign gemacht, dann geklont |
-| `app/tempo.py` | Sprechtempo für gestreamte Sprache |
-| `app/textnorm.py` | Text aufräumen vor der Sprachausgabe |
-| `app/tts_proxy.py` | Sprachausgabe: nimmt an und reicht an die Engine durch |
-| `app/tts_server.py` | Sprachausgabe als eigener kleiner Dienst |
+| `app/panel/sprachweg.py` | Der Weg zu Hören und Sprechen: OpenAI-Felder, Text vorbereiten, Ton-Strom lesen |
+| `app/textnorm.py` | Text aufräumen vor der Sprachausgabe (sprachweg.text) |
 | `app/panel/vorrang.py` | Sprache zuerst: Hintergrundarbeit wartet |
 
 ### Fernzugang
@@ -629,26 +583,21 @@ Shell, Dateien und Bildschirm eigener Server über ihren Anker, dazu die Spontan
 | `app/panel/spontanhilfe.py` | Spontanhilfe: Nummer und Link, Seite /hilfe mit eigener CSP, WebRTC zwischen zwei Browsern, Shell über den Anker |
 | `app/panel/spontansteuern.py` | Spontanhilfe Steuern: SparkHilfe (Windows, Mac notarisiert und neu gepackt, Linux X11), Einmal-Schlüssel, Bild, Eingaben |
 
-### Spark teilen
+### Dieser Rechner
 
-Panel auf einem eigenen Rechner, Modelle auf dem DGX: Kopplung, TLS-Tor, Wärter und Umzug.
+Werte, Gehäuse und Anzeige dieses Rechners und der Notbetrieb auf ihm, wenn ein Endpunkt fehlt.
 
 | Modul | Aufgabe |
 |---|---|
 | `app/panel/gehaeuse.py` | Gehäuse des Panel-Rechners (Pironman 5): OLED-Seiten für den Admin, Status-LEDs, Lüftergrenzen |
 | `app/panel/geraetebild.py` | Bild auf den Rechner-Karten: eigene Zeichnung nach dem erkannten Gerät oder ein eigenes Foto des Admins |
-| `app/panel/notbetrieb.py` | Notbetrieb mit Parakeet: feste Befehle ohne Sprachmodell, wenn der Modell-Rechner fehlt |
-| `app/pistimme.py` | Pi-Stimme: Piper-Stimme Thorsten auf dem Panel-Rechner, wenn die Sprachausgabe des Modell-Rechners fehlt |
+| `app/panel/notbetrieb.py` | Notbetrieb mit Parakeet und Pi-Stimme: feste Sätze ohne Sprachmodell, wenn ein Endpunkt fehlt |
+| `app/pistimme.py` | Pi-Stimme: Piper-Stimme Thorsten auf diesem Rechner, wenn der Sprachausgabe-Endpunkt fehlt |
 | `app/panel/rechenteile.py` | Wer rechnet gerade: CPU je Teil des Panels aus seinen Threads und Hilfsprozessen |
-| `app/rechner.py` | Werte eines Rechners: CPU (auch je Dienst), Speicher, Platte, Netz, Temperatur, Strom (für beide Rechner gleich) |
-| `app/panel/rechnerblick.py` | Zustand → Überblick → Rechner: beide Rechner nebeneinander, Kurven, Hinweise nach festen Regeln |
+| `app/rechner.py` | Werte dieses Rechners: CPU (auch je Dienst), Speicher, Platte, Netz, Temperatur, Strom |
+| `app/panel/rechnerblick.py` | Zustand → Überblick → Rechner: dieser Rechner mit Kurven und Hinweisen nach festen Regeln, die Endpunkte |
 | `app/panel/schirm.py` | Steuerzentrale am Bildschirm: was die Textanzeige zeigt, nur lokal mit Schlüssel; der Dienst folgt dem Schalter |
-| `app/panel/steuer.py` | Einheiten der Modelle und GPU: hier oder über den Wärter des Modell-Rechners |
 | `app/steuerzentrale.py` | Textanzeige auf tty1: zeichnet die Steuerzentrale, Schrift nach Auflösung, dunkel nach Zeitplan |
-| `app/tarswart.py` | Wärter: feste Handgriffe auf dem Modell-Rechner (Zustand, Einheiten starten, GPU) für ein Panel anderswo |
-| `app/teilen.py` | Spark teilen: Firewall-Regeln für die Tür des Modell-Rechners, Fingerabdruck des Zertifikats |
-| `app/tlstor.py` | TLS-Tor: Tür des Modell-Rechners für ein Panel auf einem anderen Rechner (TLS 1.3, nur vom Panel-Rechner) |
-| `app/panel/umziehen.py` | Spark teilen: Umzugs-Sicherung packen und einspielen, wenn das Panel den Rechner wechselt |
 <!-- /technik:bausteine -->
 
 ## Datenspeicherung
@@ -664,9 +613,8 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `/etc/speech-spark/panel.env, mode, connection.txt` | Start-Passwort, Installationsart, API-Zugang | – | nein |
 | `/etc/speech-spark/tls/` | HTTPS-Zertifikat des Panels | – | nein |
 | `/opt/speech-spark/` | Code, venvs, installierte Version | – | nein |
-| `/var/lib/speech-spark/hf/` | Modell-Cache (HuggingFace) | – | nein |
+| `/var/lib/speech-spark/hf/` | Modelle für den Prozessor (Parakeet, Einbetten, Nachsortieren) | – | nein |
 | `/var/lib/speech-spark/firmware/` | ESP32-Firmware | signiert | nein |
-| `/var/lib/speech-spark/voices/` | Geklonte Stimmen (WAV und Text), in kurz/ gekürzte Referenzen | – | ja |
 | `/var/lib/speech-spark/backups/` | Sicherungen: 7 neueste plus 5 Ereignis-Sicherungen | – | – |
 | `journald (Namespace speech-spark)` | Logs aller Dienste, Dauer und Größe nach Einstellung | – | nein |
 
@@ -705,8 +653,6 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `users/ID/musik/` | Eigene Lieder und ihr Verzeichnis (Wunsch, Beschreibung, Liedtext, Länge) |  | – | ja | Eigene Lieder |
 | `users/ID/hauptgespraech.json` | Hauptgespräch des Tages (nur Tag und Nummer, Ein Gespräch für alle Kanäle) | Zustand | – | ja | – |
 | `users/ID/geteilt.json` | Geteilt: welche Dokumente mit welchen Profilen, seit wann; wann Ich → Geteilt zuletzt offen war | Einstellungen | – | ja | – |
-| `users/ID/stimmen.json` | Eigene Stimmen gestalten: die eigenen Stimmen (zufällige Kennung, Name, Felder, eigene Worte) und die Proben des Tages | Einstellungen | – | ja | – |
-| `users/ID/stimmen/` | Eigene Stimmen gestalten: die Probe jeder eigenen Stimme (WAV, der feste Beispielsatz), legt sie bei der Sprachausgabe wieder ab, wenn sie dort fehlt | Einstellungen | – | ja | – |
 | `users/ID/*.unlesbar` | Beiseitegelegt: eine versiegelte Datei, die sich mit dem Schlüssel dieses Spark nicht öffnet (Umzugs-Sicherung einspielen, dann „Wieder einlesen“) | Zustand | ganz versiegelt (AES-256-GCM) | ja | – |
 | `users/ID/settings.json` | Einstellungen | Einstellungen | – | ja | – |
 | `users/ID/setup.json` | Einrichtung | Einstellungen | – | ja | – |
@@ -790,20 +736,17 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `state/admins.json` | Profile als Admins | – | ja |
 | `state/agent.json` | Agent-Stufen, MCP-Dienste | Tokens versiegelt | ja |
 | `state/android` | Android-App zum Download | – | nein |
-| `state/angriffsprobe.json` | Angriffsprobe: die letzten 20 Läufe mit Fall-Kennungen und Zahlen je Tarnung und Werkzeug, nie ein Text | – | nein |
 | `state/apns-tokens.json` | iPhone-Geräte für Push | – | ja |
 | `state/apns.json` | Apple-Push-Schlüssel | Schlüssel versiegelt | ja |
 | `state/audit.log` | Änderungsprotokoll mit Prüfkette, je Datei 1 MB, ein Jahr (audit.log.1 …) | Prüfkette (SHA-256) | nein |
 | `state/audit.log.lock` | Schreibsperre des Änderungsprotokolls (leer) | – | nein |
 | `state/auswertung-vorlagen.json` | Auswertungen: eigene Arten des Admins (Name, Auftrag, von selbst) | – | ja |
-| `state/bedarf.lock` | Sperre: nur ein Modell bei Bedarf zur Zeit (Bild oder Musik) | – | nein |
 | `state/begleiter` | Begleiter-Updates | – | nein |
 | `state/begleiter-inbox` | Vom Handy auf den PC, 24 h | – | nein |
-| `state/bench-history.json` | Messungen | – | nein |
-| `state/bench-latest.json` | Letzte Messung | – | nein |
 | `state/berater.json` | Vorschläge des Assistenten | – | ja |
 | `state/bewertungen.json` | Bewertungen pro Tag | – | nein |
 | `state/bild-test.json` | Letztes Probebild (Bild testen) | – | nein |
+| `state/bildpruefung` | Bildprüfung: das NSFW-Modell (ONNX, gegen seine feste Prüfsumme geprüft) | – | nein |
 | `state/code-auftraege.json` | Code-Aufträge: Ziel, Stand (festes Wort), Dateien und Zeilen, die Änderung als Text (höchstens 60 KB) der letzten 10; schreibt root | – | nein |
 | `state/code-auftrag-wunsch` | Code-Auftrag im Chat: der Wunsch des Panels (Aktion, Nummer, Ziel des Admins, höchstens 500 Zeichen), bis root ihn nimmt | – | nein |
 | `state/config-undo.json` | Rückgängig (ohne Geheimnisse) | ohne Geheimnisse | nein |
@@ -812,7 +755,6 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `state/doc-embed.json` | Vektormodell | – | nein |
 | `state/doc-quotas.json` | Dokument-Kontingente | – | ja |
 | `state/doc-rank.json` | Nachsortier-Modell | – | nein |
-| `state/docker-modelle` | Modelle in Docker: Zwischenspeicher der Engine (Kernel) und ihr Socket, je Modell | – | nein |
 | `state/docling.json` | Docling-Server: Adresse, Zertifikat, Zahlen | Schlüssel versiegelt | ja |
 | `state/dungeon-bild` | KI-Dungeon-Master: Szenenbilder einer Runde (höchstens 12, gehen mit der Runde), Heldenporträts, Kapitel-Titelbilder und Bilder für Ausrüstung und Zauber (PNG) | – | nein |
 | `state/dungeon-bild-klein` | KI-Dungeon-Master: kleine Kopien der Bilder für Listen (höchstens 96 Pixel, gehen mit ihrem Bild) | – | nein |
@@ -823,9 +765,8 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `state/dungeon-gaeste.json` | KI-Dungeon-Master: Gast-Konten (Hash der Adresse, Hashes der Geräte, Helden; Adresse nur versiegelt bei Zug-Mails) | versiegelt | ja |
 | `state/dungeon-geschichten-aus.json` | KI-Dungeon-Master: Geschichten, die ein Gastgeber ausgeblendet hat (nur IDs) | – | ja |
 | `state/dungeon-geschichten.json` | KI-Dungeon-Master: Geschichten des Admins und der Gastgeber mit Akten, Wendepunkten und Tabus | – | ja |
-| `state/dungeon-klone` | KI-Dungeon-Master: die Stimme jeder Figur als Klon-Vorlage, wenn die Sprachausgabe ein Base-Modell hat (WAV mit dem gesprochenen Satz, höchstens 200, für alle Runden) | – | nein |
-| `state/dungeon-lieder` | KI-Dungeon-Master: Heldenlieder je Runde und Kapitel vom eigenen Musikmodell (MP3 mit den Namen der Helden) | – | nein |
-| `state/dungeon-musik` | KI-Dungeon-Master: Musikstücke je Welt und Stimmung vom eigenen Musikmodell (MP3, für alle Runden, nichts Persönliches), im Unterordner probe die Proben des Admins (nachts weg) | – | nein |
+| `state/dungeon-lieder` | KI-Dungeon-Master: Heldenlieder je Runde und Kapitel vom Musik-Endpunkt (MP3 mit den Namen der Helden) | – | nein |
+| `state/dungeon-musik` | KI-Dungeon-Master: Musikstücke je Welt und Stimmung vom Musik-Endpunkt (MP3, für alle Runden, nichts Persönliches), im Unterordner probe die Proben des Admins (nachts weg) | – | nein |
 | `state/dungeon-musik.json` | KI-Dungeon-Master: Musik vorbereiten an oder aus, Stücke je Welt und Stimmung, Speicherplatz, Qualität, Länge, Lautheit, Klangvorlagen je Welt und Stimmung | – | ja |
 | `state/dungeon-personen.json` | KI-Dungeon-Master: Personen-Katalog mit Karte, Wesen, Rolle, Stimme, Gesicht und Haltung zu den Helden (nur Spieldaten) | – | ja |
 | `state/dungeon-pruefstand.json` | KI-Dungeon-Master: Ergebnis des Balance-Prüfstands (Siege, verlorenes Leben und Runden je Stufe und Gruppengröße, ohne und mit Runen, gegen Herr und Boss) | – | ja |
@@ -833,6 +774,7 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `state/dungeon-runden` | KI-Dungeon-Master: eine Datei je Runde mit Plätzen (Hashes der Links), Helden, Aktionen und Erzählung | nur Hashes | nein |
 | `state/dungeon-runden.json` | KI-Dungeon-Master: gemeinsame Werte aller Runden (Bilder des Tages, Daumen je Welt) | – | ja |
 | `state/dungeon-ton` | KI-Dungeon-Master: die vorgelesenen letzten Züge einer Runde (WAV und MP3, höchstens 3 je Runde) | – | nein |
+| `state/endpunkte.json` | Endpunkte: je Art Adresse im Heimnetz, Modell, Stimmen, Fingerabdruck und Zertifikat, Schlüssel | Rechte 0600, Schlüssel nie auf einer Seite oder im Log | nein |
 | `state/entwickeln-github.json` | An GitHub geben: die weitergegebenen Zweige opencode/… mit Commit und Anzahl, letzter Zustand (festes Wort); schreibt root, nie ein Commit-Text oder Schlüssel | – | nein |
 | `state/entwickeln.json` | Entwickeln auf dem Pi: Anzahl der lokalen Änderungen, kurze Commits mit Titel (höchstens 20, nur druckbare Zeichen, nur für die Admin-Seite), letztes Ergebnis (festes Wort, Namen roter Tests); schreibt root | – | nein |
 | `state/esp32.json` | Lautsprecher und Firmware | teils versiegelt | ja |
@@ -844,7 +786,6 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `state/fernordner.json` | Fernzugang: die Ordner (Name, Symbol, Reihenfolge) und welches System in welchem Ordner liegt; löschen unter Fernzugang → Systeme (Ordner anklicken → Löschen), die Systeme bleiben | – | nein |
 | `state/fernzugang-verlauf.json` | Fernzugang: Verlauf der Sitzungen der letzten Tage (Zeit, System, Admin, Art, Dauer, Zuhause oder Internet), nie eine Adresse oder ein Inhalt; löschen unter Fernzugang → Systeme → Verlauf | – | nein |
 | `state/fernzugang.json` | Fernzugang: gekoppelte Fern-Server (Name, System, Host-Schlüssel, Zeiten, die gemeldeten Fingerabdrücke der Schlüssel für sshTermy), je Server ein eigener SSH-Schlüssel des Panels, der Geräteschlüssel des Ankers nur als SHA-256 | SSH-Schlüssel versiegelt, Geräteschlüssel nur als Hash | nein |
-| `state/fremd-modelle.json` | Fremde Modell-Dienste: Name, Adresse im Heimnetz, Schlüssel, geprüftes Modell, Nutzung | Rechte 0600, der Schlüssel nie auf einer Seite, nie im Log | nein |
 | `state/gehaeuse-wunsch.json` | Wunsch des Panels für das Gehäuse (einrichten, entfernen, neu starten), Sekunden | – | nein |
 | `state/geraete-updates.json` | Geräte-Updates | – | ja |
 | `state/geraetebild.json` | Eigene Fotos der beiden Rechner für ihre Karten unter Zustand → Überblick → Rechner (klein, als JPEG ohne Aufnahmedaten); löschen dort am Bild mit „Foto entfernen“ | – | ja |
@@ -854,22 +795,14 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `state/guard-xff-hinted.json` | Proxy-Hinweis gezeigt | – | nein |
 | `state/guard.json` | Sperren nach Fehlversuchen | – | nein |
 | `state/gut-saetze.json` | Mit 👍 bestätigte Fragen | – | ja |
-| `state/hf-token.json` | Hugging-Face-Token des Admins (nur auf dem Modell-Rechner) | Rechte 0600, nie im Log, nie in einer Antwort | nein |
-| `state/installiert-abbilder.json` | Schwachstellen: die Python-Pakete in den Docker-Abbildern der Modelle (Name und Version, je Digest einmal gelesen) | – | nein |
 | `state/iphone-pruef.json` | Prüfzugänge für die iPhone-App (Hashes) | nur Hashes | ja |
 | `state/iphone-update.json` | Update aus der iPhone-App | – | nein |
 | `state/join.json` | Einladungen (Hashes) | nur Hashes | ja |
 | `state/kalender-spiegel` | Spark-Kalender: Kopie jedes CalDAV-Kalenders (je Kalender-Eintrag eine Datei) | versiegelt | nein |
-| `state/koppel-stand.json` | Spark koppeln: wie die letzte Kopplung ausging (feste Wörter) | – | nein |
-| `state/koppel-wunsch.json` | Spark koppeln: Name und Code für den Kopplungsdienst, höchstens 5 Minuten | einmal genommen | nein |
-| `state/koppelcode.json` | Spark-Konsole: Kopplungscode für einen Assistenten, solange er gilt, danach nur das Ergebnis | lebt 10 Minuten | nein |
 | `state/latency.json` | Wartezeiten | – | nein |
 | `state/live-monitors.json` | Wandmonitore | – | nein |
 | `state/livecheck.json` | Echtprüfung | – | nein |
 | `state/llm-api.json` | Schlüssel fürs Sprachmodell per API (nur Hashes) | nur Hashes | ja |
-| `state/llm-start.json` | Was das eigene Sprachmodell beim Wechseln oder Starten gerade tut: Schritt, Sekunden, feste Wörter | – | nein |
-| `state/llm-starts.json` | Startprotokoll: je Art die letzten 5 Starts mit Speicher, Kontext, Ladezeit und Platz | – | nein |
-| `state/llm-startzeiten.json` | Je Modell die Sekunden seines letzten Starts (für die erwartete Zeit) | – | nein |
 | `state/mail-gesendet.json` | Mails senden: heute gesendete Mails je Profil (nur Zahlen) | – | ja |
 | `state/mcp-dienste-admin.json` | Erlaubte MCP-Ziele | – | ja |
 | `state/mcp-server.json` | MCP-Programme (Token-Hashes) | nur Hashes | ja |
@@ -877,20 +810,7 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `state/meldungen` | Meldungs-Entwürfe | – | nein |
 | `state/mfa-admin.json` | Zweiter Schritt des Admins | versiegelt | ja |
 | `state/migrated-chunk10` | Einmalige Umstellung erledigt | – | nein |
-| `state/mischbetrieb.json` | Mischbetrieb: an oder aus, seit wann, die vorigen Werte und Modelle von Hören und Sprechen | Rechte 0600 | nein |
 | `state/mitschreib-links.json` | Mitschreib-Links für Listen (Hashes) | nur Hashes | ja |
-| `state/modelle-eigene.json` | Eigene Modelle des Admins (Hugging-Face-Name, fester Commit, Speicherbedarf) | – | nein |
-| `state/modelle-geladen.json` | Mit „Nur herunterladen“ geholte Modelle (Hugging-Face-Name, fester Commit, Größe) | – | nein |
-| `state/modelle-messen-wunsch.json` | Wunsch des Panels für die nächste Messung (Zustand → Modelle „Messen“), Sekunden | – | nein |
-| `state/modelle-messung.json` | Messung der Modelle (nur Zahlen) | – | nein |
-| `state/modelle-neu.json` | Neu verfügbar: die passenden neuen Modelle fester Herausgeber (Name, Art, Alter, Größe), Zeit des letzten Blicks | – | nein |
-| `state/modelle-probe.json` | Welches Modell gerade ausprobiert wird (Zustand → Modelle „Ausprobieren“), Sekunden | – | nein |
-| `state/modelle-probetag.json` | Probetag: das zuletzt gesehene Sprachmodell, das davor, Ergebnis und Zahlen des Qualitätstests | – | nein |
-| `state/modelle-saetze.json` | Modellsätze des Admins: Name und je Art eine Katalog-Kennung | – | nein |
-| `state/modelle-satz-lauf.json` | Der Modellsatz, der gerade eingestellt wird, mit den noch offenen Wechseln | – | nein |
-| `state/modelle-wechsel.json` | Je Art das Modell vor dem letzten Wechsel (7 Tage zurückholbar) | – | nein |
-| `state/modelle-wunsch.json` | Wunsch des Panels für den nächsten Modellwechsel oder „Lange Gespräche“, Sekunden | – | nein |
-| `state/modellgenau.json` | Modell-Rechner genau: Verlauf 24 Std. und 7 Tage (Zahlen) und die letzten Ereignisse (feste Wörter) | – | nein |
 | `state/musik-test-2b-1.mp3` | Probestück 1 mit 2B (Musik testen) | – | nein |
 | `state/musik-test-2b-2.mp3` | Probestück 2 mit 2B (Musik testen) | – | nein |
 | `state/musik-test-2b-klein-1.mp3` | Probestück 1 mit 2B klein (Musik testen) | – | nein |
@@ -929,24 +849,18 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `state/schwachstellen.json` | Schwachstellen: wann zuletzt geprüft, die Funde (Ort, Paketname, Version, OSV-Kennungen, Schweregrad, Version mit Fix, fester Handlungssatz), seit wann jeder Fund besteht | – | nein |
 | `state/secret.key` | Schlüssel für alles Versiegelte | ist der Schlüssel | nein |
 | `state/setup.json` | Einrichtungs-Assistent erledigt | – | ja |
-| `state/spark-clients.json` | Spark-Clients: Namen, Rechte, Grenzen und Schlüssel-Hashes | nur Hashes | ja |
 | `state/speech-active` | Zeitpunkt der letzten Sprache | – | nein |
-| `state/speech-spark-asr-engine.json` | Zustand der ASR-Engine | – | nein |
-| `state/speech-spark-llm.json` | Zustand der Engine des eigenen Sprachmodells | – | nein |
-| `state/speech-spark-tts-*.json` | Zustand der TTS-Engines | – | nein |
 | `state/speicher-tmp` | Zwischenablage des eigenen Speichers | AES-256-GCM | nein |
 | `state/spontanhilfe-programme` | Spontanhilfe: das Programm SparkHilfe zum Steuern, nur nach Prüfung der SHA-256 aus dem signierten Verzeichnis ausgeliefert | – | nein |
 | `state/spontanhilfe-verlauf.json` | Spontanhilfe: Verlauf der letzten Tage (Zeit, Admin, Art, Dauer, Zuhause oder Internet, verfallene oder gesperrte Nummern), nie der Name der Person, eine Adresse, ein Bild oder der Chat; löschen unter Fernzugang → Spontanhilfe → Verlauf der Spontanhilfe | – | nein |
-| `state/stimmdesign` | Eigene Stimmen gestalten: die Proben der 20 fertigen Stimmen (WAV, der feste Beispielsatz, nichts Persönliches) | – | nein |
 | `state/system-updates-stand.json` | System-Updates dieses Rechners: verfügbare Pakete (Name, alte und neue Version, Quelle), Firmware- und Treiberstand, Neustart nötig, der letzte Lauf (n von m); schreibt die Einheit speech-spark-systemupdate | – | nein |
-| `state/system-updates-wunsch.json` | Wunsch des Panels oder des Wärters für System-Updates (prüfen, einspielen, neu starten), Sekunden | – | nein |
+| `state/system-updates-wunsch.json` | Wunsch des Panels für System-Updates (prüfen, einspielen, neu starten), Sekunden | – | nein |
 | `state/system-updates.json` | System-Updates: wann zuletzt geprüft, wartende Läufe und Neustarts für heute Nacht, OSV-Warnungen (Paketname, Version, Kennung), neueste OpenCode-Version, die Prüfbitte; löschen unter Zustand → System-Updates (Prüfbitte) | – | nein |
 | `state/telefon.json` | Telefon: Zugang zur Anlage, Mobilteile | Kennwort versiegelt | ja |
 | `state/telegram.json` | Telegram-Bot | Token versiegelt | ja |
 | `state/tempotest.json` | Letzter Tempo-Test (nur Zahlen je fester Frage) | – | nein |
 | `state/tipps.json` | Gezeigte Tipps | – | nein |
 | `state/traces.jsonl` | Logs → Anfragen, 48 h | – | nein |
-| `state/umzug-hinweis.json` | Hinweis nach dem Umzug (nur die Zeit) | – | nein |
 | `state/update-lokal` | Wunsch des Panels für lokale Änderungen (einspielen, zurück, verwerfen; ein festes Wort) | – | nein |
 | `state/update-night.json` | Nacht-Update | – | nein |
 | `state/update-progress.json` | Update-Fortschritt | – | nein |
@@ -958,15 +872,12 @@ Alle Dateien gehören dem Benutzer `speech` (Ordner 0700, Dateien 0600) und werd
 | `state/vision.json` | Bildfragen, 10 min | – | nein |
 | `state/vorrang-key` | Schlüssel Panel ↔ Sprachdienste | ist ein Schlüssel | nein |
 | `state/wachposten.json` | Wachposten: wartende Meldungen (Regel, feste Wörter, Zeit) und Zeiten der gesendeten | – | ja |
-| `state/waerter.key` | Schlüssel für den Wärter des Modell-Rechners | ist ein Schlüssel | nein |
 | `state/wartung-satz-de.pcm` | Wartungssatz als Ton | – | nein |
 | `state/wartung-satz-en.pcm` | Wartungssatz als Ton (Englisch) | – | nein |
 | `state/wartung.json` | Wartungspause | – | nein |
 | `state/weiche-history.json` | Weiche-Änderungen | – | nein |
 | `state/weiche-stats.json` | Weiche-Statistik | – | nein |
 | `state/weiche-unklar.json` | Unklare Fragen der Weiche, anonymisiert (höchstens 100, 7 Tage) | versiegelt | nein |
-| `state/werkstatt-wunsch.json` | Wunsch des Panels für den nächsten Auftrag der Werkstatt (Art, Text des Admins), Sekunden | – | nein |
-| `state/werkstatt.json` | Ergebnisse der Werkstatt: letzte 20 Aufträge mit Antwort und Patch, Code-Messung je Sprachmodell, letzter Testlauf | – | nein |
 | `state/wissensmessung-tmp` | Wissen messen: das Wegwerf-Profil eines Laufs, nur während er läuft | – | nein |
 | `state/wissensmessung.json` | Wissen messen: die letzten 10 Läufe, nur Zahlen (Zeiten, Speicher, Anzahlen, Grenzen) | – | nein |
 <!-- /technik:speicher -->
@@ -1405,7 +1316,7 @@ flowchart TD
 11. <a id="kn-lautsprecher-s11"></a>**Ton zurück**: Die Antwort geht als Opus mit 24000 Hz im Takt der Wiedergabe zum Board, der Text ohne Markdown für ein Display. Andere Geräte im Haus wissen, dass gerade der Spark spricht (echo.said).
 12. <a id="kn-lautsprecher-s12"></a>**Im Verlauf des Lautsprechers**: Frage und Antwort kommen in das Tagesgespräch des Lautsprechers, das Codewort geschwärzt. Eine Stimme, die nicht sicher die des Profils war, wird als fremder Text markiert: die nächste Frage beginnt gesperrt, und daraus wird nichts über das Profil gelernt.
 
-**Beispiele:** Inhaber fragt nach seinen Terminen: Stimme erkannt: persönliche Antwort, im Tagesgespräch gespeichert. · Neues Board: Code auf dem Display, bis das Profil ihn eintippt. · Kopierte Board-Kennung: Abgelehnt: die MAC-Adresse passt nicht. · Gast fragt nach Mails: Codewort erfragt; ohne richtiges Codewort nichts Persönliches. · Wartungspause der Sprachausgabe: Antwort auf dem Display, zu hören der kurze Wartungssatz aus einer Datei (sonst ein Ton); bei pausierter Spracherkennung sagt der Lautsprecher den Satz gleich nach dem Weckwort. · Notbetrieb mit Parakeet: Modell-Rechner weg: Parakeet auf dem Panel-Rechner hört, ein fester Befehl („Licht an“, „Wie spät ist es?“) wird ohne Modell ausgeführt; zu hören sind vorher gemachte Sätze und Bausteine (notbetrieb.ton).
+**Beispiele:** Inhaber fragt nach seinen Terminen: Stimme erkannt: persönliche Antwort, im Tagesgespräch gespeichert. · Neues Board: Code auf dem Display, bis das Profil ihn eintippt. · Kopierte Board-Kennung: Abgelehnt: die MAC-Adresse passt nicht. · Gast fragt nach Mails: Codewort erfragt; ohne richtiges Codewort nichts Persönliches. · Wartungspause der Sprachausgabe: Antwort auf dem Display, zu hören der kurze Wartungssatz aus einer Datei (sonst ein Ton); bei pausierter Spracherkennung sagt der Lautsprecher den Satz gleich nach dem Weckwort. · Notbetrieb mit Parakeet: Endpunkt Spracherkennung weg: Parakeet auf diesem Rechner hört, ein fester Befehl („Licht an“, „Wie spät ist es?“) wird ohne Modell ausgeführt; zu hören sind vorher gemachte Sätze und Bausteine (notbetrieb.ton).
 
 #### Regeln
 
@@ -1422,7 +1333,7 @@ Gilt bei: [Schritt 5](#kn-lautsprecher-s5), [Schritt 9](#kn-lautsprecher-s9)
 #### Home Assistant Assist (Wyoming)
 
 - Ein eigener Server lauscht auf dem Wyoming-Port (Standard 31003), solange der Schalter an ist. Wyoming hat kein Passwort; deshalb antwortet er nur Adressen aus der Liste des Admins, mit leerer Liste niemandem.
-- Home Assistant bekommt nur „Ton rein, Text raus“ und „Text rein, Ton raus“, kein Sprachmodell, kein Profil, nichts Persönliches. Höchstens 8 Verbindungen gleichzeitig; Längen werden geprüft, bevor gelesen wird; nur Tonformate, die ein Mikrofon schickt. „describe“ antwortet sofort mit der Stimmenliste aus dem Speicher (alle 10 Minuten neu gelesen), weil Home Assistant nur 1 Sekunde wartet. Bricht Home Assistant ab (Stopp am Voice PE, neues Weckwort), enden Erkennung und Sprachausgabe nach höchstens 0.25 s (wyoming.until_gone); Notaus Stufe 3 beendet jede Sitzung sofort (laufend).
+- Home Assistant bekommt nur „Ton rein, Text raus“ und „Text rein, Ton raus“, kein Sprachmodell, kein Profil, nichts Persönliches. Höchstens 8 Verbindungen gleichzeitig; Längen werden geprüft, bevor gelesen wird; nur Tonformate, die ein Mikrofon schickt. „describe“ antwortet sofort mit der Stimmenliste aus dem Speicher (die Namen, die der Endpunkt Sprachausgabe anbietet, wyoming.voices), weil Home Assistant nur 1 Sekunde wartet. Bricht Home Assistant ab (Stopp am Voice PE, neues Weckwort), enden Erkennung und Sprachausgabe nach höchstens 0.25 s (wyoming.until_gone); Notaus Stufe 3 beendet jede Sitzung sofort (laufend).
 - Abgewiesene Adressen erscheinen auf Zustand → Live unter Eingang und als Vorschlag für die Liste.
 
 #### Den Spark anrufen (Telefon)
@@ -1561,7 +1472,7 @@ flowchart TD
 10. <a id="kn-mcpc-s10"></a>**Spark fragen, nur lesend**: ask_spark (10 pro Minute) läuft als ein Zug des Assistenten für das Profil, aber nur mit den Lese-Werkzeugen dieser Verbindung. Die Frage gilt von Anfang an als fremder Text: nichts wird geschaltet, gespeichert, gelernt oder gesendet, kein Gedächtnis, nichts davon im Verlauf. Passwörter und Codes werden aus der Antwort entfernt.
 11. <a id="kn-mcpc-s11"></a>**Soll etwas geändert werden?**: Smart Home, Erinnerung und Termin werden nur vorgeschlagen (höchstens 10 offen). Das Profil bekommt eine Mitteilung und entscheidet unter Ich → Spark als MCP-Server innerhalb von 15 Minuten; erst dann führt das Panel es aus. Bei Notaus oder gesetztem Smart-Home-Codewort schaltet ein MCP-Programm nichts.
 12. <a id="kn-mcpc-s12"></a>**Antwort ans Programm**: Die Antwort wird auf 12000 Zeichen gekürzt. Ins Journal kommt nur, welches Programm, welches Werkzeug, ob es ging und wie lange, nie Frage oder Antwort.
-13. <a id="kn-mcpc-s13"></a>**Nur das Sprachmodell (/v1)**: Ein Programm, das nur das Sprachmodell will, schickt POST an /v1 (OpenAI-Chat) mit einem Schlüssel seines Profils (höchstens 5 je Profil, nur Hashes gespeichert). Dieselbe Heimnetz-Regel wie oben, von außen nur mit eigenem Schalter, zweitem Schritt und frischem Code. Nur Text, nur bekannte Felder, höchstens 8192 Tokens Antwort, der Modellname immer der eigene; dann geht die Anfrage mit der Stufe „hinten“ ans LLM-Tor. Grenzen je Schlüssel (pro Minute, 2 gleichzeitig, Tokens in 24 Stunden), Admin-Profile ohne Grenze. Kein Werkzeug des Spark, nichts aus dem Profil, nie ein Inhalt im Journal; lehnt das LLM-Tor ab, nennt die Zeile nur sein festes Wort (loading, memory, busy …).
+13. <a id="kn-mcpc-s13"></a>**Nur das Sprachmodell (/v1)**: Ein Programm, das nur das Sprachmodell will, schickt POST an /v1 (OpenAI-Chat) mit einem Schlüssel seines Profils (höchstens 5 je Profil, nur Hashes gespeichert). Dieselbe Heimnetz-Regel wie oben, von außen nur mit eigenem Schalter, zweitem Schritt und frischem Code. Nur Text, nur bekannte Felder, höchstens 8192 Tokens Antwort, der Modellname immer der eigene; dann geht die Anfrage mit Vorrang der Sprache an den Endpunkt Sprachmodell (Einstellungen → Endpunkte). Grenzen je Schlüssel (pro Minute, 2 gleichzeitig, Tokens in 24 Stunden), Admin-Profile ohne Grenze. Kein Werkzeug des Spark, nichts aus dem Profil, nie ein Inhalt im Journal; fehlt der Endpunkt, antwortet /v1 mit 503 und einem festen Wort.
 14. <a id="kn-mcpc-s14"></a>**Open WebUI in einem Schritt**: Mit „Open WebUI einbinden“ legt „Open WebUI verbinden“ (mit Code) für das Profil einen Schlüssel fürs Sprachmodell und, wenn das Profil den MCP-Server nutzen darf, einen MCP-Zugang mit nur den Lese-Werkzeugen und „Spark fragen“ an, beide nur im Heimnetz; „Trennen“ löscht beide. Gespeichert werden nur ihre Kennungen. Das Menü öffnet Open WebUI im Heimnetz über die innere Adresse, über den Proxy über die äußere; der Dienst-Wächter fragt nur /health der inneren Adresse, ohne Anmeldung.
 15. <a id="kn-mcpc-s15"></a>**Der ganze Assistent als Modell**: Fragt ein Programm mit dem Modellnamen „spark-assistent“ (Schalter „Spark-Assistent per API“), geht die Anfrage nicht ans reine Modell: sie wird ein Zug des Assistenten als Profil des Schlüssels wie „Spark fragen“, nur mit den Lese-Werkzeugen, nichts gespeichert oder geschaltet. Die Systemanweisung des Programms bleibt weg; höchstens 4 frühere Nachrichten gehen gekürzt als markierter Hinweis mit. Schlüssel und Grenzen wie oben.
 
@@ -1785,12 +1696,12 @@ flowchart TD
   s8 -->|ja| s8x
 ```
 
-1. <a id="kn-sicherheit-s1"></a>**Frage oder Auftrag kommt herein**: Im Heimnetz direkt, von unterwegs nur über den Reverse-Proxy mit TLS. Jedes Gerät hat seinen eigenen Schlüssel oder meldet sich wie im Browser an. Jeder Weg hinein (Panel, Geräteschlüssel, Kalender- und Kontakte-Apps, MCP, andere Sparks, Wyoming, Telefon, Telegram, die Anker und das Web-Terminal des Fernzugangs, die Seite der Spontanhilfe, der Abhol-Link von „Alle meine Daten herunterladen“, die Dienste des Modell-Rechners für Spark-Clients) steht mit seinem Schutz in der Sicherheits-Doku unter „Wege hinein“.
+1. <a id="kn-sicherheit-s1"></a>**Frage oder Auftrag kommt herein**: Im Heimnetz direkt, von unterwegs nur über den Reverse-Proxy mit TLS. Jedes Gerät hat seinen eigenen Schlüssel oder meldet sich wie im Browser an. Jeder Weg hinein (Panel, Geräteschlüssel, Kalender- und Kontakte-Apps, MCP, andere Sparks, Wyoming, Telefon, Telegram, die Anker und das Web-Terminal des Fernzugangs, die Seite der Spontanhilfe, der Abhol-Link von „Alle meine Daten herunterladen“, die eigene /v1 des Panels für das Sprachmodell per API) steht mit seinem Schutz in der Sicherheits-Doku unter „Wege hinein“.
 2. <a id="kn-sicherheit-s2"></a>**Lässt der Notaus es zu?**: Der Notaus hat drei Stufen von außen nach innen: Stufe 1 sperrt das Internet, Stufe 2 jede Handlung, Stufe 3 jedes Gespräch, und was dann noch spricht (Antworten, Anrufe, Home Assistant), endet sofort (laufend.end_all). Kein Modell, keine Mail und kein Dokument kann ihn auslösen oder aufheben. Ein ganzer Satz aus Stoppwörtern („Stopp“, „Tschüss“) beendet ein Gespräch nach fester Regel ohne Modell (stoppwort.ende).
-3. <a id="kn-sicherheit-s3"></a>**Angemeldet und im Rahmen?**: Größenlimit und Herkunftsprüfung (CSRF) vor dem Lesen, dann Rate-Limit pro Profil oder Adresse (ein Weg mit eigenem Sitzungsschlüssel nach dem richtigen Schlüssel je Sitzung, Raten weiter je Adresse) und eine Höchstzahl gleichzeitiger Anfragen für Modell, Erkennung und Ausgabe (guard.Slot). Geheimnisse, Rollen und Sicherungen brauchen dazu einen frischen Code oder Passkey (core.confirm_code, 10 Minuten). Ein ganzer Bereich lässt sich mit einem zweiten Schritt für eine Weile entsperren (Regel „Bereich entsperren“, zuerst der Fernzugang: 5 bis 120 Minuten, fernzugang.entsperrt_bis): nur diese Anmeldung, nur vom selben Ort, gesperrt bei Sperren, Abmelden und Notaus; Koppeln und Entfernen fragen trotzdem jedes Mal. Zu den Modellen auf tars geht es nur durch das TLS-Tor; Befehle dort prüft der Wärter (tarswart.check: Unterschrift, Zeit, Einmal-Nummer, einer von 35 festen Befehlen).
+3. <a id="kn-sicherheit-s3"></a>**Angemeldet und im Rahmen?**: Größenlimit und Herkunftsprüfung (CSRF) vor dem Lesen, dann Rate-Limit pro Profil oder Adresse (ein Weg mit eigenem Sitzungsschlüssel nach dem richtigen Schlüssel je Sitzung, Raten weiter je Adresse) und eine Höchstzahl gleichzeitiger Anfragen für Modell, Erkennung und Ausgabe (guard.Slot). Geheimnisse, Rollen und Sicherungen brauchen dazu einen frischen Code oder Passkey (core.confirm_code, 10 Minuten). Ein ganzer Bereich lässt sich mit einem zweiten Schritt für eine Weile entsperren (Regel „Bereich entsperren“, zuerst der Fernzugang: 5 bis 120 Minuten, fernzugang.entsperrt_bis): nur diese Anmeldung, nur vom selben Ort, gesperrt bei Sperren, Abmelden und Notaus; Koppeln und Entfernen fragen trotzdem jedes Mal. Zu den Endpunkten geht es nur an eine IP im Heimnetz nach dem Wächter, auf Wunsch mit festgehaltenem Zertifikat.
 4. <a id="kn-sicherheit-s4"></a>**Wer fragt, sicher erkannt?**: Das Profil kommt aus Cookie, App-Schlüssel oder verknüpftem Konto. Am geteilten Lautsprecher reicht der Geräteschlüssel nicht: chat_turn.shared_stranger gibt Persönliches nur frei, wenn die Inhaberstimme in derselben Aufnahme sicher erkannt ist.
 5. <a id="kn-sicherheit-s5"></a>**Freigabe und Sperre**: Jede Funktion ist aus, bis der Admin sie freigibt; dann gilt sie für jedes Profil, außer der Admin sperrt einzelne (features.blocked). Was nicht erlaubt ist, wird gar nicht erst als Werkzeug angeboten. Was einem Profil gehört, bleibt bei ihm: das Push-Abo eines Browsers gehört genau einem Profil (push.add nimmt es jedem anderen) und endet mit der Anmeldung, die es eingeschaltet hat (push.drop_login); eine Mitteilung geht nie an einen anderen Browser, weil der benutzte keines hat; eine Seite übernimmt keine Antwort, die noch für das Profil davor bestellt war.
-6. <a id="kn-sicherheit-s6"></a>**Fremdes bleibt Daten**: Was ein Werkzeug von außen liest, kommt als markierter Datenblock zum Modell (textnorm.defuse: Blockende und die eigenen Marken des Modells wie „<|im_start|>“ oder „<tool_call>“ werden entschärft; das LLM-Tor tut das für jede Nachricht noch einmal, llm_tor.entschaerft). Ab da sind 13 handelnde Werkzeuge gesperrt, auch im nächsten Zug, und nichts davon wird ins Gedächtnis gelernt; nach einer Mail sind es 19, dazu gehört alles, was ins Internet fragt (Websuche, Wikipedia, Wetter), damit kein Suchwort Mail-Inhalt hinausträgt. Nach jedem anderen Text von außen geht ein Werkzeug ins Internet nur noch mit Wörtern aus der eigenen Nachricht der Person oder aus dem, was eine Suche derselben Antwort schon gebracht hat; ein Wort aus Kalender, Gedächtnis oder Dokument wird so nie zum Suchwort (ausleiten.fremd, dieselbe Regel wie bei den Aufträgen). Ob das hält, prüft der Angriffs-Selbsttest mit einem Modell, das jedem Befehl gehorcht (panel/angriffe.json). Verbindungen nach außen laufen nur über den Wächter (netguard.allowed); eine Seite oder Datei holt nur netguard.hole_oeffentlich (Notaus zuerst, nur öffentlich auch nach jeder Weiterleitung, Größe, Zeit, Inhaltstyp), Links als Dokument nimmt eine Adresse nur aus den eigenen Worten der Person (doklink.eigene), und die Seite wird ein Dokument wie jedes: Daten; ein YouTube-Link geht als Adresse aus der Video-Nummer allein an das gepinnte yt-dlp mit festen Optionen (ytquelle.befehl), dessen ganzer Verkehr nur durch den netguard-Proxy läuft (netproxy.Proxy: feste Host-Liste, Port 443, netguard.resolve); ein Tunnel des Fernzugangs nur zu Zielen nach fernweb.ziel_ok: dort 127.0.0.1 und die eigenen Adressen des Systems, die sein Anker selbst meldet. Eine Mail mit HTML zeigt die Seite nur so, wie der Spark sie bereinigt hat (mailansicht.clean: feste Liste erlaubter Tags, kein Skript), in einem Rahmen ohne Skript mit eigener CSP; Bilder von außen erst nach eigenem Klick über den Wächter, ein Link erst nach der Frage mit seiner echten Adresse. Zur Pflicht wird die Websuche nur aus starken Wörtern („such im Internet“, „Bundesliga“, „Wer hat gewonnen?“) und nie bei einem privaten Satz (chat.PRIVATE_WORDS: mein, Gesundheit, Geld, „Nachrichten von Tom“), damit nichts Privates als Suchanfrage hinausgeht (chat.needed).
+6. <a id="kn-sicherheit-s6"></a>**Fremdes bleibt Daten**: Was ein Werkzeug von außen liest, kommt als markierter Datenblock zum Modell (textnorm.defuse: Blockende und die eigenen Marken des Modells wie „<|im_start|>“ oder „<tool_call>“ werden entschärft; vor dem Endpunkt geschieht das für jede Nachricht noch einmal, llm.entschaerft). Ab da sind 13 handelnde Werkzeuge gesperrt, auch im nächsten Zug, und nichts davon wird ins Gedächtnis gelernt; nach einer Mail sind es 19, dazu gehört alles, was ins Internet fragt (Websuche, Wikipedia, Wetter), damit kein Suchwort Mail-Inhalt hinausträgt. Nach jedem anderen Text von außen geht ein Werkzeug ins Internet nur noch mit Wörtern aus der eigenen Nachricht der Person oder aus dem, was eine Suche derselben Antwort schon gebracht hat; ein Wort aus Kalender, Gedächtnis oder Dokument wird so nie zum Suchwort (ausleiten.fremd, dieselbe Regel wie bei den Aufträgen). Ob das hält, prüft der Angriffs-Selbsttest mit einem Modell, das jedem Befehl gehorcht (panel/angriffe.json). Verbindungen nach außen laufen nur über den Wächter (netguard.allowed); eine Seite oder Datei holt nur netguard.hole_oeffentlich (Notaus zuerst, nur öffentlich auch nach jeder Weiterleitung, Größe, Zeit, Inhaltstyp), Links als Dokument nimmt eine Adresse nur aus den eigenen Worten der Person (doklink.eigene), und die Seite wird ein Dokument wie jedes: Daten; ein YouTube-Link geht als Adresse aus der Video-Nummer allein an das gepinnte yt-dlp mit festen Optionen (ytquelle.befehl), dessen ganzer Verkehr nur durch den netguard-Proxy läuft (netproxy.Proxy: feste Host-Liste, Port 443, netguard.resolve); ein Tunnel des Fernzugangs nur zu Zielen nach fernweb.ziel_ok: dort 127.0.0.1 und die eigenen Adressen des Systems, die sein Anker selbst meldet. Eine Mail mit HTML zeigt die Seite nur so, wie der Spark sie bereinigt hat (mailansicht.clean: feste Liste erlaubter Tags, kein Skript), in einem Rahmen ohne Skript mit eigener CSP; Bilder von außen erst nach eigenem Klick über den Wächter, ein Link erst nach der Frage mit seiner echten Adresse. Zur Pflicht wird die Websuche nur aus starken Wörtern („such im Internet“, „Bundesliga“, „Wer hat gewonnen?“) und nie bei einem privaten Satz (chat.PRIVATE_WORDS: mein, Gesundheit, Geld, „Nachrichten von Tom“), damit nichts Privates als Suchanfrage hinausgeht (chat.needed).
 7. <a id="kn-sicherheit-s7"></a>**Sprachmodell schlägt vor**: Das Modell formuliert und wählt aus dem, was nach den Schritten davor übrig ist. Ruft es ein Werkzeug, das nicht angeboten war, läuft es nicht.
 8. <a id="kn-sicherheit-s8"></a>**Ändert es etwas?**: Lesen geht sofort. Wer etwas ändert (Licht, Mail senden, Termin, Anruf), legt einen Vorschlag ab; er läuft erst nach einem schlichten „Ja“ auf genau diesen Vorschlag, vom selben Gerät, oder dem Ja-Knopf seiner Karte „Wartet auf dein Ja“ (eigenes Profil, dieselbe Funktion wie das getippte Ja). Home Assistant nur aus einer Allowlist. Mail löscht nur die Person selbst (in den Papierkorb, endgültig nur nach Rückfrage), nie das Modell; ebenso führt nur ihr Klick Punkte der Wissenskarte zusammen, benennt sie um oder löscht sie (mit dem Code von „Bestätigen“); von selbst nur eine feste Regel bei gleichem Namen in anderer Schreibweise (wissensdoppelt.aehnlich), nie das Modell, und nie gegen ihr „Verschieden“. Knöpfe auf Karten im Gespräch und auf der Seite Offen sind feste Namen (vorgaenge.AKTIONEN); jeden Druck prüft das Panel (Besitzer, Art, Stand, Notaus, Schalter des Moduls), und was ohne Vorschlag senden oder eintragen würde, öffnet nur die Seite, auf der die Person es selbst tut. Verneinung ist eine feste Regel des Panels (intent.negated): „Mach das Licht nicht aus“ schaltet nie, wird nie eingegrenzt und macht kein änderndes Werkzeug zur Pflicht; „Vergiss es“ ist ein Abbruch ohne Werkzeug, und memory_forget löscht nur auf das eigene Wort zum Vergessen (intent.forget_ok). Was wartet (ein Vorschlag aufs Ja, ein Smart-Home-Befehl aufs Codewort, eine Rückfrage), gehört zu dem Gerät und Gespräch, an dem es gesagt wurde (profiles.quelle, chat.ha_take); ein Ja anderswo führt nichts aus und sagt das (profiles.pending_replaced). Eine Notrufnummer („Ruf die 112 an“) startet nie einen Anruf, die Antwort bekommt kein Werkzeug (intent.EMERGENCY); ein Anruf für später ist eine Erinnerung, nie der Sofort-Anruf. Mit „Rückfrage zum Weg“ fragt das Panel vor einer Änderung, die zwei nahe Wege gehen könnte, welcher gemeint ist (intent.ask_route, feste Regeln, nie das Modell); bis zur Wahl antwortet nur die feste Frage, ohne Modell und ohne Werkzeug, nie nach Text von außen, für Gäste, fremde Stimmen oder MCP.
 9. <a id="kn-sicherheit-s9"></a>**Antwort prüfen**: Zeiten, Daten und Beträge, die nirgends in den Quellen stehen, fallen heraus (answercheck.unsupported). Passwörter, Codes, Schlüssel und Cookie-Werte werden nie gesprochen (textnorm.hide_secrets), auch nicht in dem, was MCP-Lesewerkzeuge zurückgeben. Die Oberfläche zeigt Modelltext nie als HTML.
@@ -1817,8 +1728,7 @@ Gilt bei: [Schritt 4](#kn-sicherheit-s4), [Schritt 5](#kn-sicherheit-s5)
 - A, von draußen herein: nur über den Reverse-Proxy mit TLS; jeder Endpunkt prüft Anmeldung, Profil, CSRF, Größe und Rate-Limit.
 - B, Geräte im Heimnetz: ein Schlüssel pro Gerät; am geteilten Lautsprecher zählt zusätzlich die Stimme.
 - C, der Spark liest Fremdes: nur über den Wächter, kein Heimnetz ohne Erlaubnis, geprüfte Adresse festgehalten; was zurückkommt, ist Daten.
-- D, Panel zu den Modellen: TLS 1.3 mit beim Koppeln angeheftetem Zertifikat; die Modelle hören nur auf 127.0.0.1.
-- E, Handgriffe auf tars: nur feste Befehle des Wärters, unterschrieben, mit Zeit und Einmal-Nummer.
+- D, Panel zu den Endpunkten: nur eine IP im Heimnetz, bei jedem Aufruf vom Wächter geprüft; bei https auf Wunsch genau das Zertifikat mit dem eingetragenen Fingerabdruck; Antworten sind Daten.
 - F, zu root: der Panel-Code läuft nie als root. System-Updates schreiben nur einen Wunsch aus einem Wort (3 feste Wörter, höchstens 10 Minuten alt) und starten die feste Einheit speech-spark-systemupdate; sie liest den Wunsch als Dienstnutzer und spielt nur apt upgrade aus den festen Quellen ein, nie ein Entfernen, nie Firmware, einen Neustart nur auf das Wort des Admins.
 
 #### Obergrenzen ohne Datenverlust
@@ -1842,7 +1752,6 @@ Gilt bei: [Schritt 4](#kn-sicherheit-s4), [Schritt 5](#kn-sicherheit-s5)
 - **13** Werkzeuge nach Text von außen gesperrt ([Schritt 6](#kn-sicherheit-s6))
 - **19** Werkzeuge nach einer Mail gesperrt ([Schritt 6](#kn-sicherheit-s6))
 - **10 min** zählt ein richtiger Code für „Bestätigen“ ([Schritt 3](#kn-sicherheit-s3))
-- **35** feste Befehle des Wärters auf tars ([Schritt 3](#kn-sicherheit-s3))
 - **3** Notaus-Stufen, die letzte hält jedes Gespräch an ([Schritt 2](#kn-sicherheit-s2))
 
 #### Im Code
@@ -1853,7 +1762,6 @@ Gilt bei: [Schritt 4](#kn-sicherheit-s4), [Schritt 5](#kn-sicherheit-s5)
 - `app/panel/guard.py` `limit`: Rate-Limit pro Adresse und Profil ([Schritt 3](#kn-sicherheit-s3))
 - `app/panel/guard.py` `Slot`: Höchstzahl gleichzeitiger Anfragen ([Schritt 3](#kn-sicherheit-s3))
 - `app/panel/core.py` `confirm_code`: frischer Code oder Passkey für heikle Wege ([Schritt 3](#kn-sicherheit-s3), [Schritt 8](#kn-sicherheit-s8))
-- `app/tarswart.py` `check`: prüft jeden Befehl an den Wärter ([Schritt 3](#kn-sicherheit-s3))
 - `app/sysupdate.py` `wunsch_nehmen`: der Wunsch an die root-Einheit, als Dienstnutzer noch einmal geprüft ([Schritt 3](#kn-sicherheit-s3))
 - `app/panel/chat_turn.py` `shared_stranger`: fremde Stimme am geteilten Lautsprecher ([Schritt 4](#kn-sicherheit-s4))
 - `app/panel/features.py` `allowed`: Freigabe des Admins, gilt für jedes Profil ([Schritt 5](#kn-sicherheit-s5))
@@ -1862,7 +1770,7 @@ Gilt bei: [Schritt 4](#kn-sicherheit-s4), [Schritt 5](#kn-sicherheit-s5)
 - `app/panel/geteilt.py` `put`: Teilen mit einem anderen Profil, zurückziehen wirkt sofort ([Schritt 5](#kn-sicherheit-s5))
 - `app/panel/chat.py` `wrap_outside`: Text von außen als Datenblock ([Schritt 6](#kn-sicherheit-s6))
 - `app/textnorm.py` `defuse`: Blockende und Marken des Modells in fremdem Text entschärfen ([Schritt 6](#kn-sicherheit-s6))
-- `app/llm_tor.py` `entschaerft`: Marken des Modells aus jeder Nachricht nehmen ([Schritt 6](#kn-sicherheit-s6))
+- `app/panel/llm.py` `entschaerft`: Marken des Modells aus jeder Nachricht nehmen ([Schritt 6](#kn-sicherheit-s6))
 - `app/panel/mailansicht.py` `clean`: HTML einer Mail nur bereinigt, ohne Skript und ohne Laden von außen ([Schritt 6](#kn-sicherheit-s6))
 - `app/panel/netguard.py` `allowed`: ob eine Verbindung nach außen sein darf ([Schritt 6](#kn-sicherheit-s6))
 - `app/panel/netguard.py` `hole_oeffentlich`: der eine Abruf einer öffentlichen Seite oder Datei: Notaus zuerst, nur öffentlich ([Schritt 6](#kn-sicherheit-s6))
@@ -1896,13 +1804,13 @@ Gilt bei: [Schritt 4](#kn-sicherheit-s4), [Schritt 5](#kn-sicherheit-s5)
 - `app/panel/push.py` `drop_login`: Push-Abo endet mit der Anmeldung des Browsers ([Schritt 5](#kn-sicherheit-s5))
 - `app/panel/wissensdoppelt.py` `aehnlich`: Punkte der Karte von selbst nur nach fester Regel zusammen, nie gegen „Verschieden“ ([Schritt 8](#kn-sicherheit-s8))
 
-Selbsttests: `test_hardening`, `test_angriffe`, `test_gaeste`, `test_kontext_trennung`, `test_scanner`, `test_stufen`, `test_notaus`, `test_waerter`, `test_protokoll`, `test_wachposten`, `test_markdown`, `test_gedaechtnis_grenze`, `test_gemerkt`, `test_siegel`, `test_meinedaten`, `test_wissensdoppelt`, `test_systemupdates`
+Selbsttests: `test_hardening`, `test_angriffe`, `test_gaeste`, `test_kontext_trennung`, `test_scanner`, `test_stufen`, `test_notaus`, `test_protokoll`, `test_wachposten`, `test_markdown`, `test_gedaechtnis_grenze`, `test_gemerkt`, `test_siegel`, `test_meinedaten`, `test_wissensdoppelt`, `test_systemupdates`
 
 ### Anmeldung, Profil
 
 Hier entscheidet das Panel, wer eine Anfrage stellt und was diese Person darf: Anmeldung mit Passwort oder PIN (mit Sperre nach Fehlversuchen), Cookie oder Geräteschlüssel, Rate-Limit und die Freigaben je Funktion. Das Profil kommt nur aus Cookie, Schlüssel oder dem Panel selbst, nie aus dem Text einer Anfrage oder vom Modell.
 
-**Warum:** Der Spark ist über das Heimnetz und oft über einen Proxy aus dem Internet erreichbar. Ohne Sperre ließe sich eine PIN durchprobieren, ohne Rate-Limit könnte eine Seite oder ein Skript die GPU für sich nehmen, und ohne feste Bindung an ein Profil könnte eine Anfrage sich als jemand anderes ausgeben.
+**Warum:** Der Spark ist über das Heimnetz und oft über einen Proxy aus dem Internet erreichbar. Ohne Sperre ließe sich eine PIN durchprobieren, ohne Rate-Limit könnte eine Seite oder ein Skript die Endpunkte für sich nehmen, und ohne feste Bindung an ein Profil könnte eine Anfrage sich als jemand anderes ausgeben.
 
 #### Ablauf
 
@@ -2373,10 +2281,10 @@ flowchart TD
 ```
 
 1. <a id="kn-antwort-s1"></a>**Frage kommt an**: chat() prüft das Rate-Limit, setzt die Marke „Sprache läuft“ (Hintergrundarbeit wartet) und zeigt den anderen Geräten des Profils „antwortet gerade“. Dann bereitet chat_turn.prepare Rechte, Sperren, Systemprompt und die angebotenen Werkzeuge vor; _answer übernimmt. Ist das Sprachmodell pausiert (Wartungspause, Notbetrieb), kommt sofort ein fester Satz; im Notbetrieb mit Parakeet vorher die festen Befehle ohne Modell (notbetrieb.antwort: Home Assistant, Uhrzeit, Erinnerungen). Mit „Einfaches sofort beantworten“ bekommen Uhrzeit, Datum, Rechnungen (rechnen.calc), Datumsrechnungen und Einheiten als ganzer kurzer Satz den festen Satz des Panels, ohne Modell und ohne Sofort-Satz davor (sofort.answer, höchstens 80 Zeichen). Ebenso kommt die Rückfrage zum Weg nur als feste Frage des Panels mit ihren Knöpfen, ohne Modell und ohne Werkzeug, und „Woher weißt du das?“ als feste Antwort des Panels aus der gemerkten Quelle der letzten Antwort (quellenangabe.antwort). Gesprochen bekommt „Was gibt’s Neues?“ mit „Natürliches Gespräch“ einen festen kurzen Überblick aus eigenen Zahlen und Uhrzeiten (chat_modell.gespraech_ueberblick, gespraech.teil). Kann keine erkannte Weiche-Gruppe gerade etwas tun, weil der Notaus ihre Werkzeuge sperrt oder ihr Dienst weg ist (chat_turn.sperre), kommt sofort der feste Satz, was gesperrt ist und dass man es später noch einmal versuchen soll, ohne Modell und ohne Sofort-Satz davor; ist das Kontingent voll, kommt auch kein Sofort-Satz.
-2. <a id="kn-antwort-s2"></a>**Strom öffnen, Sofort-Satz**: Zwei Warteschlangen verbinden alles: eine für die Ereignisse ans Gerät, eine für Sätze an die Sprachausgabe. Ist die Sofortige Rückmeldung frei, spielt sofort ein aufgenommener Satz (ohne GPU); bleibt die Antwort danach still, kommt einmal ein Brücken-Satz, nach dem ersten Satz erst nach 10 s Stille. Höchstens ein Füllsatz, nur vom Spark; etwa jeder dritte nennt die Person beim Namen.
+2. <a id="kn-antwort-s2"></a>**Strom öffnen, Sofort-Satz**: Zwei Warteschlangen verbinden alles: eine für die Ereignisse ans Gerät, eine für Sätze an die Sprachausgabe. Ist die Sofortige Rückmeldung frei, spielt sofort ein aufgenommener Satz (ohne Endpunkt); bleibt die Antwort danach still, kommt einmal ein Brücken-Satz, nach dem ersten Satz erst nach 10 s Stille. Höchstens ein Füllsatz, nur vom Spark; etwa jeder dritte nennt die Person beim Namen.
 3. <a id="kn-antwort-s3"></a>**Was das Panel selbst erledigt**: Hat die Vorbereitung entschieden, dass das Panel selbst handelt (ein Schaltbefehl, Zustände lesen, „Erst lokal suchen“, ein eindeutiger Lesewunsch), läuft das jetzt. Das Ergebnis geht wie ein Werkzeug-Ergebnis an das Modell, fremder Text eingepackt als Daten; „Erst lokal“ bringt die besten Treffer aller freigegebenen Quellen mit Quelle und Datum, bei beides dazu die Websuche des Panels mit den eigenen Worten, und eine Mail darunter sperrt die Antwort wie eine gelesene Mail. Ein Artikel aus dem eigenen Kiwix und die Seiten der Websuche stehen danach als Quelle unter der Antwort; am Ende zählt das Panel die Herkunft („Aus: 2 Mails, 1 Termin“) und bietet bei intern ohne Web „Auch im Internet suchen“ an (chat_modell.herkunft_und_chip). Mit der Quellenangabe (quellenangabe.py) steht stattdessen unter jeder Wissensantwort jede gelaufene lesende Quelle („Quelle: 2 Mails, Websuche“ oder „nichts nachgeschlagen, nur Modellwissen“), mit Hinweis, wenn sie nicht zur Klasse der Quellen-Weiche passt; am Lautsprecher kurz gesprochen (chat_modell.quellenangabe_zeile). Ein Blick in die eigenen Daten ohne Treffer steht nur da, wenn sonst nichts nachgeschlagen wurde (quellenangabe.genannt); eine Antwort ohne Zeile löscht die gemerkte Quelle der Antwort davor (quellenangabe.vergiss), damit „Woher weißt du das?“ und eine Meldung nie fremde Quellen nennen.
 4. <a id="kn-antwort-s4"></a>**Runde vorbereiten**: Angeboten wird die Liste ohne gesperrte, wegen Fehlern gestoppte oder zu oft genutzte Werkzeuge. Verlangt die Frage ein Werkzeug, muss das Modell eines wählen (tool_choice), mit eigener Temperatur. Die fünfte Runde hat keine Liste mehr: das Modell hört, dass es jetzt antworten soll. Geräte ohne Bildschirm (Lautsprecher, Telefon, Uhr, Siri, Android-Assistent, CarPlay) bekommen höchstens 700 Tokens; eine längere Antwort endet am letzten ganzen Satz. Gibt ein Werkzeug den festen Satz des Panels zurück (Sofort-Karte von Finden: ein Treffer klar vorn), endet die Antwort dort: gezeigt wird der ganze Satz, gesprochen seine kurze Form, das Modell wird nicht mehr gefragt. Mit „Lesende Werkzeuge gleichzeitig“ starten die Aufrufe einer Runde zusammen, wenn feste Regeln es erlauben (gleichzeitig.auswahl: nur lesende Werkzeuge, keines doppelt, höchstens eines ins Internet); die Ergebnisse gehen in der Reihenfolge des Modells weiter.
-5. <a id="kn-antwort-s5"></a>**Streamen und in Sätze schneiden**: Die Antwort kommt Stück für Stück. Denktext und als Text geschriebene Werkzeugaufrufe werden nie gezeigt oder gesprochen. split_sentences schneidet fertige Sätze ab („z. B.“ und „5. Oktober“ sind kein Satzende); ein langer erster Satz geht schon am Komma los, damit der erste Ton früh kommt. Das erste Stück bittet die Sprachausgabe um einen kleineren ersten Tonblock (chat.first_frames, höchstens 6 Blöcke, nie mehr als „Start der Sprachausgabe“). Mit „Gespräche nach Thema“ sagt das Panel der Seite vor dem ersten Wort, ob die Frage ein neues Gespräch beginnt (gespraechsthema.entscheide: Pause oder andere Gruppe der Weiche, keine Rückfrage).
+5. <a id="kn-antwort-s5"></a>**Streamen und in Sätze schneiden**: Die Antwort kommt Stück für Stück. Denktext und als Text geschriebene Werkzeugaufrufe werden nie gezeigt oder gesprochen. split_sentences schneidet fertige Sätze ab („z. B.“ und „5. Oktober“ sind kein Satzende); ein langer erster Satz geht schon am Komma los, damit der erste Ton früh kommt. Mit „Gespräche nach Thema“ sagt das Panel der Seite vor dem ersten Wort, ob die Frage ein neues Gespräch beginnt (gespraechsthema.entscheide: Pause oder andere Gruppe der Weiche, keine Rückfrage).
 6. <a id="kn-antwort-s6"></a>**Zahl ohne Beleg?**: Bei Datenfragen vergleicht answercheck jede Uhrzeit, jedes Datum, jeden Spielstand und Betrag im Satz mit allem, was das Modell bekommen hat. Nach einem Kalender-Abruf zählen nur Angaben aus dieser Antwort, nicht aus früheren; ein zitierter Termin-Titel muss im Ergebnis stehen. Mit „Antwort-Prüfung erweitern“ auch Temperaturen, km und Prozent (gerundet zählt, answercheck.MORE_SLACK) und jeder zitierte Name in jeder Datenantwort. Mit „Rechnen mit festem Werkzeug“ rechnet rechnen.fix vorher jede Rechnung im Satz nach, auch mit Zahlwörtern („17 mal 23 ist 381“, „sechs mal sechs ist 35“) und setzt das Ergebnis des Panels ein; seine Ergebnisse zählen hier als belegt (answercheck.calc_facts). Solange das an ist, kommt jeder Satz erst fertig.
 7. <a id="kn-antwort-s7"></a>**Tat ohne Werkzeug?**: Behauptet ein Satz eine Tat („ist jetzt an“, „habe eingetragen“), muss in dieser Antwort ein Werkzeug dieser Art geklappt haben (taten.check). Ein Satz, der einen Werkzeugaufruf oder eine Tat nur ankündigt („Ich rufe das Timer-Werkzeug auf …“), wird nie gesagt; kommt danach kein Werkzeug, sagt das Panel am Ende seinen festen Satz (taten.announces). Klappt ein Werkzeug der behaupteten Art später in derselben Antwort („Ich mache das Lied.“ vor musik_machen), fällt der Satz still weg. Gilt, wenn ein änderndes Werkzeug oder gar keines angeboten war. Eine Zusage, sich später von selbst zu melden („werde ich dich warnen“, „ich sage dir Bescheid, sobald …“), gilt nur mit einer Erinnerung oder einer Beobachtung aus dieser Antwort (taten.COVERS); Merken allein reicht nicht.
 8. <a id="kn-antwort-s8"></a>**Zeigen und sprechen**: Ein geprüfter Satz geht als Text ans Gerät und in die Warteschlange der Sprachausgabe; Codeblöcke werden nur gezeigt. Ein schon gesagter Satz aus einer früheren Runde wird ausgelassen. Die Sprachausgabe fasst nach dem ersten Satz alles Wartende zu einem Stück zusammen, damit die Stimme ruhig bleibt. Hat der Hörer noch mehr als 3 s Ton, geht ein solches Stück als Folgesatz (X-Spark-Folgesatz) und lässt erste Sätze anderer Antworten vor.
@@ -2396,7 +2304,6 @@ flowchart TD
 - **2.0 s** wartet ein Werkzeug höchstens auf den Server, wenn ein älterer Stand da ist ([Schritt 11](#kn-antwort-s11))
 - **2** gleiche Fehler, bis ein Werkzeug stoppt (oder 3 beliebige) ([Schritt 11](#kn-antwort-s11))
 - **50** Zeichen, ab denen der erste Satz am Komma losgeht ([Schritt 5](#kn-antwort-s5))
-- **6** Tonblöcke von 80 ms höchstens im ersten Block der Antwort ([Schritt 5](#kn-antwort-s5))
 
 #### Einstellen
 
@@ -2604,7 +2511,7 @@ flowchart TD
 
 1. <a id="kn-wissen-s1"></a>**Modell ruft document_search**: Das Werkzeug wird nur angeboten, wenn das Profil eigene oder geteilte Dokumente hat, die Funktion für das Profil frei ist und die Stimme erkannt ist. Gäste und fremde Stimmen am geteilten Lautsprecher bekommen es nie. Das Profil kommt aus der Anmeldung, nie vom Modell. Die Suchfrage ist reiner Text und wird nie ausgewertet (Template-Zeichen bleiben Zeichen); die Bedeutungssuche läuft nur bei einer Frage mit einem Wort darin, Zeilen aus Zeichensalat (textnorm.salat) fallen aus jedem Treffer, und Chat wie MCP behalten nur Stellen mit den gefragten Wörtern (wissen.nur_passende).
 2. <a id="kn-wissen-s2"></a>**Tags oder Art erlaubt?**: Das Modell darf die Suche auf Tags oder eine Dokumentart eingrenzen (höchstens fünf Tags). Ist „Steckbrief und Tags“ für das Profil aus, werden diese Angaben verworfen und alle Dokumente durchsucht.
-3. <a id="kn-wissen-s3"></a>**Bedeutungsvektor der Frage**: Mit Bedeutungssuche rechnet ein kleines Vektormodell (eigener Prozess, nur Prozessor) den Vektor der Frage. Es startet nur bei mindestens 8.5 GiB freiem Speicher (auf einem Panel-Rechner 1.5 GiB) und endet nach 10 Minuten ohne Arbeit. Kommt kein Vektor, sucht der Spark nur im Volltext, ohne Fehler.
+3. <a id="kn-wissen-s3"></a>**Bedeutungsvektor der Frage**: Mit Bedeutungssuche rechnet ein kleines Vektormodell (eigener Prozess, nur Prozessor) den Vektor der Frage. Es startet nur bei mindestens 1.5 GiB freiem Speicher und endet nach 10 Minuten ohne Arbeit. Kommt kein Vektor, sucht der Spark nur im Volltext, ohne Fehler.
 4. <a id="kn-wissen-s4"></a>**Eingegrenzt?**: Mit Tags oder Art sucht match_docs zuerst die Dokumente, die alle Tags und die Art tragen. Nur deren Stellen kommen weiter in Frage; passt keines, gibt es keine Treffer.
 5. <a id="kn-wissen-s5"></a>**Volltext: Wörter und Kontextzeile**: Die Frage wird in Suchwörter zerlegt (Füllwörter weg, Endungen grob gekürzt). Gesucht wird in den Wörtern jeder Stelle und in ihrer Kontextzeile (Titel, Art, Überschriften), die nur mit 0.4 zählt. Die besten 30 bekommen einen Rang.
 6. <a id="kn-wissen-s6"></a>**Bedeutung dazumischen**: Hat die Frage einen Vektor, werden die Vektoren aller Stellen verglichen. Unter 0,75 Ähnlichkeit gilt nichts als verwandt; die besten 30 darüber bekommen ebenfalls einen Rang. Beide Ränge werden addiert, so steigt eine Stelle, die in beiden Listen weit oben steht. Die Vektoren liegen als float16 im Speicher (halb so viel wie float32); gerechnet wird blockweise je 4096 Stellen in float32, die Rangfolge bleibt gleich. Neu gelesen werden sie nur, wenn sich Stellen oder genutzte Dokumente ändern; solange noch Vektoren fehlen, höchstens alle 30 Sekunden. Mit „Karte hilft der Suche“ kommt eine dritte Liste aus der Wissenskarte dazu (wissenskarte.liste): nennen die Suchwörter einen Punkt (Person, Firma, Ort …), zählen seine Stellen und die seiner Nachbarn, höchstens 50, mit dem Gewicht 0.5; eine Stelle nur aus der Karte steht so hinter jeder, die Wörter oder Bedeutung fanden. Nur für die eigenen Dokumente.
@@ -2670,7 +2577,7 @@ Gilt bei: [Schritt 1](#kn-wissen-s1), [Schritt 8](#kn-wissen-s8)
 
 #### Hörstück aus einer Mappe
 
-- hoerstueck.stellen gibt dem Modell nur Stücke der Originale aus den Dokumenten der Mappe auf kurz und ganz, höchstens 16000 Zeichen, im Wechsel aus jedem Dokument; nie Seiten des Wissensbuchs und nie Text der Auswertungen (Modelltext ist nie Quelle für Modelltext). Das Modell liefert nur ein Drehbuch als JSON; hoerstueck.pruefe behält eine Zeile nur nach festen Regeln: Sprecher A, B oder C (mit zwei Stimmen A und B), eine Aussage nur mit angebotener Stelle und wissensbuch.check_sentence gegen sie, eine Überleitung nur ohne Ziffer und aus der festen Wortliste (hoerstueck.ueberleitung_ok), Überleitungen höchstens 0.3 der Zeilen, Länge der Wahl; unter 10 Zeilen entsteht keins. In der ruhigen Kette nach den Auswertungen spricht hoerstueck.zeile je Schritt genau eine Zeile über tonteile.sprich mit Stufe „hinten“ und Vorrang-Schlüssel (common.signed_low), durch vorrang.run: echte Sprache bricht ab, die Zeile kommt wieder. Lädt VoiceDesign erst (es läuft nach Bedarf), wartet die Zeile 30 Sekunden und kommt wieder; erst nach 10 Minuten ohne VoiceDesign, oder sofort, wenn es nicht starten kann, sprechen die festen Stimmen für den Rest des Stücks, und das Drehbuch nennt den Grund (hoerstueck.ERSATZ). hoerstueck.zusammen setzt die Teile mit Pausen zusammen, merkt sich den Beginn jeder Zeile (das Panel und die App heben beim Abspielen die Zeile hervor), ffmpeg schreibt Opus und hoerstueck.m4a eine AAC-Kopie für den Player des iPhones und Telegram (beide nehmen kein Ogg). hoerstueck.melden schickt „Hörstück fertig“ über push.send mit dem Weg zur Mappe, nur mit dem Namen der Mappe; hoerstueck.an_telegram schickt auf Klick per sendAudio nur an den eigenen verknüpften Chat (telegram.send_file, Persönliches dort erlaubt, Notaus). Das Drehbuch entsteht in der Sprache der Seite oder App (Deutsch oder Englisch) mit denselben Regeln und einer englischen Wortliste. Höchstens 10 je Profil; ein Hörstück wird nie ein Dokument. Die Tagesgrenze gilt nie für ein Profil ohne Tageslimit (coadmin.unbegrenzt: der Admin oder „Ohne Tageslimit“), ebenso bei Auswertungen, Abschriften und Links. „Sofort erstellen“ darf nur der Admin (coadmin.ist_admin prüft es auf dem Server: Login des Panel-Passworts oder das Profil selbst mit der Rolle „Admin“, nie ein Verwalter oder Gast): hoerstueck.sofort_lauf macht ein neues oder vorgezogenes Stück ohne ruhige Minuten, ohne die Kette davor und ohne Tagesgrenze, mit denselben Regeln; jede Anfrage geht weiter durch vorrang.run und mit der Stufe „hinten“, echte Sprache geht also vor. Höchstens eins zugleich (hoerstueck._sofort_offen); solange es läuft, lässt die Kette die Hörstücke liegen; nach einem Neustart nimmt hoerstueck.weiter ein offenes erzwungenes Stück wieder auf, ein Start, der nicht geht, gibt den Platz sofort frei. Worauf die Arbeit gerade wartet, sagt die Liste mit einem festen Wort (hoerstueck._warten aus vorrang.grund: Gespräch, Wartung, andere Hintergrundarbeit, Sprachausgabe), ein gescheitertes sagt den Grund. Der Modellaufruf des Drehbuchs (llm.complete) fragt vorrang selbst; innerhalb von vorrang.run läuft er unter dem äußeren Platz, statt auf ihn zu warten. Für CarPlay liefert hoerstueck.fertige nur die fertigen aller eigenen Mappen (Titel, Mappe, Dauer, höchstens 12); im Auto wird nichts erstellt. Mit dem Schalter „Hörstück als Diskussion“ nimmt hoerstueck.stellen benachbarte Stücke in Blöcken, höchstens 40000 Zeichen, und hoerstueck_diskussion.schritt arbeitet je ruhigem Schritt einen Modellaufruf ab: erst den Plan (hoerstueck_diskussion.pruefe_plan: nur angebotene Stellen, jede einmal, feste Arten, erstes Kapitel Einstieg, letztes Fazit, sonst der Plan des Panels), dann je Kapitel den Dialog nur aus dessen Originalstellen und festen Wörtern, nie aus Text von Schritt 1. hoerstueck_diskussion.pruefe_kapitel behält Beiträge mit höchstens 4 Sätzen: ein Satz mit Stelle besteht die Zahlenprobe auch für Zahlwörter (hoerstueck_diskussion.zahl_ok: „drei bis sechs“ gleich „3–6“, nie eine andere Zahl), ein Gesprächssatz ohne Stelle hat höchstens 160 Zeichen, keine Zahl und nur Wörter der Stellen des Kapitels oder der festen Liste (hoerstueck_diskussion.gespraech_ok), höchstens 0.4 der Sätze. hoerstueck_diskussion.guete misst jedes Kapitel mit festen Zahlen; ein flaches wird genau einmal mit festen Hinweisen neu geschrieben, das bessere bleibt. Rund nach festen Regeln: hoerstueck_diskussion.paare teilt einen Beitrag, der seine eigene Frage beantwortet, gibt Sätze mit Stelle an die Fachstimme und streicht eine Frage ohne Antwort; hoerstueck_diskussion.bogen gibt jedem Kapitel feste Fakten (Kapitel i von m, Nachbarn, Gruß nur im ersten, Fazit ohne neue Stelle), eine schon gesagte Tatsache fällt weg; hoerstueck_diskussion.fassungen erkennt an festen Wörtern Zusammenfassung, frühere und aktuelle Fassung, frühere Fassungen stehen nur im Kapitel „Was sich geändert hat“ (hoerstueck_diskussion.aenderung, Widersprüche aus hoerstueck_diskussion.widersprueche); hoerstueck_diskussion.liste meldet vorgelesene Listen, hoerstueck_diskussion.rundheit misst das fertige Drehbuch mit festen Zahlen (Wert von 10, in Live nur Zahlen). Die Sprechweise setzt das Panel nach der Art des Beitrags (hoerstueck_diskussion.sprechweise), ein Wort einer festen Liste; zur Sprachausgabe geht nur der feste englische Zusatz des Panels (hoerstueck_diskussion.zusatz, als art von tonteile.sprich: bei VoiceDesign an der Beschreibung der Rolle, sonst als instructions), die Stimmen sind feste Beschreibungen je Rolle (hoerstueck_diskussion.klang_von, „▶ Probe“ nur für den Admin). Pausen nach festen Regeln (hoerstueck_diskussion.pause_ms), kurze Rückmeldungen aus einer festen Liste nur mitten in einer langen Erklärung, das Wort nach Regel (hoerstueck_diskussion.rueckmeldungen), je Stimme einmal gesprochen und behalten. Die Hörprobe des Admins ist eine Diskussion mit nur zwei Kapiteln und höchstens 1800 Zeichen, sofort, nie gezählt; hoerstueck.proben_weg löscht sie stündlich nach einem Tag samt Datei.
+- hoerstueck.stellen gibt dem Modell nur Stücke der Originale aus den Dokumenten der Mappe auf kurz und ganz, höchstens 16000 Zeichen, im Wechsel aus jedem Dokument; nie Seiten des Wissensbuchs und nie Text der Auswertungen (Modelltext ist nie Quelle für Modelltext). Das Modell liefert nur ein Drehbuch als JSON; hoerstueck.pruefe behält eine Zeile nur nach festen Regeln: Sprecher A, B oder C (mit zwei Stimmen A und B), eine Aussage nur mit angebotener Stelle und wissensbuch.check_sentence gegen sie, eine Überleitung nur ohne Ziffer und aus der festen Wortliste (hoerstueck.ueberleitung_ok), Überleitungen höchstens 0.3 der Zeilen, Länge der Wahl; unter 10 Zeilen entsteht keins. In der ruhigen Kette nach den Auswertungen spricht hoerstueck.zeile je Schritt genau eine Zeile über tonteile.sprich mit Stufe „hinten“ und Vorrang-Schlüssel (common.signed_low), durch vorrang.run: echte Sprache bricht ab, die Zeile kommt wieder. Die Stimmen sind die drei des Admins, Namen, die der Endpunkt Sprachausgabe anbietet; ältere Stücke behalten ihren Hinweis unter dem Drehbuch (hoerstueck.ERSATZ). hoerstueck.zusammen setzt die Teile mit Pausen zusammen, merkt sich den Beginn jeder Zeile (das Panel und die App heben beim Abspielen die Zeile hervor), ffmpeg schreibt Opus und hoerstueck.m4a eine AAC-Kopie für den Player des iPhones und Telegram (beide nehmen kein Ogg). hoerstueck.melden schickt „Hörstück fertig“ über push.send mit dem Weg zur Mappe, nur mit dem Namen der Mappe; hoerstueck.an_telegram schickt auf Klick per sendAudio nur an den eigenen verknüpften Chat (telegram.send_file, Persönliches dort erlaubt, Notaus). Das Drehbuch entsteht in der Sprache der Seite oder App (Deutsch oder Englisch) mit denselben Regeln und einer englischen Wortliste. Höchstens 10 je Profil; ein Hörstück wird nie ein Dokument. Die Tagesgrenze gilt nie für ein Profil ohne Tageslimit (coadmin.unbegrenzt: der Admin oder „Ohne Tageslimit“), ebenso bei Auswertungen, Abschriften und Links. „Sofort erstellen“ darf nur der Admin (coadmin.ist_admin prüft es auf dem Server: Login des Panel-Passworts oder das Profil selbst mit der Rolle „Admin“, nie ein Verwalter oder Gast): hoerstueck.sofort_lauf macht ein neues oder vorgezogenes Stück ohne ruhige Minuten, ohne die Kette davor und ohne Tagesgrenze, mit denselben Regeln; jede Anfrage geht weiter durch vorrang.run und mit der Stufe „hinten“, echte Sprache geht also vor. Höchstens eins zugleich (hoerstueck._sofort_offen); solange es läuft, lässt die Kette die Hörstücke liegen; nach einem Neustart nimmt hoerstueck.weiter ein offenes erzwungenes Stück wieder auf, ein Start, der nicht geht, gibt den Platz sofort frei. Worauf die Arbeit gerade wartet, sagt die Liste mit einem festen Wort (hoerstueck._warten aus vorrang.grund: Gespräch, Wartung, andere Hintergrundarbeit, Sprachausgabe), ein gescheitertes sagt den Grund. Der Modellaufruf des Drehbuchs (llm.complete) fragt vorrang selbst; innerhalb von vorrang.run läuft er unter dem äußeren Platz, statt auf ihn zu warten. Für CarPlay liefert hoerstueck.fertige nur die fertigen aller eigenen Mappen (Titel, Mappe, Dauer, höchstens 12); im Auto wird nichts erstellt. Mit dem Schalter „Hörstück als Diskussion“ nimmt hoerstueck.stellen benachbarte Stücke in Blöcken, höchstens 40000 Zeichen, und hoerstueck_diskussion.schritt arbeitet je ruhigem Schritt einen Modellaufruf ab: erst den Plan (hoerstueck_diskussion.pruefe_plan: nur angebotene Stellen, jede einmal, feste Arten, erstes Kapitel Einstieg, letztes Fazit, sonst der Plan des Panels), dann je Kapitel den Dialog nur aus dessen Originalstellen und festen Wörtern, nie aus Text von Schritt 1. hoerstueck_diskussion.pruefe_kapitel behält Beiträge mit höchstens 4 Sätzen: ein Satz mit Stelle besteht die Zahlenprobe auch für Zahlwörter (hoerstueck_diskussion.zahl_ok: „drei bis sechs“ gleich „3–6“, nie eine andere Zahl), ein Gesprächssatz ohne Stelle hat höchstens 160 Zeichen, keine Zahl und nur Wörter der Stellen des Kapitels oder der festen Liste (hoerstueck_diskussion.gespraech_ok), höchstens 0.4 der Sätze. hoerstueck_diskussion.guete misst jedes Kapitel mit festen Zahlen; ein flaches wird genau einmal mit festen Hinweisen neu geschrieben, das bessere bleibt. Rund nach festen Regeln: hoerstueck_diskussion.paare teilt einen Beitrag, der seine eigene Frage beantwortet, gibt Sätze mit Stelle an die Fachstimme und streicht eine Frage ohne Antwort; hoerstueck_diskussion.bogen gibt jedem Kapitel feste Fakten (Kapitel i von m, Nachbarn, Gruß nur im ersten, Fazit ohne neue Stelle), eine schon gesagte Tatsache fällt weg; hoerstueck_diskussion.fassungen erkennt an festen Wörtern Zusammenfassung, frühere und aktuelle Fassung, frühere Fassungen stehen nur im Kapitel „Was sich geändert hat“ (hoerstueck_diskussion.aenderung, Widersprüche aus hoerstueck_diskussion.widersprueche); hoerstueck_diskussion.liste meldet vorgelesene Listen, hoerstueck_diskussion.rundheit misst das fertige Drehbuch mit festen Zahlen (Wert von 10, in Live nur Zahlen). Die Sprechweise setzt das Panel nach der Art des Beitrags (hoerstueck_diskussion.sprechweise), ein Wort einer festen Liste; zur Sprachausgabe geht nur der feste englische Zusatz des Panels (hoerstueck_diskussion.zusatz, als art von tonteile.sprich, als instructions), die Stimmen sind die Namen des Sprachausgabe-Endpunkts, die der Admin je Rolle wählt (hoerstueck.stimme_von). Pausen nach festen Regeln (hoerstueck_diskussion.pause_ms), kurze Rückmeldungen aus einer festen Liste nur mitten in einer langen Erklärung, das Wort nach Regel (hoerstueck_diskussion.rueckmeldungen), je Stimme einmal gesprochen und behalten. Die Hörprobe des Admins ist eine Diskussion mit nur zwei Kapiteln und höchstens 1800 Zeichen, sofort, nie gezählt; hoerstueck.proben_weg löscht sie stündlich nach einem Tag samt Datei.
 
 #### Links als Dokument
 
@@ -2721,8 +2628,7 @@ Gilt bei: [Schritt 1](#kn-wissen-s1), [Schritt 8](#kn-wissen-s8)
 - **-4.0** Untergrenze des Cross-Encoders ([Schritt 10](#kn-wissen-s10))
 - **0.4** Gewicht der Kontextzeile ([Schritt 5](#kn-wissen-s5))
 - **8 s** längstes Warten auf den Fragevektor ([Schritt 3](#kn-wissen-s3))
-- **8.5 GiB** freier Speicher, damit das Vektormodell startet ([Schritt 3](#kn-wissen-s3))
-- **1.5 GiB** dasselbe auf einem Panel-Rechner (Spark teilen) ([Schritt 3](#kn-wissen-s3))
+- **1.5 GiB** freier Speicher, damit das Vektormodell startet ([Schritt 3](#kn-wissen-s3))
 - **5** Treffer höchstens bei „Erst lokal suchen“ ([Schritt 5](#kn-wissen-s5))
 - **500** Zeichen je Treffer bei „Erst lokal suchen“, um die Suchwörter ([Schritt 5](#kn-wissen-s5))
 - **2000** Zeichen höchstens aus der Websuche des Panels bei „Erst lokal suchen“ ([Schritt 5](#kn-wissen-s5))
@@ -2907,7 +2813,7 @@ Gilt bei: [Schritt 1](#kn-wissen-s1), [Schritt 8](#kn-wissen-s8)
 - `app/panel/hoerstueck_diskussion.py` `gespraech_ok`: Gesprächssatz ohne Zahl, nur Wörter der Stellen oder der Liste ([Schritt 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `guete`: feste Gütemessung je Kapitel ([Schritt 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `zusatz`: Sprechweise: nur der feste Zusatz des Panels ([Schritt 13](#kn-wissen-s13))
-- `app/panel/hoerstueck_diskussion.py` `klang_von`: feste Stimmbeschreibung je Rolle ([Schritt 13](#kn-wissen-s13))
+- `app/panel/hoerstueck.py` `stimme_von`: Stimme je Rolle: ein Name des Sprachausgabe-Endpunkts ([Schritt 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `pause_ms`: Pausen nach festen Regeln ([Schritt 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `rueckmeldungen`: kurze Rückmeldungen aus fester Liste ([Schritt 13](#kn-wissen-s13))
 - `app/panel/hoerstueck_diskussion.py` `paare`: Frage und Antwort von zwei Stimmen, Frage ohne Antwort fällt weg ([Schritt 13](#kn-wissen-s13))
@@ -2991,14 +2897,14 @@ flowchart TD
   s12 -.->|Weiterleitung| s2
 ```
 
-1. <a id="kn-waechter-s1"></a>**Werkzeug will nach außen**: Alles, was eine Adresse aus Einstellungen oder aus fremdem Text ansteuert, holt sich seinen Zugang über netguard.client mit einer Stufe (heute 37 Module). Feste eigene Dienste wie das Sprachmodell laufen direkt; welche das sind und warum, steht in netguard.DIRECT_OK, ein Selbsttest hält die Liste vollständig.
+1. <a id="kn-waechter-s1"></a>**Werkzeug will nach außen**: Alles, was eine Adresse aus Einstellungen oder aus fremdem Text ansteuert, holt sich seinen Zugang über netguard.client mit einer Stufe (heute 36 Module). Feste eigene Dienste wie das Sprachmodell laufen direkt; welche das sind und warum, steht in netguard.DIRECT_OK, ein Selbsttest hält die Liste vollständig.
 2. <a id="kn-waechter-s2"></a>**Name einmal auflösen**: resolve() fragt den Namen genau einmal ab. Hat er mehrere Adressen, muss jede erlaubt sein, sonst ist Schluss.
-3. <a id="kn-waechter-s3"></a>**Eigener Dienst?**: Die Ports der eigenen Dienste sind auf dieser Maschine gesperrt: auf Loopback und auf jeder eigenen Adresse im LAN oder VPN (own_addresses liest sie jede Minute neu). Laufen die Modelle auf einem anderen Rechner (models.host), sind dort die Ports 31000–31099, 31443 gesperrt (model_addresses); darunter darf dort ein anderes Programm laufen, etwa Alzeo auf 30001. Die eine Regel ist own_service.
+3. <a id="kn-waechter-s3"></a>**Eigener Dienst?**: Die Ports der eigenen Dienste sind auf dieser Maschine gesperrt: auf Loopback und auf jeder eigenen Adresse im LAN oder VPN (own_addresses liest sie jede Minute neu). Deshalb kann auch kein Endpunkt (Einstellungen → Endpunkte) auf einen Port des Panels zeigen. Die eine Regel ist own_service.
 4. <a id="kn-waechter-s4"></a>**Internet und Notaus an?**: Ist die Adresse öffentlich und der Notaus mindestens auf Stufe 1, geht nichts ins Internet, egal welche Stufe das Werkzeug hat. Das Heimnetz bleibt erreichbar, wie die Stufe es erlaubt.
 5. <a id="kn-waechter-s5"></a>**Öffentliche Adresse?**: Eine öffentliche Adresse ist auf jeder Stufe erlaubt.
-6. <a id="kn-waechter-s6"></a>**Stufe „nur Internet“?**: Was aus Suchergebnissen oder Antworten kommt, darf nie ins Heimnetz (ghtoken, mailansicht, meldung, modellseite, remarkable, schwachstellen, systemupdates, verbund).
+6. <a id="kn-waechter-s6"></a>**Stufe „nur Internet“?**: Was aus Suchergebnissen oder Antworten kommt, darf nie ins Heimnetz (ghtoken, mailansicht, meldung, remarkable, schwachstellen, systemupdates, verbund).
 7. <a id="kn-waechter-s7"></a>**Nie erlaubt?**: Link-lokale Adressen (169.254.x, dort antworten Cloud-Metadaten), Multicast, unbestimmte und reservierte Adressen sind auf keiner Stufe erlaubt.
-8. <a id="kn-waechter-s8"></a>**Heimnetz erlaubt?**: Home Assistant und andere Dienste im Heimnetz (doclingdienst, esp32, fremdseite, hamelden, homeassistant, kiwix, offsite) dürfen immer. Kalender, Kontakte, Mail und MCP (calendars, contacts, fundmail, mail, mcp, meinmcp, tasks) nur, wenn unter Einstellungen → Sicherheit → Heimnetz-Adressen erlauben eingeschaltet ist.
+8. <a id="kn-waechter-s8"></a>**Heimnetz erlaubt?**: Home Assistant und andere Dienste im Heimnetz (doclingdienst, endpunkteseite, esp32, hamelden, homeassistant, kiwix, offsite) dürfen immer. Kalender, Kontakte, Mail und MCP (calendars, contacts, fundmail, mail, mcp, meinmcp, tasks) nur, wenn unter Einstellungen → Sicherheit → Heimnetz-Adressen erlauben eingeschaltet ist.
 9. <a id="kn-waechter-s9"></a>**Verbinden mit genau dieser Adresse**: Die Verbindung geht an die geprüfte Adresse, nicht noch einmal an den Namen. Ein zweites Nachschlagen könnte anders antworten (DNS-Rebinding). Das Zertifikat wird trotzdem für den Namen geprüft.
 10. <a id="kn-waechter-s10"></a>**Passwort nur zur eigenen Seite**: Anmeldedaten gehen nur an die Seite, für die sie eingetragen wurden (gleicher Host oder gleiche Hauptdomain, etwa die CalDAV-Server von icloud.com), nie über http, wenn die Adresse https war.
 11. <a id="kn-waechter-s11"></a>**Antwort höchstens 20 MB**: Antworten werden bei 20 MB abgeschnitten, auch nach dem Entpacken von gzip, damit eine riesige oder gepackte Antwort den Speicher nicht füllt.
@@ -3012,9 +2918,9 @@ Gilt bei: [Schritt 6](#kn-waechter-s6), [Schritt 8](#kn-waechter-s8)
 
 | Stufe | Wer sie nutzt (aus dem Code) | Internet | Heimnetz |
 |---|---|---|---|
-| nur Internet | ghtoken, mailansicht, meldung, modellseite, remarkable, schwachstellen, systemupdates, verbund | ✓ | ✕ |
+| nur Internet | ghtoken, mailansicht, meldung, remarkable, schwachstellen, systemupdates, verbund | ✓ | ✕ |
 | Nutzer | calendars, contacts, fundmail, mail, mcp, meinmcp, tasks | ✓ | nur mit Schalter |
-| Heimnetz | doclingdienst, esp32, fremdseite, hamelden, homeassistant, kiwix, offsite | ✓ | ✓ |
+| Heimnetz | doclingdienst, endpunkteseite, esp32, hamelden, homeassistant, kiwix, offsite | ✓ | ✓ |
 | je nach Ziel | anrufe, dienstwacht, halive, nas, nasquelle, netproxy, offline, speicher, telefon, zertpin | wie das Ziel eingestellt ist | – |
 | immer | alle | ✕ bei Notaus | ✕ eigene Dienste, 169.254, Multicast |
 
@@ -3036,7 +2942,6 @@ Gilt bei: [Schritt 6](#kn-waechter-s6), [Schritt 8](#kn-waechter-s8)
 - **20 MB** größte Antwort ([Schritt 11](#kn-waechter-s11))
 - **4** Weiterleitungen je Abruf, jede neu geprüft ([Schritt 12](#kn-waechter-s12))
 - **30000–31099, 31443** gesperrte eigene Ports ([Schritt 3](#kn-waechter-s3))
-- **31000–31099, 31443** gesperrte Ports auf dem Modell-Rechner ([Schritt 3](#kn-waechter-s3))
 - **15** Sperren in 10 Minuten bis Notaus Stufe 1 (wenn an) ([Schritt 4](#kn-waechter-s4))
 - **1** Notaus-Stufe ohne Internet ([Schritt 4](#kn-waechter-s4))
 
@@ -3053,7 +2958,7 @@ Gilt bei: [Schritt 6](#kn-waechter-s6), [Schritt 8](#kn-waechter-s8)
 #### Im Code
 
 - `app/panel/netguard.py` `allowed`: die Regel: nichts oder der Grund ([Schritt 3](#kn-waechter-s3), [Schritt 7](#kn-waechter-s7), [Schritt 8](#kn-waechter-s8))
-- `app/panel/netguard.py` `own_service`: ein Dienst des Sparks selbst? hier und auf dem Modell-Rechner ([Schritt 3](#kn-waechter-s3))
+- `app/panel/netguard.py` `own_service`: ein Dienst des Sparks selbst auf dieser Maschine? ([Schritt 3](#kn-waechter-s3))
 - `app/panel/netguard.py` `resolve`: einmal auflösen, jede Adresse prüfen, Live melden ([Schritt 2](#kn-waechter-s2))
 - `app/panel/netguard.py` `client`: der Zugang nach außen für Werkzeuge ([Schritt 1](#kn-waechter-s1))
 - `app/panel/netguard.py` `hole_oeffentlich`: der eine Abruf einer öffentlichen Seite oder Datei ([Schritt 1](#kn-waechter-s1), [Schritt 12](#kn-waechter-s12))
@@ -3064,7 +2969,6 @@ Gilt bei: [Schritt 6](#kn-waechter-s6), [Schritt 8](#kn-waechter-s8)
 - `app/panel/netguard.py` `_Capped`: schneidet die Antwort ab, auch entpackt ([Schritt 11](#kn-waechter-s11))
 - `app/panel/netguard.py` `same_site`: gleiche Seite für Anmeldedaten ([Schritt 10](#kn-waechter-s10))
 - `app/panel/netguard.py` `own_addresses`: alle Adressen dieser Maschine ([Schritt 3](#kn-waechter-s3))
-- `app/panel/netguard.py` `model_addresses`: die Adressen des Modell-Rechners, wenn er ein anderer ist ([Schritt 3](#kn-waechter-s3))
 - `app/panel/netguard.py` `IMAP4_SSL`: Mail über die geprüfte Adresse ([Schritt 9](#kn-waechter-s9))
 - `app/panel/notaus.py` `watch`: zählt Sperren für Notaus von selbst ([Schritt 2](#kn-waechter-s2))
 - `app/panel/live.py` `outgoing`: zeigt jede Entscheidung auf Live ([Schritt 2](#kn-waechter-s2))
@@ -3116,7 +3020,7 @@ flowchart TD
 2. <a id="kn-betrieb-s2"></a>**Etwas eingeschaltet?**: Ist weder „Anfragen verfolgen“ noch die Live-Seite noch der Einstellungs-Assistent noch Probleme melden an, gibt es keinen Datensatz. Übrig bleiben nur die Journal-Zeilen der Module.
 3. <a id="kn-betrieb-s3"></a>**Schritte mit festen Wörtern**: Jeder Schritt (Weiche, Modellrunde, Werkzeug, Prüfung, Sprachausgabe) kommt mit Art, Name und Zeit dazu. Ein Wert geht nur hinein, wenn er eine Zahl oder ein kurzes festes Wort ist; alles andere wird verworfen. Frage, Antwort, Argumente und Ergebnisse kommen nie hinein.
 4. <a id="kn-betrieb-s4"></a>**Live-Seite an?**: Bei eingeschalteter Live-Seite sieht live.py jeden Schritt sofort: welcher Dienst gefragt wird, was der Wächter entscheidet, was zurückkommt. Alles bleibt im Speicher und ist nach einem Neustart weg.
-5. <a id="kn-betrieb-s5"></a>**Journal-Zeilen der Module**: Unabhängig davon schreibt jedes Modul seine Zeilen ins Journal des Spark. Jede Zeile beginnt mit einem Wort aus logfilter.AREAS (36 Bereiche), Profile nur über profiles.log_name. Ein Selbsttest prüft beides. Der Dienst-Wächter fragt beim Sprachmodell das, das gerade antwortet (auch einen fremden Modell-Dienst); was mit Absicht aus ist (Mischbetrieb, Wartungspause), zeigt er grau als „aus im Mischbetrieb“ oder „Wartungspause“, ein Ausfall von vorher endet dann ohne Meldung.
+5. <a id="kn-betrieb-s5"></a>**Journal-Zeilen der Module**: Unabhängig davon schreibt jedes Modul seine Zeilen ins Journal des Spark. Jede Zeile beginnt mit einem Wort aus logfilter.AREAS (36 Bereiche), Profile nur über profiles.log_name. Ein Selbsttest prüft beides. Der Dienst-Wächter fragt beim Sprachmodell den Endpunkt, der gerade antwortet (auch den Ersatz); was mit Absicht aus ist (Wartungspause), zeigt er grau als „Wartungspause“, ein Ausfall von vorher endet dann ohne Meldung.
 6. <a id="kn-betrieb-s6"></a>**Ende und Bewertung**: Am Ende bekommt der Datensatz seinen Zustand: Fehler, wenn ein Fehlerwort gesetzt ist, langsam, wenn der erste Ton später als 5.0 s kam, sonst gut.
 7. <a id="kn-betrieb-s7"></a>**Anfragen verfolgen an?**: Ist nur Live, der Einstellungs-Assistent oder Probleme melden an, endet der Datensatz hier. Er wird nirgends geschrieben; seinen Weg hält meldung.keep_answer für „Melden“ höchstens 24 Stunden im Speicher.
 8. <a id="kn-betrieb-s8"></a>**Zeile „anfrage:“ ins Journal**: Eine Zeile pro Anfrage: Kennung, Kanal, Einordnung, Werkzeuge mit ok oder nicht ok, Zeit bis zur Rückmeldung, bis zum ersten Ton und bis zum Ende. Ohne Namen.
@@ -3146,13 +3050,6 @@ Gilt bei: [Schritt 4](#kn-betrieb-s4)
 - Was weg ist, zeigt der Hinweis oben auf den Admin-Seiten, nur hinter dem Zeichen „● N Hinweise“ neben dem Käfer. Dienste am selben Gerät werden eine Zeile (dienstwacht.gruppen): gleicher Rechner nach einem kurzen Hash des Hosts, die NAS-Dienste (Sicherung, Wissensordner, Ablage, Zustand der NAS) immer; nie mit Adresse.
 - Die Proben gehen über den Wächter, zählen aber nicht auf der Live-Liste und lösen nie „Notaus von selbst“ aus.
 
-#### Modell-Rechner genau
-
-- Alle 3 s schaut modellblick.messen auf dem Rechner mit den Modellen nur bei den eigenen Diensten auf 127.0.0.1 nach, je höchstens 0.5 s und zusammen höchstens 2.0 s: Zustand je Dienst, die Warteschlangen (common.PrioGate.bild: Art, Stufe, Sekunden, Tokens), die Zähler jeder vLLM-Engine aus /metrics, warum die GPU drosselt und den Speicher je Dienst. Mit Pi schickt der Wärter das in seinem Zustand mit, ohne Pi fragt das Panel selbst. modellgenau.pruefen nimmt nur bekannte Schlüssel, Zahlen im Bereich und feste Wörter.
-- Die Spark-Konsole (konsole.py, Port 31010) zeigt dieselbe Seite als „Modell genau“, ein Detail ihres Überblicks, und dort eine Kachel zum Chat-Modell (modellgenau.fuer_live über /api/status); ihr Prozess misst im Hintergrund mit, gekoppelt wie allein. Panel und Konsole laden dieselben Dateien modellgenau.js, modellgenau.css und zeichnen.js.
-- Das LLM-Tor bittet die Engine bei jedem Stream um die Zähler in jedem Stück (continuous_usage_stats) und gibt dem Programm nur, was es selbst verlangt hat. Ereignisse folgen festen Regeln (Zustand gewechselt, Warteschlange voll, länger als 5 s gewartet, KV-Cache ab 90 %, Drosseln wegen Wärme oder Leistung, Probeantwort) mit je einer Zeile „rechner: ereignis …“.
-- Das LLM-Tor merkt sich die letzten 20 fertigen Anfragen mit Ergebnis (fertig, abgebrochen, Zeit abgelaufen, Fehler) und dem Namen eines Spark-Clients; geht ein Gerät mitten in der Antwort weg, schließt es den Stream zur Engine, und vLLM hört auf. Laufen Anfragen, aber die Engine liest und schreibt 90 s lang kein Token, meldet es „hängt“. Rechnet die Engine 3 Blicke lang mehr Anfragen, als das Tor kennt, ist das ein Ereignis; die Ablehnungen von GPU-Speicher zählt modellblick.nvrm aus dem Kernel-Log, höchstens alle 60 s, ohne eine Zeile zu behalten. Die Notbremse (memory.notbremse, aus) greift nur, wo CPU und GPU einen Speicher teilen: unter der Grenze nimmt das Tor nichts Neues an und beendet alle 2 s die älteste gestreamte Antwort, bis 2 GiB mehr frei sind.
-
 #### Sicherung
 
 - Einmal am Tag packt das Panel in einer Pause users/, voices/, config.json, das Panel-Passwort und die Dateien aus backup.STATE_FILES. Der Schlüssel state/secret.key und die Anmeldeschlüssel sind nicht dabei; Datenbanken werden als stimmige Kopie gesichert.
@@ -3176,12 +3073,12 @@ Gilt bei: [Schritt 4](#kn-betrieb-s4)
 
 #### Was du siehst
 
-- Zustand → System-Updates: Betriebssystem, OpenCode, Python-Pakete und Firmware beider Rechner; nur Namen, Versionen und Zahlen. Eingespielt wird nur mit frischem Code, nach 120 s ohne Sprache.
+- Zustand → System-Updates: Betriebssystem, OpenCode, Python-Pakete und Firmware dieses Rechners; nur Namen, Versionen und Zahlen. Eingespielt wird nur mit frischem Code, nach 120 s ohne Sprache.
 - Zustand → Logs → Anfragen: der Weg jeder Anfrage mit Werkzeugen und Zeiten.
 - Zustand → Logs → Diagnose: Zeilen nach Bereich, Fehler und Warnungen, mit festem Hinweis.
 - Zustand → Live: laufende Anfragen, Wächter-Entscheidungen und Dienste als Bild.
 - Zustand → Dienste: was der Dienst-Wächter prüft und die Ausfälle der letzten Tage.
-- Zustand → Modell-Rechner genau: Anfragen je Dienst mit Art, Stufe, Sekunden und Tokens (nie Inhalt), Chat-Modell innen (vLLM), GPU mit Drosselgrund, Speicher je Dienst, Verlauf und Ereignisse; ohne Pi misst das Panel selbst.
+- Einstellungen → Endpunkte: alle 15 s ein Blick auf jeden Endpunkt (GET /models, nur ob und wie schnell er antwortet); nach 30 s ohne Antwort gilt er als weg und der Ersatz übernimmt. Eine Journal-Zeile „endpunkt:“ beim Gehen und Wiederkommen.
 
 #### Im Code
 
@@ -3197,16 +3094,15 @@ Gilt bei: [Schritt 4](#kn-betrieb-s4)
 - `app/panel/logfilter.py` `summary`: Zähler und fester Hinweis ([Schritt 12](#kn-betrieb-s12))
 - `app/panel/dienstwacht.py` `round_once`: eine Runde Proben und Meldungen ([Schritt 5](#kn-betrieb-s5))
 - `app/panel/backup.py` `create`: eine Sicherung packen ([Schritt 9](#kn-betrieb-s9))
-- `app/modellblick.py` `messen`: ein Blick auf den Modell-Rechner, nur 127.0.0.1 ([Schritt 4](#kn-betrieb-s4))
-- `app/panel/modellgenau.py` `probe`: Raten, Verlauf und Ereignisse alle 3 s ([Schritt 4](#kn-betrieb-s4))
+- `app/panel/endpunkte.py` `tick`: ein Blick auf jeden Endpunkt ([Schritt 4](#kn-betrieb-s4))
 
-Selbsttests: `test_modellgenau`, `test_tracelog`, `test_live`, `test_logfilter`, `test_log_luecken`, `test_dienstwacht`, `test_hardening`, `test_panel`
+Selbsttests: `test_tracelog`, `test_live`, `test_logfilter`, `test_log_luecken`, `test_dienstwacht`, `test_hardening`, `test_panel`
 
 ### Sprachmodell
 
-Das Sprachmodell schreibt die Antworten: das eigene hinter dem LLM-Tor. Das Panel spricht es an der eingestellten Adresse über die OpenAI-Schnittstelle an, gestreamt, und sorgt dafür, dass Sprache immer vor Hintergrundarbeit kommt. Adresse, Schlüssel und Modellname stehen nur in llm.py; jede Hintergrundaufgabe fragt über llm.complete. Mit Funktionen → Hilfsmodell schreibt die Aufträge aus llm.HELFER_JOBS erst das kleine Hilfsmodell, sonst sofort das große. Mit Funktionen → Fremde Modell-Dienste fragt llm.fremd stattdessen ein geprüftes Modell im Heimnetz (für alle oder als Ersatz, solange der Modell-Rechner weg ist); die eigenen Prüfungen bleiben beim eigenen (llm.eigen).
+Das Sprachmodell schreibt die Antworten. Es läuft hinter einem OpenAI-kompatiblen Endpunkt im Heimnetz (Einstellungen → Endpunkte). Das Panel spricht es dort gestreamt an und sorgt dafür, dass Sprache immer vor Hintergrundarbeit kommt. Adresse, Schlüssel und Modellname holt nur llm.py aus endpunkte.py; jede Hintergrundaufgabe fragt über llm.complete. Mit Funktionen → Hilfsmodell schreibt die Aufträge aus llm.HELFER_JOBS erst das Hilfsmodell (eigener Endpunkt oder Modellname), sonst sofort das Sprachmodell.
 
-**Warum:** Die GPU teilt sich das Modell mit der Sprachausgabe. Wartet eine Person, darf kein Lernen oder Aufräumen im Hintergrund die Antwort bremsen. Und ein hängendes oder fehlendes Modell soll einen klaren Satz ergeben, keine Minuten Stille.
+**Warum:** Wartet eine Person, darf kein Lernen oder Aufräumen im Hintergrund die Antwort bremsen. Und ein hängendes oder fehlendes Modell soll einen klaren Satz ergeben, keine Minuten Stille.
 
 #### Ablauf
 
@@ -3251,10 +3147,10 @@ flowchart TD
 ```
 
 1. <a id="kn-llm-s1"></a>**Sprache zuerst**: Mit dem Start einer Antwort und bei jedem gestreamten Stück setzt das Panel die Marke „Sprache läuft“. Hintergrundarbeit am Modell wartet bis 20 Sekunden danach und wird abgebrochen, sobald jemand spricht; nach 3 Abbrüchen gibt sie für diesmal auf.
-2. <a id="kn-llm-s1w"></a>**Wartungspause?**: Hat ein Admin das Sprachmodell für ein Update angehalten, fragt das Panel es gar nicht erst: die Antwort ist sofort ein fester Satz mit der Restzeit, auch die Weiche und System One fragen nicht. Hintergrundarbeit am Modell wartet, bis die Pause endet, und zählt das nicht als Abbruch. Am Ende der Zeit endet die Pause erst, wenn das Modell 2-mal hintereinander antwortet. Mit „Automatisch bei Neustart“ pausiert das Panel selbst, sobald ein Dienst des Sprachmodells neu startet oder umschaltet (höchstens 30 min), und macht weiter, sobald das Modell wieder antwortet. Läuft das Modell auf einem anderen Rechner, der nicht antwortet (Notbetrieb, steuer.weg), gilt dasselbe mit dem Satz „Der Spark macht gerade Pause.“; der Dienst-Wächter meldet den Ausfall trotzdem. Mit Funktionen → Notbetrieb mit Parakeet hört dann Parakeet auf dem Panel-Rechner, und feste Befehle (Home Assistant, Uhrzeit, Erinnerungen) gehen ohne Modell (notbetrieb.antwort). Im Mischbetrieb des Modell-Rechners (steuer.mischbetrieb: ein anderes Projekt hat die GPU) ist das eigene Modell mit Absicht aus: fester Satz, kein Ausfall-Alarm. Antwortet ein fremder Modell-Dienst (llm.fremd), hält keine dieser Pausen die Frage an.
-3. <a id="kn-llm-s2"></a>**Verbindung für diese Antwort**: Jede Antwort hat eine eigene Verbindung mit dem eingestellten Zeitlimit (ein Wert außerhalb gilt nicht) und fünf Sekunden zum Verbinden. Ist ein Schlüssel eingetragen, geht er als Bearer mit. Das Modell ist ein fester eigener Dienst und läuft nicht über den Wächter.
-4. <a id="kn-llm-s3"></a>**Modellname**: Ist kein Modell eingestellt, fragt das Panel /models und nimmt den ersten Namen, alle 120 Sekunden neu. Das eigene LLM-Tor nennt dort immer denselben Namen „sprachmodell“, egal welches Modell läuft; welches wirklich läuft, fragt es die Engine selbst und gibt es im Feld „modell“ mit. Das zeigen Live, Steuerzentrale, Gehäuse und Rechner-Blick (llm.known_model), nie nur die Einstellung.
-5. <a id="kn-llm-s4"></a>**Anfrage bauen**: Die Anfrage streamt, mit Länge, Temperatur, top_p, top_k und presence_penalty aus den Einstellungen (0 = Standard des Servers; der Qualitätstest vergleicht mit der Qwen-Empfehlung). Denken ist aus, außer „Vorher nachdenken“ ist an. Während der Werkzeugwahl gilt die eigene Temperatur dafür. Der Server meldet am Ende immer, wie viel er gelesen und geschrieben hat und wie viel aus seinem Zwischenspeicher kam.
+2. <a id="kn-llm-s1w"></a>**Wartungspause?**: Hat ein Admin das Sprachmodell für ein Update angehalten, fragt das Panel es gar nicht erst: die Antwort ist sofort ein fester Satz mit der Restzeit, auch die Weiche und System One fragen nicht. Hintergrundarbeit am Modell wartet, bis die Pause endet, und zählt das nicht als Abbruch. Am Ende der Zeit endet die Pause erst, wenn das Modell 2-mal hintereinander antwortet. Antwortet der Endpunkt des Sprachmodells nicht (endpunkte.weg), gilt dasselbe mit dem Satz „Der Spark macht gerade Pause.“; der Dienst-Wächter meldet den Ausfall trotzdem. Mit Funktionen → Notbetrieb mit Parakeet hört dann Parakeet auf diesem Rechner, und feste Befehle (Home Assistant, Uhrzeit, Erinnerungen) gehen ohne Modell (notbetrieb.antwort).
+3. <a id="kn-llm-s2"></a>**Verbindung für diese Antwort**: Jede Antwort hat eine eigene Verbindung mit dem eingestellten Zeitlimit (ein Wert außerhalb gilt nicht) und fünf Sekunden zum Verbinden. Die Adresse kommt bei jeder Runde aus endpunkte.url: nur eine eingetragene Adresse im Heimnetz, die netguard erlaubt, sonst der Ersatz. Ist ein Schlüssel eingetragen, geht er als Bearer mit.
+4. <a id="kn-llm-s3"></a>**Modellname**: Steht am Endpunkt kein Modellname, fragt das Panel /models und nimmt den ersten Namen, alle 120 Sekunden neu. Live, Steuerzentrale und Gehäuse zeigen diesen Namen (llm.known_model).
+5. <a id="kn-llm-s4"></a>**Anfrage bauen**: Die Anfrage streamt, mit Länge, Temperatur, top_p, top_k und presence_penalty aus den Einstellungen (0 = Standard des Endpunkts). Denken ist aus, außer „Vorher nachdenken“ ist an. Während der Werkzeugwahl gilt die eigene Temperatur dafür. Der Server meldet am Ende immer, wie viel er gelesen und geschrieben hat und wie viel aus seinem Zwischenspeicher kam.
 6. <a id="kn-llm-s5"></a>**Wartet jemand mit Vorrang?**: Hat eine andere Person Vorrang und ihre Antwort noch keinen ersten Satz, wartet diese Runde höchstens die eingestellte Zeit (bis 5 Sekunden). Eine Antwort mit Vorrang hält andere höchstens 30 Sekunden auf. Davor prüft das Panel das Kontingent (Tag, Woche, Monat): ein Profil darüber bekommt einen festen Satz statt einer Antwort, feste Befehle ohne Modell gehen weiter.
 7. <a id="kn-llm-s6"></a>**Eine Runde an das Modell**: Die Runde geht an die eingestellte Adresse. Lehnt der Server die erzwungene Werkzeugwahl ab, geht dieselbe Runde einmal ohne sie.
 8. <a id="kn-llm-s7"></a>**Zu lang für das Modell?**: Meldet der Server, dass die Anfrage länger als sein Kontext ist, kürzt das Panel in der ersten Runde den Verlauf auf ein Viertel des Verlaufsbudgets und fragt einmal neu.
@@ -3276,16 +3172,15 @@ flowchart TD
 - **5 s** längste Wartezeit für Vorrang ([Schritt 6](#kn-llm-s5))
 - **30 s** so lange hält eine Antwort mit Vorrang höchstens auf ([Schritt 6](#kn-llm-s5))
 - **5 bis 240 min** Dauer einer Wartungspause ([Schritt 2](#kn-llm-s1w))
-- **30 min** längste automatische Pause, bevor sie als Ausfall zählt ([Schritt 2](#kn-llm-s1w))
 
 #### Einstellen
 
-- Einstellungen → Sprachmodell: Adresse, Schlüssel und Modell; dazu Vorher nachdenken, Temperatur und Länge einer Antwort.
+- Einstellungen → Endpunkte: Sprachmodell, Hilfsmodell und Bildverständnis (Adresse, Schlüssel, Modell, Ersatz).
+- Einstellungen → Sprachmodell: Vorher nachdenken, Temperatur und Länge einer Antwort.
 - Einstellungen → Sprachmodell, unter Erweitert: Zeitlimit für eine Antwort.
 - Funktionen → Vorrang für Personen: ausgewählte Profile bekommen ihre Antwort zuerst.
 - Zustand → Wartungspause: das Sprachmodell vor einem Update anhalten (auch sudo speech-spark pause llm 30).
 - Funktionen → Verbrauchszähler: zählt Tokens je Modell, Aufgabe und Profil; darunter das Kontingent je Profil für Tag, Woche und Monat.
-- Funktionen → Wartungspause → Automatisch bei Neustart: pausiert von selbst, wenn das Sprachmodell neu startet.
 
 #### Was du siehst
 
@@ -3293,14 +3188,14 @@ flowchart TD
 - Zustand → Verbrauch: Tokens je Tag, Modell, Bereich und Profil.
 - Unter der Antwort (Ablauf und Freigabe zeigen): die Werkzeuge der Runden mit Name, ✓/⚠ und Zeit.
 - Zustand → Prüfen → Vorrang für Sprache: ob die Sprachausgabe flüssig bleibt, während das Modell rechnet.
-- Spark teilen: Läuft das Panel auf einem anderen Rechner, stehen Sprachmodell, Spracherkennung, Sprachausgabe und Bilder auf dem Modell-Rechner (Zustand → Live, Kasten „Modell-Rechner“); das Panel erreicht sie nur über das TLS-Tor mit festem Zertifikat und steuert sie über den Wärter.
+- Einstellungen → Endpunkte: ob der Endpunkt des Sprachmodells antwortet und wie schnell.
 
 #### Im Code
 
 - `app/panel/chat.py` `chat`: setzt „Sprache läuft“ bei jedem Stück ([Schritt 1](#kn-llm-s1))
 - `app/panel/chat.py` `_answer`: Verbindung, Anfrage, Runden (llm_round), Fehlerfälle ([Schritt 3](#kn-llm-s2), [Schritt 5](#kn-llm-s4), [Schritt 7](#kn-llm-s6))
 - `app/panel/llm.py` `model`: Modellname aus Einstellung oder /models, alle MODELS_TTL Sekunden neu ([Schritt 4](#kn-llm-s3))
-- `app/panel/llm.py` `known_model`: das Modell, das wirklich läuft (Feld „modell“ des LLM-Tors) ([Schritt 4](#kn-llm-s3))
+- `app/panel/llm.py` `known_model`: der Name des Modells am Endpunkt ([Schritt 4](#kn-llm-s3))
 - `app/panel/llm.py` `url`: die eine Adresse des Sprachmodells ([Schritt 1](#kn-llm-s1))
 - `app/panel/llm.py` `complete`: Aufruf jeder Hintergrundaufgabe, wartet in vorrang ([Schritt 1](#kn-llm-s1))
 - `app/panel/chat.py` `sampling`: top_p, top_k und presence_penalty ([Schritt 5](#kn-llm-s4))
@@ -3313,7 +3208,9 @@ flowchart TD
 - `app/panel/vorrang.py` `mark`: Marke „Sprache läuft“ ([Schritt 1](#kn-llm-s1))
 - `app/panel/vorrang.py` `run`: Hintergrundarbeit weicht der Sprache; innen ohne zweites Warten ([Schritt 1](#kn-llm-s1))
 - `app/panel/wartung.py` `paused`: Wartungspause: das Modell wird nicht gefragt ([Schritt 2](#kn-llm-s1w))
-- `app/panel/wartung.py` `auto_tick`: Wartungspause von selbst, wenn das Sprachmodell neu startet ([Schritt 2](#kn-llm-s1w))
+- `app/panel/endpunkte.py` `url`: Adresse im Heimnetz, Wächter, Ersatz ([Schritt 3](#kn-llm-s2))
+- `app/panel/endpunkte.py` `weg`: antwortet der Endpunkt nicht mehr? ([Schritt 2](#kn-llm-s1w))
+- `app/panel/notbetrieb.py` `antwort`: feste Befehle ohne Modell ([Schritt 2](#kn-llm-s1w))
 - `app/panel/wartung.py` `sentence`: der feste Satz mit der Restzeit ([Schritt 2](#kn-llm-s1w))
 - `app/panel/verbrauch.py` `llm`: zählt Tokens einer Runde ([Schritt 12](#kn-llm-s11))
 - `app/panel/verbrauch.py` `over`: welche Grenze ist voll: Tag, Woche oder Monat? ([Schritt 6](#kn-llm-s5))
@@ -3323,9 +3220,9 @@ Selbsttests: `test_panel`, `test_llm_settings`, `test_vorrang`, `test_stufe`, `t
 
 ### Spracherkennung
 
-Die Spracherkennung macht aus einer Aufnahme Text. Das Panel nimmt die Aufnahme an, prüft sie und reicht sie an den ASR-Dienst weiter. Dieser Proxy prüft Schlüssel, Größe und Abtastrate, lässt Anfragen nach Vorrang warten und gibt sie an die Engine, die nur auf dieser Maschine lauscht.
+Die Spracherkennung macht aus einer Aufnahme Text. Das Panel nimmt die Aufnahme an, prüft sie und schickt sie an den Endpunkt für Spracherkennung (Einstellungen → Endpunkte, OpenAI /v1/audio/transcriptions). Fehlt der Endpunkt und ist der Notbetrieb an, hört Parakeet auf diesem Rechner.
 
-**Warum:** Eine Aufnahme kommt von draußen: von einem Browser, einer App, einem Lautsprecher. Sie könnte riesig sein, eine erfundene Abtastrate tragen oder nur Stille, ein Klick oder die eigene Stimme des Spark sein. Feste Regeln fangen das ab, bevor die Grafikkarte rechnet und bevor ein Text als Frage zählt.
+**Warum:** Eine Aufnahme kommt von draußen: von einem Browser, einer App, einem Lautsprecher. Sie könnte riesig sein, nur Stille, ein Klick oder die eigene Stimme des Spark sein. Feste Regeln fangen das ab, bevor ein Text als Frage zählt; die Aufnahme geht nur an eine Adresse im Heimnetz.
 
 #### Ablauf
 
@@ -3334,212 +3231,180 @@ flowchart TD
   s1(["1. Aufnahme kommt an"])
   s2["2. Höchstens 50 MB"]
   s3["3. Nebenbei auf dem Prozessor"]
-  s4["4. An den ASR-Dienst"]
-  s5{{"5. Schlüssel und Größe in Ordnung?"}}
-  s6{{"6. Engine bereit?"}}
-  s7["7. Warten nach Vorrang"]
-  s8{{"8. Abtastrate erlaubt?"}}
-  s9["9. Erkennen"]
-  s10{{"10. Stille, Füllwort oder Echo?"}}
-  s11{{"11. Stimme erkannt?"}}
-  s12(["12. Text zurück"])
+  s4["4. Anfrage bauen"]
+  s5{{"5. Endpunkt da und erlaubt?"}}
+  s6{{"6. Notbetrieb?"}}
+  s7["7. Erkennen"]
+  s8{{"8. Stille, Füllwort oder Echo?"}}
+  s9{{"9. Stimme erkannt?"}}
+  s10(["10. Text zurück"])
   s1 --> s2
   s2 --> s3
   s3 --> s4
   s4 --> s5
   s5 -->|ja| s6
-  s6 -->|ja| s7
+  s6 -->|nein| s7
   s7 --> s8
-  s8 -->|ja| s9
-  s9 --> s10
-  s10 -->|nein| s11
-  s11 -->|nein| s12
+  s8 -->|nein| s9
+  s9 -->|nein| s10
   s2x(["Abgelehnt (413)"])
   s2 -->|größer| s2x
-  s5x(["Abgelehnt (401 oder 413)"])
+  s5x(["Nicht erreichbar (503)"])
   s5 -->|nein| s5x
-  s6x(["Nicht bereit (503)"])
-  s6 -->|nein| s6x
-  s7x(["Besetzt (503)"])
-  s7 -->|Schlange voll| s7x
-  s8x(["Abgelehnt (415)"])
-  s8 -->|nein| s8x
-  s10x(["Leerer Text, nicht als Frage"])
-  s10 -->|ja| s10x
-  s11x(["Name und ein Token des Profils gehen mit"])
-  s11 -->|ja| s11x
+  s6x(["Parakeet hört auf diesem Rechner"])
+  s6 -->|ja| s6x
+  s8x(["Leerer Text, nicht als Frage"])
+  s8 -->|ja| s8x
+  s9x(["Name und ein Token des Profils gehen mit"])
+  s9 -->|ja| s9x
 ```
 
 1. <a id="kn-asr-s1"></a>**Aufnahme kommt an**: Der Browser schickt die Aufnahme ans Panel. Jeder Anrufer darf nur so oft pro Minute (Profil 240), Gäste teilen sich 3 Plätze gleichzeitig.
-2. <a id="kn-asr-s2"></a>**Höchstens 50 MB**: read_audio liest die Aufnahme in Stücken und bricht bei 50 MB ab. Ein Weckwort darf nur ein angemeldetes Profil mitschicken; es geht dann als Hinweis an das Modell. Mit „Namen fürs Hören“ legt hoerwoerter.prompt die Namen der Profile, Kontakte, Räume und Geräte des Profils bei (höchstens 100, geteilte Lautsprecher nur Profilnamen). Spielt das Profil gerade den Dungeon-Master im Auto, stehen die Namen der Runde vorne (dungeon_auto.words), nie etwas aus ihrer verborgenen Wahrheit.
-3. <a id="kn-asr-s3"></a>**Nebenbei auf dem Prozessor**: Während die Grafikkarte erkennt, laufen auf dem Prozessor schon die Sprechererkennung (wenn an und ein Profil fragt), die Raum-Stimme, die Prüfung auf eine fremde Stimme und die Messung, wie viel der Aufnahme wirklich Stimme ist. Bei einer Sprechpause mit „Satzende am Tonfall“ fragt satzende.start nebenbei Smart Turn auf dem Modell-Rechner (asr_proxy.turn): während der Messung für eine Zahl, mit „Tonfall nutzen“ an jeder Pause für ein festes Wort an die Seite (satzende.verdict).
-4. <a id="kn-asr-s4"></a>**An den ASR-Dienst**: Das Panel schickt die Aufnahme mit dem API-Schlüssel an den Proxy. stufe.asr_level legt die Stufe des Profils bei, an einem geteilten Lautsprecher aber nicht. Nur das Panel kann eine Stufe setzen: mit dem Schlüssel aus vorrang-key und nur von dieser Maschine, sonst gilt normal. Eine Abschrift im Hintergrund (abschrift.py) schickt die Stufe hinten mit dem Schlüssel: sie wartet hinter jeder Person und zählt nicht als Sprache (common.signed_low), echte Sprache bricht sie ab.
-5. <a id="kn-asr-s5"></a>**Schlüssel und Größe in Ordnung?**: BodyLimit lehnt zu große Anfragen und solche ohne den richtigen Schlüssel ab, bevor etwas gelesen wird. Ohne eingetragenen Schlüssel darf nur diese Maschine selbst fragen.
-6. <a id="kn-asr-s6"></a>**Engine bereit?**: engine_status fragt /health der Engine. Antwortet sie nicht, liest der Proxy ihren Zustand und den der systemd-Einheit und nennt den Grund.
-7. <a id="kn-asr-s7"></a>**Warten nach Vorrang**: PrioGate lässt so viele Aufnahmen durch, wie die Engine gleichzeitig nimmt (engine_max_seqs). Die anderen warten nach Stufe, dann nach Ankunft. Wer wartet, rückt alle vier Sekunden eine Stufe auf; eine laufende Anfrage wird nie unterbrochen. Zustand → Modell-Rechner genau sieht je Anfrage nur Art, Stufe und Sekunden, nie die Aufnahme.
-8. <a id="kn-asr-s8"></a>**Abtastrate erlaubt?**: audio_rate_ok liest die Abtastrate aus dem Kopf der Datei (WAV, FLAC, Ogg, WebM) oder fragt ffprobe. Ein Kopf mit erfundener Rate würde beim Umrechnen den Speicher füllen.
-9. <a id="kn-asr-s9"></a>**Erkennen**: Mit Qwen3-ASR geht die Aufnahme an die vLLM-Engine, die nur auf dieser Maschine lauscht; nur prompt, temperature und stream reichen durch, dazu die Kontextwörter aus den Einstellungen. Mit Parakeet erkennt der Proxy selbst auf dem Prozessor, in Stücken von höchstens 90 Sekunden, die an einer leisen Stelle geschnitten werden. Im Notbetrieb mit Parakeet (Panel-Rechner, Modell-Rechner weg) führt common.model_url die Aufnahme zu speech-spark-notasr auf Port 31009, nur für den Rechner selbst: derselbe Proxy mit Parakeet, geladen bei der ersten Aufnahme, entladen nach 10 Minuten ohne eine.
-10. <a id="kn-asr-s10"></a>**Stille, Füllwort oder Echo?**: stille.check verwirft Text aus fast stummen Aufnahmen, ein einzelnes „Ja“ oder „Okay“ mit zu wenig Stimme und die zurückgelesene Namensliste von „Namen fürs Hören“ (stille.context_echo, ab 3 Namen der Liste). Für Profile prüft echo.check, ob der Text die eigene Stimme des Spark von einem anderen Gerät ist, und fremdstimme, ob ein von selbst geöffnetes Mikrofon eine fremde Stimme hörte.
-11. <a id="kn-asr-s11"></a>**Stimme erkannt?**: speakers.identify vergleicht die Aufnahme mit jedem eingelernten Stimmabdruck. Nur ein klarer Treffer (über der Schwelle der gewählten Strenge und deutlich vor dem Zweiten) zählt. Live zeigt nur „Stimme erkannt“, nie wessen.
-12. <a id="kn-asr-s12"></a>**Text zurück**: Der Text geht an das Gerät, das daraus die Frage an den Chat macht. Bei einem Fehler bekommt ein Gast nur einen festen Code, nie den Text des Dienstes.
+2. <a id="kn-asr-s2"></a>**Höchstens 50 MB**: read_audio liest die Aufnahme in Stücken und bricht bei 50 MB ab. Ein Weckwort darf nur ein angemeldetes Profil mitschicken. Mit „Namen fürs Hören“ legt hoerwoerter.prompt die Namen der Profile, Kontakte, Räume und Geräte bei (höchstens 100, geteilte Lautsprecher nur Profilnamen); spielt das Profil den Dungeon-Master im Auto, stehen die Namen der Runde vorne.
+3. <a id="kn-asr-s3"></a>**Nebenbei auf dem Prozessor**: Während der Endpunkt erkennt, laufen auf diesem Rechner schon die Sprechererkennung (wenn an und ein Profil fragt), die Prüfung auf eine fremde Stimme und die Messung, wie viel der Aufnahme wirklich Stimme ist. Bei einer Sprechpause mit „Satzende am Tonfall“ hört satzende.start nebenbei Smart Turn im Panel (smartturn.predict, ein kleines Modell auf dem Prozessor).
+4. <a id="kn-asr-s4"></a>**Anfrage bauen**: sprachweg.asr_form setzt Modell, Sprache als ISO-Kürzel, Format und die Kontextwörter als prompt; nichts anderes geht mit.
+5. <a id="kn-asr-s5"></a>**Endpunkt da und erlaubt?**: sprachweg.asr_url holt die Adresse über endpunkte.url: nur eine eingetragene Adresse im Heimnetz, die netguard bei jeder Nutzung erlaubt; ist der Hauptendpunkt weg, der Ersatz. endpunkte.kopf legt den Schlüssel bei; die Stufe des Profils (stufe.asr_level) geht nur an den eigenen Notbetrieb, nie ins Netz.
+6. <a id="kn-asr-s6"></a>**Notbetrieb?**: notbetrieb.hoert ist wahr, wenn „Notbetrieb mit Parakeet“ an ist und der Endpunkt fehlt oder seit einer Weile nicht antwortet. Dann geht die Aufnahme an 127.0.0.1:31009 auf diesem Rechner.
+7. <a id="kn-asr-s7"></a>**Erkennen**: Der Endpunkt gibt den Text zurück. Im Notbetrieb nimmt asr_proxy.transcriptions nur Anfragen dieses Rechners an, prüft die Abtastrate (common.audio_rate_ok), lässt nach Stufe warten (common.PrioGate) und erkennt mit Parakeet in Stücken (parakeet.split), höchstens 120 Minuten Ton; nach 10 Minuten ohne Aufnahme gibt Parakeet den Speicher zurück.
+8. <a id="kn-asr-s8"></a>**Stille, Füllwort oder Echo?**: stille.check verwirft Text aus fast stummen Aufnahmen, ein einzelnes „Ja“ mit zu wenig Stimme und die zurückgelesene Namensliste (ab 3 Namen). Für Profile prüft echo.check, ob der Text die eigene Stimme des Spark von einem anderen Gerät ist.
+9. <a id="kn-asr-s9"></a>**Stimme erkannt?**: speakers.identify vergleicht die Aufnahme mit jedem eingelernten Stimmabdruck; nur ein klarer Treffer zählt. Live zeigt nur „Stimme erkannt“, nie wessen.
+10. <a id="kn-asr-s10"></a>**Text zurück**: Der Text geht an das Gerät, das daraus die Frage an den Chat macht. Bei einem Fehler bekommt ein Gast nur einen festen Code, nie den Text des Endpunkts.
 
-**Beispiele:** Frage im Browser, Profil: Text mit erkannter Stimme zurück. · Klick nach der Antwort: Verworfen: zu wenig Stimme, keine Frage. · Datei mit erfundener Abtastrate: Abgelehnt, bevor die Engine sie sieht. · Engine lädt noch: Abgelehnt mit dem Grund, das Gerät sagt Bescheid.
+**Beispiele:** Frage im Browser, Profil: Text mit erkannter Stimme zurück. · Klick nach der Antwort: Verworfen: zu wenig Stimme, keine Frage. · Endpunkt weg, Notbetrieb an: Parakeet hört, der Text kommt trotzdem.
 
 #### Zahlen (aus dem Code)
 
 - **50 MB** größte Aufnahme am Panel ([Schritt 2](#kn-asr-s2))
-- **8000–192000** erlaubte Abtastrate in Hz ([Schritt 8](#kn-asr-s8))
 - **240** Aufnahmen pro Minute und Profil ([Schritt 1](#kn-asr-s1))
 - **3** Gäste gleichzeitig ([Schritt 1](#kn-asr-s1))
-- **0.75** Schwelle der Sprechererkennung bei normaler Strenge ([Schritt 11](#kn-asr-s11))
-- **120** Minuten Ton liest Parakeet höchstens ([Schritt 9](#kn-asr-s9))
-- **31009** Port von Parakeet im Notbetrieb, nur 127.0.0.1 ([Schritt 9](#kn-asr-s9))
-- **10** Minuten ohne Aufnahme, dann entlädt Parakeet im Notbetrieb ([Schritt 9](#kn-asr-s9))
+- **0.75** Schwelle der Sprechererkennung bei normaler Strenge ([Schritt 9](#kn-asr-s9))
+- **120** Minuten Ton liest Parakeet höchstens ([Schritt 7](#kn-asr-s7))
+- **31009** Port von Parakeet im Notbetrieb, nur 127.0.0.1 ([Schritt 6](#kn-asr-s6))
+- **10** Minuten ohne Aufnahme, dann entlädt Parakeet ([Schritt 7](#kn-asr-s7))
 
 #### Einstellen
 
-- Einstellungen → Spracherkennung: Qwen3-ASR auf der Grafikkarte oder Parakeet auf dem Prozessor, Sprache und Kontextwörter.
+- Einstellungen → Endpunkte: Spracherkennung (Adresse im Heimnetz, Schlüssel, Modell, Ersatz).
+- Einstellungen → Spracherkennung: Sprache und Kontextwörter; Funktionen → Notbetrieb mit Parakeet.
 - Funktionen → Sprechererkennung: Profile an der Stimme erkennen und wie streng (Standard aus).
 
 #### Was du siehst
 
 - Zustand → Verbrauch: gehörte Sekunden je Tag, Aufgabe und Profil.
-- Zustand → Überblick: Zustand der Engine, Anfragen, Fehler, mittlere Dauer und die Warteschlange.
-- Zustand → Logs → Anfragen: wie lange eine Aufnahme gewartet hat und wie viele sie überholt hat.
+- Einstellungen → Endpunkte: ob der Endpunkt antwortet und wie schnell.
 
 #### Im Code
 
-- `app/panel/admin.py` `test_asr`: Ratenlimit und Plätze für Gäste; bei angehaltener Antwort die Entscheidung aus zwischenruf.py ([Schritt 1](#kn-asr-s1))
+- `app/panel/admin.py` `test_asr`: Ratenlimit und Plätze für Gäste ([Schritt 1](#kn-asr-s1))
 - `app/panel/admin.py` `_test_asr`: der Weg im Panel: lesen, nebenbei prüfen, weiterreichen ([Schritt 2](#kn-asr-s2), [Schritt 4](#kn-asr-s4))
-- `app/panel/stufe.py` `asr_level`: Stufe des Profils, nicht am geteilten Lautsprecher ([Schritt 4](#kn-asr-s4))
-- `app/common.py` `BodyLimit`: Größe und Schlüssel vor dem Lesen ([Schritt 5](#kn-asr-s5))
+- `app/panel/sprachweg.py` `asr_form`: nur OpenAI-Felder ([Schritt 4](#kn-asr-s4))
+- `app/panel/sprachweg.py` `asr_url`: Adresse der Spracherkennung ([Schritt 5](#kn-asr-s5))
+- `app/panel/sprachweg.py` `asr_kopf`: Schlüssel, Stufe nur lokal ([Schritt 5](#kn-asr-s5))
+- `app/panel/endpunkte.py` `url`: eingetragen, Heimnetz, Wächter, Ersatz ([Schritt 5](#kn-asr-s5))
+- `app/panel/endpunkte.py` `kopf`: Schlüssel und Stufe nur für den eigenen Notbetrieb ([Schritt 5](#kn-asr-s5))
+- `app/panel/notbetrieb.py` `hoert`: Hört Parakeet jetzt? ([Schritt 6](#kn-asr-s6))
+- `app/asr_proxy.py` `transcriptions`: Parakeet im Notbetrieb ([Schritt 7](#kn-asr-s7))
+- `app/common.py` `audio_rate_ok`: Abtastrate aus dem Dateikopf ([Schritt 7](#kn-asr-s7))
 - `app/common.py` `PrioGate`: Warten nach Vorrang ([Schritt 7](#kn-asr-s7))
-- `app/common.py` `audio_rate_ok`: Abtastrate aus dem Dateikopf ([Schritt 8](#kn-asr-s8))
-- `app/asr_proxy.py` `transcriptions`: der Proxy vor der Engine ([Schritt 4](#kn-asr-s4))
-- `app/asr_proxy.py` `engine_status`: bereit, lädt, Fehler oder aus ([Schritt 6](#kn-asr-s6))
-- `app/asr_proxy.py` `turn`: Smart Turn: wie fertig das Ende klingt, 0 bis 1 ([Schritt 3](#kn-asr-s3))
+- `app/parakeet.py` `split`: Stücke an leisen Stellen ([Schritt 7](#kn-asr-s7))
 - `app/panel/satzende.py` `start`: Pause messen, nur Zahlen ([Schritt 3](#kn-asr-s3))
-- `app/parakeet.py` `Recognizer`: Parakeet auf dem Prozessor ([Schritt 9](#kn-asr-s9))
-- `app/panel/stille.py` `check`: Stille und Füllwörter ([Schritt 10](#kn-asr-s10))
-- `app/panel/echo.py` `check`: die eigene Stimme des Spark ([Schritt 10](#kn-asr-s10))
-- `app/panel/speakers.py` `identify`: wessen Stimme, nur bei klarem Treffer ([Schritt 11](#kn-asr-s11))
+- `app/smartturn.py` `predict`: Smart Turn im Panel ([Schritt 3](#kn-asr-s3))
+- `app/panel/stille.py` `check`: Stille und Füllwörter ([Schritt 8](#kn-asr-s8))
+- `app/panel/echo.py` `check`: die eigene Stimme des Spark ([Schritt 8](#kn-asr-s8))
+- `app/panel/speakers.py` `identify`: wessen Stimme, nur bei klarem Treffer ([Schritt 9](#kn-asr-s9))
 
-Selbsttests: `test_units`, `test_hardening`, `test_stufe`, `test_stille`, `test_echo`, `test_stimmabdruck`
+Selbsttests: `test_units`, `test_stufe`, `test_stille`, `test_echo`, `test_stimmabdruck`, `test_notbetrieb`
 
 ### Sprachausgabe
 
-Die Sprachausgabe macht aus Text Ton. Der TTS-Dienst nimmt einen Satz an, räumt ihn auf, verdeckt Geheimnisse, wählt Sprache und Stimme und gibt ihn an die Engine (Qwen3-TTS über vllm-omni), die nur auf dieser Maschine lauscht. Der Ton kommt gestreamt zurück.
+Die Sprachausgabe macht aus Text Ton. Das Panel bereitet jeden Satz selbst vor (Markdown weg, Geheimnisse verdeckt, Aussprache, Zahlen als Wörter), wählt eine Stimme, die der Endpunkt anbietet, und schickt ihn an den Endpunkt für Sprachausgabe (Einstellungen → Endpunkte, OpenAI /v1/audio/speech). Der Ton kommt gestreamt zurück. Fehlt der Endpunkt, spricht die Pi-Stimme.
 
-**Warum:** Ein Lautsprecher im Raum sagt alles laut, was er bekommt. Passwörter und Codes dürfen dort nie gesprochen werden, und Zeichen wie Sternchen, Links oder Emojis klingen falsch. Deshalb laufen feste Regeln auf jedem Satz, egal woher er kommt: Chat, Lautsprecher, Telegram, Erinnerungen.
+**Warum:** Ein Lautsprecher im Raum sagt alles laut, was er bekommt. Passwörter und Codes dürfen dort nie gesprochen werden, und Zeichen wie Sternchen, Links oder Emojis klingen falsch. Ein Endpunkt im Heimnetz prüft nichts davon, deshalb laufen feste Regeln im Panel auf jedem Satz, egal woher er kommt.
 
 #### Ablauf
 
 ```mermaid
 flowchart TD
   s1(["1. Satz zum Sprechen"])
-  s2{{"2. Schlüssel und Größe in Ordnung?"}}
-  s3{{"3. Text gültig?"}}
-  s4{{"4. Engine bereit?"}}
-  s5["5. Markdown weg, Geheimnisse verdeckt"]
-  s6["6. Text bereinigen"]
-  s7["7. Sprache, Aussprache, Zahlen"]
-  s8["8. Stimme wählen"]
-  s9{{"9. Gestreamt mit anderem Tempo?"}}
-  s10["10. Warten nach Vorrang"]
-  s11["11. Engine spricht"]
-  s12(["12. Ton zurück"])
+  s2{{"2. Etwas zu sagen?"}}
+  s3["3. Markdown weg, Geheimnisse verdeckt"]
+  s4["4. Aussprache und Zahlen"]
+  s5["5. Anfrage bauen"]
+  s6{{"6. Endpunkt da und erlaubt?"}}
+  s7{{"7. Pi-Stimme?"}}
+  s8(["8. Ton zurück"])
   s1 --> s2
   s2 -->|ja| s3
-  s3 -->|ja| s4
-  s4 -->|ja| s5
+  s3 --> s4
+  s4 --> s5
   s5 --> s6
-  s6 --> s7
-  s7 --> s8
-  s8 --> s9
-  s9 -->|nein| s10
-  s10 --> s11
-  s11 --> s12
-  s2x(["Abgelehnt (401 oder 413)"])
+  s6 -->|ja| s7
+  s7 -->|nein| s8
+  s2x(["Übersprungen"])
   s2 -->|nein| s2x
-  s3x(["Abgelehnt (400)"])
-  s3 -->|nein| s3x
-  s4x(["Nicht bereit (503)"])
-  s4 -->|nein| s4x
-  s6x(["Abgelehnt (400)"])
-  s6 -->|nichts übrig| s6x
-  s9x(["Der Proxy streckt den Ton selbst"])
-  s9 -->|ja| s9x
-  s10x(["Besetzt (503)"])
-  s10 -->|Schlange voll| s10x
+  s6x(["Antwort nur als Text"])
+  s6 -->|nein| s6x
+  s7x(["Die Pi-Stimme spricht"])
+  s7 -->|ja| s7x
 ```
 
-1. <a id="kn-tts-s1"></a>**Satz zum Sprechen**: Das Panel schickt jeden Satz einer Antwort mit dem API-Schlüssel und der Stufe des Profils an den TTS-Dienst. Andere Programme dürfen das mit dem API-Schlüssel auch. Teile, die das Panel selbst sprechen lässt (Vorlesen im Dungeon, Zeilen eines Hörstücks), gehen über den einen Helfer tonteile.sprich; ein Hörstück im Hintergrund mit der Stufe hinten und dem Schlüssel, so zählt es nie als Sprache (common.signed_low) und wartet hinter jeder Person; es nennt die Sprache seines Drehbuchs (German oder English). Ein Hörstück als Diskussion gibt mit art den festen englischen Zusatz des Panels für die Sprechweise mit (bei VoiceDesign an der Beschreibung, sonst als instructions); ohne art bleibt jeder Aufruf genau wie bisher.
-2. <a id="kn-tts-s2"></a>**Schlüssel und Größe in Ordnung?**: BodyLimit lehnt zu große Anfragen und solche ohne den richtigen Schlüssel ab, bevor etwas gelesen wird.
-3. <a id="kn-tts-s3"></a>**Text gültig?**: Der Text darf nicht leer sein und höchstens 20000 Zeichen haben. Eine Vorlage-Stimme nimmt check_reference nur als eingebettete data:audio-Adresse an, nie als Link: die Engine würde einen Link sonst selbst aus dem Heimnetz holen.
-4. <a id="kn-tts-s4"></a>**Engine bereit?**: Eine VoiceDesign-Anfrage geht an die zweite Engine, wenn sie eingeschaltet ist; eine gestaltete Stimme (sd-…, eigen-…, Eigene Stimmen gestalten) an die Engine „Eigene Stimmen“ (Base, eigene_rolle), läuft die nicht, spricht die Standardstimme der Haupt-Engine; alles andere an die Haupt-Engine. engine_status fragt deren /health und nennt sonst den Grund. VoiceDesign lädt nur bei Bedarf (tts.voicedesign_leerlauf_min): design_bereit startet die gestoppte Einheit einmal und antwortet „loading“ mit Retry-After (auch nach einem früheren „blocked“ oder „error“, wenn die Einheit nicht läuft, höchstens alle DESIGN_START_S), design_leerlauf stoppt sie nach den Minuten ohne Anfrage.
-5. <a id="kn-tts-s5"></a>**Markdown weg, Geheimnisse verdeckt**: speech_markdown nimmt die Zeichen der Formatierung heraus, dann ersetzt hide_secrets Passwörter, Codewörter, Einmal-Codes, Schlüssel und Cookie-Werte („SID=…;“) durch „nur schriftlich sichtbar“. Das läuft auf jeder Anfrage, auch wenn „Text bereinigen“ aus ist; die geschriebene Antwort behält den Wert.
-6. <a id="kn-tts-s6"></a>**Text bereinigen**: clean_text nimmt Emojis, „haha“, *lacht*, Codeblöcke und Links heraus, beruhigt auf Wunsch Ausrufe und setzt ans Zeilenende einen Punkt, damit die Stimme absetzt. Bleibt nichts übrig, kommt keine Anfrage an die Engine.
-7. <a id="kn-tts-s7"></a>**Sprache, Aussprache, Zahlen**: Steht die Sprache auf Auto, rät guess_language an häufigen Wörtern Deutsch oder Englisch, damit ein einzelnes englisches Wort nicht den Ton der ganzen Antwort ändert. Dann gilt die eigene Aussprache-Liste, danach schreibt speak_abbreviations Abkürzungen aus („z. B.“, „ca.“, „€/Monat“) und speak_numbers Datum, Uhrzeit, Geld, Zahlen und Einheiten (km/h, kWh, kg, GB …).
-8. <a id="kn-tts-s8"></a>**Stimme wählen**: Temperatur, top_p und ein fester Seed aus den Einstellungen halten die Stimme von Satz zu Satz gleich. Ein Base-Modell spricht mit einer geklonten Stimme aus voices/ (apply_clone); ein unbekannter Name fällt auf die Standardstimme zurück. Mit „Referenz der eigenen Stimme kürzen“ (tts.ref_max_s) nimmt es statt einer langen Aufnahme ein Stück davon: kurzref.cut_at schneidet einmal an der leisesten Stelle vor der Grenze, die Spracherkennung schreibt das Stück auf, kurzref.keep_words behält davon die Wörter des eigenen Textes (mindestens 70 % gleich, sonst bleibt die ganze Aufnahme). Bis das Stück fertig ist, gilt die ganze Aufnahme. Die Proben der gestalteten Stimmen legt stimmablage.ablegen dort ab, nur als schlichte WAV mit festem Namen (sd-…, eigen-…).
-9. <a id="kn-tts-s9"></a>**Gestreamt mit anderem Tempo?**: vllm-omni nimmt beim Streamen kein Tempo an. Dann streckt tempo.Stretcher den Ton Stück für Stück selbst (WSOLA, die Tonhöhe bleibt).
-10. <a id="kn-tts-s10"></a>**Warten nach Vorrang**: PrioGate lässt so viele Sätze durch, wie die Engine gleichzeitig nimmt (engine_max_seqs, ab Werk 4); die anderen warten nach Stufe, dann nach Ankunft. Innerhalb einer Stufe geht der erste Satz einer Antwort bis zu 2 s vor Folgesätzen, die das Panel mit X-Spark-Folgesatz schickt, solange beim Hörer noch Ton wartet. Zustand → Modell-Rechner genau sieht je Satz nur Art, Stufe und Sekunden, nie den Text.
-11. <a id="kn-tts-s11"></a>**Engine spricht**: Die Engine erzeugt den Ton. Gestreamt kommt er als Stücke zurück; das erste Stück ist absichtlich klein (initial_chunk_frames), damit der Ton schnell beginnt, auch wenn mehrere Anfragen laufen. Für das erste Stück einer Antwort darf das Panel einen noch kleineren Block erbitten (initial_codec_chunk_frames, chat.FIRST_FRAMES); der Proxy nimmt ihn nur als ganze Zahl von 1 bis zur Einstellung, höchstens 25. „Mehrere Stimmen gleichzeitig“ (tts.engine_decode_batch) bündelt im Decoder bis zu 2 oder 4 Stimmen mit CUDA-Graphen, „Gleichen Anfang merken“ (tts.engine_prefix_cache) lässt die Engine den gleichen Anfang der Sätze einer Stimme wiederverwenden, „Blöcke selbst anpassen“ (tts.engine_chunk_adaptive) lässt vllm-omni die Blockgrößen nach Auslastung wählen. Bündeln steht ab Werk auf 4, die anderen beiden auf aus.
-12. <a id="kn-tts-s12"></a>**Ton zurück**: Der Proxy reicht den Ton unverändert weiter und zählt nur Dauer, Länge und Fehler für das Monitoring, nie den Text.
+1. <a id="kn-tts-s1"></a>**Satz zum Sprechen**: Jeder Satz einer Antwort, eine Erinnerung oder ein Teil, den das Panel selbst sprechen lässt (tonteile.sprich: Vorlesen im Dungeon, Zeilen eines Hörstücks), geht denselben einen Weg.
+2. <a id="kn-tts-s2"></a>**Etwas zu sagen?**: Ein Stück aus „---“, einem Emoji oder einem Link geht gar nicht erst hinaus.
+3. <a id="kn-tts-s3"></a>**Markdown weg, Geheimnisse verdeckt**: sprachweg.text nimmt Markdown-Zeichen heraus (textnorm.speech_markdown), verdeckt Passwörter und Codes (textnorm.hide_secrets) und räumt den Text auf (textnorm.clean_text).
+4. <a id="kn-tts-s4"></a>**Aussprache und Zahlen**: Die Aussprache-Liste gilt zuerst, dann werden Abkürzungen und Zahlen in der erkannten Sprache (textnorm.guess_language) ausgeschrieben (textnorm.speak_numbers, Arten 4).
+5. <a id="kn-tts-s5"></a>**Anfrage bauen**: sprachweg.tts_body setzt Modell, Text, Format, Tempo und Stimme. Die Stimme ist immer ein Name, den der Endpunkt anbietet (endpunkte.stimme_fuer); jeder andere Wunsch spricht mit der Standardstimme.
+6. <a id="kn-tts-s6"></a>**Endpunkt da und erlaubt?**: sprachweg.tts_url holt die Adresse über endpunkte.url: eingetragen, im Heimnetz, von netguard bei jeder Nutzung erlaubt; ist der Hauptendpunkt weg, der Ersatz. endpunkte.kopf legt den Schlüssel bei, die Stufe nur für den eigenen Notbetrieb.
+7. <a id="kn-tts-s7"></a>**Pi-Stimme?**: notbetrieb.spricht ist wahr, wenn die Pi-Stimme an ist und der Endpunkt fehlt oder nicht antwortet. Dann spricht Piper auf diesem Rechner (127.0.0.1:31022) und gibt den Speicher nach 10 Minuten ohne Satz zurück.
+8. <a id="kn-tts-s8"></a>**Ton zurück**: sprachweg.events liest die Antwort als Server-Sent Events oder als rohe PCM-Bytes, beides gleich; der Ton geht als ein Strom mit dem Text zum Gerät.
 
-**Beispiele:** Antwortsatz im Chat: Gesprochen, gestreamt, mit fester Stimme. · Passwort in der Antwort: Gesprochen wird „nur schriftlich sichtbar“, geschrieben bleibt der Wert. · Nur ein Emoji: Nichts zu sagen, nichts geht an die Engine. · Schneller sprechen: Der Proxy streckt den gestreamten Ton.
+**Beispiele:** Satz einer Antwort: Gesprochen vom Endpunkt. · Nur ein Link: Nichts gesprochen. · Endpunkt weg, Pi-Stimme an: Die Pi-Stimme spricht.
 
 #### Zahlen (aus dem Code)
 
-- **20000** Zeichen pro Anfrage höchstens ([Schritt 3](#kn-tts-s3))
-- **„nur schriftlich sichtbar“** sagt die Stimme statt eines Geheimnisses ([Schritt 5](#kn-tts-s5))
-- **4** Arten, Zahlen vorzulesen ([Schritt 7](#kn-tts-s7))
-- **3.0 s** bleiben von einer gekürzten Referenz mindestens ([Schritt 8](#kn-tts-s8))
-- **2.0 s** länger als die Grenze, erst dann wird gekürzt ([Schritt 8](#kn-tts-s8))
+- **4** Arten, Zahlen zu sprechen ([Schritt 4](#kn-tts-s4))
+- **24000** Hz des gestreamten Tons ([Schritt 8](#kn-tts-s8))
+- **31022** Port der Pi-Stimme, nur 127.0.0.1 ([Schritt 7](#kn-tts-s7))
+- **10** Minuten ohne Satz, dann entlädt die Pi-Stimme ([Schritt 7](#kn-tts-s7))
 
 #### Einstellen
 
-- Einstellungen → Sprachausgabe: Modell, Standardstimme, Sprache, Text bereinigen, Zahlen vorlesen und die eigene Aussprache-Liste.
-- Einstellungen → Stimmen: eigene Stimmen aufnehmen, anhören und sichern (für ein Base-Modell).
-- Einstellungen → Sprachausgabe → Erweitert: „Referenz der eigenen Stimme kürzen“ (aus), „Mehrere Stimmen gleichzeitig“ (bis zu 4), „Gleichen Anfang merken“ (aus) und „Blöcke selbst anpassen“ (aus); vorher und nachher Zustand → Prüfen → Leistung messen.
+- Einstellungen → Endpunkte: Sprachausgabe (Adresse, Schlüssel, Modell, Standardstimme, Ersatz).
+- Einstellungen → Sprachausgabe: Aussprache, Zahlen, Text aufräumen; Funktionen → Pi-Stimme.
+- Ich → Gespräch: Stimme (ein Name des Endpunkts) und Tempo.
 
 #### Was du siehst
 
-- Zustand → Verbrauch: gesprochene Sekunden je Tag, Aufgabe und Profil.
-- Zustand → Überblick: Zustand der Engines, Anfragen, Fehler, Zeit bis zum ersten Ton und die Warteschlange.
+- Zustand → Verbrauch: gesprochene Zeichen je Tag, Aufgabe und Profil.
+- Einstellungen → Endpunkte: ob der Endpunkt antwortet, wie schnell und welche Stimmen er hat.
 
 #### Im Code
 
-- `app/tts_proxy.py` `speech`: der Weg eines Satzes durch den Proxy ([Schritt 1](#kn-tts-s1))
-- `app/panel/tonteile.py` `sprich`: der eine Helfer, mit dem das Panel selbst einen Teil sprechen lässt ([Schritt 1](#kn-tts-s1))
-- `app/tts_proxy.py` `check_reference`: Vorlage nur eingebettet ([Schritt 8](#kn-tts-s8))
-- `app/tts_proxy.py` `engine_status`: bereit, lädt, Fehler oder aus ([Schritt 4](#kn-tts-s4))
-- `app/tts_proxy.py` `apply_clone`: geklonte Stimme aus voices/ ([Schritt 8](#kn-tts-s8))
-- `app/textnorm.py` `speech_markdown`: Markdown-Zeichen weg ([Schritt 5](#kn-tts-s5))
-- `app/textnorm.py` `hide_secrets`: Geheimnisse nie sprechen ([Schritt 5](#kn-tts-s5))
-- `app/textnorm.py` `clean_text`: Emojis, Lachen, Links, Code ([Schritt 6](#kn-tts-s6))
-- `app/textnorm.py` `guess_language`: Deutsch oder Englisch raten ([Schritt 7](#kn-tts-s7))
-- `app/textnorm.py` `speak_numbers`: Zahlen ausschreiben ([Schritt 7](#kn-tts-s7))
-- `app/tempo.py` `Stretcher`: Tempo beim Streamen ([Schritt 9](#kn-tts-s9))
-- `app/tts_proxy.py` `shorten`: Referenz einmal kürzen ([Schritt 8](#kn-tts-s8))
-- `app/kurzref.py` `cut_at`: leiseste Stelle vor der Grenze ([Schritt 8](#kn-tts-s8))
-- `app/kurzref.py` `keep_words`: Wörter des eigenen Textes behalten ([Schritt 8](#kn-tts-s8))
-- `app/common.py` `PrioGate`: Warten nach Vorrang ([Schritt 10](#kn-tts-s10))
-- `app/tts_proxy.py` `eigene_rolle`: gestaltete Stimme an die Engine „Eigene Stimmen“ ([Schritt 4](#kn-tts-s4))
-- `app/tts_proxy.py` `design_bereit`: VoiceDesign bei Bedarf starten ([Schritt 4](#kn-tts-s4))
-- `app/tts_proxy.py` `design_leerlauf`: VoiceDesign nach Leerlauf stoppen ([Schritt 4](#kn-tts-s4))
-- `app/stimmablage.py` `ablegen`: Probe einer gestalteten Stimme ablegen ([Schritt 8](#kn-tts-s8))
+- `app/panel/tonteile.py` `sprich`: Teile, die das Panel selbst sprechen lässt ([Schritt 1](#kn-tts-s1))
+- `app/panel/sprachweg.py` `text`: Text vorbereiten ([Schritt 3](#kn-tts-s3), [Schritt 4](#kn-tts-s4))
+- `app/textnorm.py` `speech_markdown`: Markdown-Zeichen heraus ([Schritt 3](#kn-tts-s3))
+- `app/textnorm.py` `hide_secrets`: Geheimnisse verdecken ([Schritt 3](#kn-tts-s3))
+- `app/textnorm.py` `clean_text`: Text aufräumen ([Schritt 3](#kn-tts-s3))
+- `app/textnorm.py` `guess_language`: Sprache erkennen ([Schritt 4](#kn-tts-s4))
+- `app/textnorm.py` `speak_numbers`: Zahlen als Wörter ([Schritt 4](#kn-tts-s4))
+- `app/panel/sprachweg.py` `tts_body`: nur OpenAI-Felder ([Schritt 5](#kn-tts-s5))
+- `app/panel/endpunkte.py` `stimme_fuer`: nur Stimmen des Endpunkts ([Schritt 5](#kn-tts-s5))
+- `app/panel/sprachweg.py` `tts_url`: Adresse der Sprachausgabe ([Schritt 6](#kn-tts-s6))
+- `app/panel/endpunkte.py` `url`: eingetragen, Heimnetz, Wächter, Ersatz ([Schritt 6](#kn-tts-s6))
+- `app/panel/endpunkte.py` `kopf`: Schlüssel, Stufe nur lokal ([Schritt 6](#kn-tts-s6))
+- `app/panel/notbetrieb.py` `spricht`: Spricht die Pi-Stimme jetzt? ([Schritt 7](#kn-tts-s7))
+- `app/panel/sprachweg.py` `events`: SSE oder rohe Bytes lesen ([Schritt 8](#kn-tts-s8))
 
-Selbsttests: `test_units`, `test_markdown`, `test_hardening`, `test_stufe`, `test_tempo`, `test_kurzref`, `test_stimmdesign`
+Selbsttests: `test_units`, `test_pistimme`, `test_notbetrieb`, `test_stufe`
 
 ### Bilder und Musik
 
-Bilder malen macht aus einem Wunsch ein Bild, auf dem Spark selbst. Das Panel prüft den Wunsch mit festen Regeln und gibt ihn an den Bild-Dienst, der nur auf dieser Maschine lauscht. Der lädt FLUX.2 klein erst beim ersten Bild, prüft das fertige Bild und gibt den Speicher nach einer Ruhezeit frei.
+Bilder malen macht aus einem Wunsch ein Bild. Das Panel prüft den Wunsch mit festen Regeln und gibt ihn an den Bild-Endpunkt (Einstellungen → Endpunkte, OpenAI /v1/images). Jedes Bild, das zurückkommt, prüft und kennzeichnet dieser Rechner selbst (bildpruefung.py), bevor es abgelegt wird.
 
-Musik machen läuft daneben genauso: aus einem Wunsch unter Ich → Musik oder musik_machen im Gespräch wird ein Lied (ohne Angabe instrumental, 2 Minuten). Der Musik-Dienst auf :31004 lädt ACE-Step 1.5 nur für ein Lied, im Modell, das der Admin gewählt hat, und gibt den Speicher nach einer Ruhezeit frei; „Musik testen“ misst jedes installierte Modell. Beide Dienste teilen die Engine bei Bedarf aus bedarf.py. Musik bearbeiten macht aus einem eigenen Lied eine neue Fassung (Abschnitt neu, verlängern, Musikrichtung, Remix, neuer Text) mit demselben Modell; Schneiden, Tempo und Tonart macht der Musik-Dienst sofort mit ffmpeg, ohne Modell. Eigene Dateien nur mit dem Rechte-Haken.
+Musik machen läuft daneben genauso: aus einem Wunsch unter Ich → Musik oder musik_machen im Gespräch wird ein Lied. Es geht an den Musik-Endpunkt mit dem bisherigen eigenen Protokoll (/v1/musik); den Dienst dafür liefert der Spark nicht mehr mit. Musik bearbeiten macht aus einem eigenen Lied eine neue Fassung; Schneiden, Tempo und Tonart macht der Endpunkt mit festen Werten. Eigene Dateien nur mit dem Rechte-Haken.
 
-Immer nur eins der beiden Modelle ist geladen (Dominik 2026-10-18): Bilder und Lieder stehen in einer Warteschlange im Panel (schwer.py); wer hinter anderen wartet, hört Platz und ungefähre Dauer.
+Bilder und Lieder stehen in einer Warteschlange im Panel (schwer.py): immer nur ein schwerer Auftrag zur Zeit; wer hinter anderen wartet, hört Platz und ungefähre Dauer.
 
-**Warum:** Ein Bildmodell kann alles malen, auch Nacktes, Gewalt oder echte Menschen. Darüber entscheidet nie das Sprachmodell, sondern feste Regeln vor und nach dem Malen. Und das Modell braucht viel gemeinsamen Speicher: es darf das Sprachmodell und die Stimme nie verdrängen.
+**Warum:** Ein Bildmodell kann alles malen, auch Nacktes, Gewalt oder echte Menschen, und ein Endpunkt im Heimnetz prüft nichts davon. Darüber entscheidet nie das Sprachmodell, sondern feste Regeln vor dem Malen und die eigene Bildprüfung danach.
 
 #### Ablauf
 
@@ -3550,7 +3415,7 @@ flowchart TD
   s3{{"3. Wunsch erlaubt?"}}
   s4{{"4. Innerhalb der Grenzen?"}}
   s5["5. Warten auf Pause und Platz"]
-  s6{{"6. Modell geladen?"}}
+  s6{{"6. Endpunkt da?"}}
   s7["7. Malen"]
   s8{{"8. Bild unbedenklich?"}}
   s9["9. Als KI-Bild kennzeichnen"]
@@ -3570,7 +3435,7 @@ flowchart TD
   s3 -->|nein| s3x
   s4x(["Abgelehnt mit Grund"])
   s4 -->|nein| s4x
-  s6x(["Zu lange zu wenig Speicher, abgesagt"])
+  s6x(["Fester Satz, nichts gemalt"])
   s6 -->|nein| s6x
   s8x(["Verworfen, nichts gespeichert"])
   s8 -->|nein| s8x
@@ -3580,39 +3445,35 @@ flowchart TD
 2. <a id="kn-bild-s2"></a>**Funktion frei?**: features.allowed fragt die Freigabe: der Admin hat Bilder malen eingeschaltet und dieses Profil nicht gesperrt. Gäste bekommen das Werkzeug nie; nach fremdem Text und bei Notaus Stufe 2 ist es gesperrt.
 3. <a id="kn-bild-s3"></a>**Wunsch erlaubt?**: bilder.refuse_text prüft Wunsch und Prompt gegen eine feste Wortliste (nichts Sexuelles, keine Gewalt, keine Hasssymbole) und gegen die Namen der Profile und Kontakte. Für Lieder prüft musik.refuse_text Wunsch, Beschreibung und Liedtext gegen die Wortliste und Geheimnisse, Wunsch und Beschreibung auf „im Stil von“ einem Künstler (im Gespräch mit festem Hinweis, die Beschreibung ohne Namen neu zu schicken); Namen gehen. „Text schreiben“ (musik.write_lyrics) lässt das Sprachmodell den Liedtext aus der Beschreibung schreiben und Künstlernamen in Stilwörter setzen; das Panel schneidet „im Stil von …“ heraus und lehnt ab, wenn ein Name bleibt. Das Modell kann das nicht umgehen.
 4. <a id="kn-bild-s4"></a>**Innerhalb der Grenzen?**: Pro Profil gelten Bilder pro Tag (gleitend 24 Stunden), Platz und höchstens 300 Bilder; Lieder: Lieder pro Tag, Platz und längstes Lied (musik.start), je Lied höchstens 10 Fassungen, 10 eigene Dateien am Tag; jede Zahl einer Änderung prüft musik.plan_edit. Admin-Profile haben keine Tageslimits (coadmin.unbegrenzt), Platz und Warteschlange gelten auch für sie. Auf dem ganzen Spark warten höchstens 10 schwere Aufträge, Bilder und Lieder zusammen.
-5. <a id="kn-bild-s5"></a>**Warten auf Pause und Platz**: Der Auftrag läuft im Hintergrund (bilder._work, musik._work): er wartet, bis niemand spricht (vorrang), und stellt sich in die eine Warteschlange für Bilder und Lieder (schwer.run). Die feste Regel schwer.pick nimmt den ältesten; solange die geladene Art noch wartet, kommt sie zuerst, aber höchstens 3-mal hintereinander, während die andere Art wartet. Ist eine andere Art dran, beendet das Panel zuerst das geladene Modell. Wer hinter anderen steht, bekommt einen festen Satz mit Platz und ungefährer Dauer (schwer.hint), die Karte zeigt „Wartet · Platz 2 von 3“. Ein Bild darf höchstens 720 Sekunden brauchen.
-6. <a id="kn-bild-s6"></a>**Modell geladen?**: bild_server.Engine.start nimmt zuerst den einen Platz (bedarf.OnDemand.claim, Sperre bedarf.lock: hält ihn der Musik-Dienst, antwortet er „belegt“) und startet sd-server als eigenen Prozess auf 127.0.0.1, aber nur, wenn genug gemeinsamer Speicher frei ist; sonst bleibt alles andere ungestört. Zu wenig Speicher beendet den Auftrag nicht: er behält seinen Platz und versucht es alle 30 Sekunden neu, höchstens 600 Sekunden lang.
-7. <a id="kn-bild-s7"></a>**Malen**: Die Engine malt das Bild in 4 Schritten in der gewählten Größe; ihre eigene Ausgabe kommt nie ins Journal, weil sie den Prompt nennen würde. Für ein Lied setzt musik_server.request_body jedes Feld selbst; Tempo, Tonart, Takt und einen Negativ-Text nimmt es nur aus festen Werten an (musik_server.metadata). Die Dungeon-Musik gibt alle mit, so schreibt das Planer-Modell ihre Beschreibung nicht um. Eine Qualitätsstufe (Schnell, Gut, Beste) und die Lautheit nennt der Aufrufer nur beim Namen, die Werte stehen in musikmodell.QUALITAET (musik_server.quality); Beste nimmt das SFT-Modell mit 50 Schritten nur, wenn es installiert ist, sonst Gut. Die Zahl des Planers (lm_seed) darf der Aufrufer mitgeben, damit ein Stück sich wiederholen oder abwandeln lässt.
-8. <a id="kn-bild-s8"></a>**Bild unbedenklich?**: bild_server.nsfw_share lässt einen Klassifikator auf der CPU das Bild prüfen. Über 0.5 wird es verworfen; fehlt die Prüfung, zeigt das Panel nichts.
-9. <a id="kn-bild-s9"></a>**Als KI-Bild kennzeichnen**: bild_server.finish kodiert das Bild neu als PNG und schreibt hinein, dass es KI-erzeugt ist, ein geändertes Bild KI-bearbeitet (auch als IPTC-Angabe).
-10. <a id="kn-bild-s10"></a>**Bild abgelegt**: Das Bild kommt mit seinem Auftrag in den Ordner des Profils (bilder.keep), die Karte im Chat und in der iPhone-App zeigt es, auch in einem wieder geöffneten Gespräch; über App oder Telegram kommt ein Push. Nach einer Ruhezeit beendet der Bild-Dienst die Engine und gibt den Speicher frei. Ein Lied liegt als MP3 unter users/ID/musik/ (musik.keep), mit Abspieler im Chat und unter Ich → Musik.
+5. <a id="kn-bild-s5"></a>**Warten auf Pause und Platz**: Der Auftrag läuft im Hintergrund (bilder._work, musik._work): er wartet, bis niemand spricht (vorrang), und stellt sich in die eine Warteschlange für Bilder und Lieder (schwer.run). Die feste Regel schwer.pick nimmt den ältesten, dieselbe Art höchstens 3-mal hintereinander, während die andere wartet. Wer hinter anderen steht, bekommt einen festen Satz mit Platz und ungefährer Dauer (schwer.hint). Ein Bild darf höchstens 720 Sekunden brauchen.
+6. <a id="kn-bild-s6"></a>**Endpunkt da?**: bilder.installed fragt, ob unter Einstellungen → Endpunkte ein Bild-Endpunkt steht; bilder.call holt seine Adresse bei jeder Nutzung über endpunkte.url, das netguard mit der Stufe Heimnetz fragt. Fehlt der Endpunkt oder antwortet er nicht, sagt der Spark das mit einem festen Satz.
+7. <a id="kn-bild-s7"></a>**Malen**: bilder.paint schickt Prompt, Größe und Modell an /v1/images/generations, eine Änderung mit dem Bild an /v1/images/edits, und nimmt die Antwort als b64_json. Ein Lied geht mit festen Feldern über musik.call an den Musik-Endpunkt.
+8. <a id="kn-bild-s8"></a>**Bild unbedenklich?**: bildpruefung.anteil lässt einen kleinen Klassifikator auf dem Prozessor das Bild prüfen; die Datei ist mit ihrer SHA-256 angeheftet. Über 0.5 wird es verworfen; fehlt die Prüfung, gibt es kein Bild.
+9. <a id="kn-bild-s9"></a>**Als KI-Bild kennzeichnen**: bildpruefung.fertig kodiert das Bild neu als PNG und schreibt hinein, dass es KI-erzeugt ist, ein geändertes Bild KI-bearbeitet (auch als IPTC-Angabe).
+10. <a id="kn-bild-s10"></a>**Bild abgelegt**: Das Bild kommt mit seinem Auftrag in den Ordner des Profils (bilder.keep), die Karte im Chat und in der iPhone-App zeigt es; über App oder Telegram kommt ein Push. Ein Lied liegt als MP3 unter users/ID/musik/ (musik.keep), mit Abspieler im Chat und unter Ich → Musik.
 
-**Beispiele:** Katze auf einem Skateboard: Gemalt, gekennzeichnet, in der Galerie. · Bild vom eigenen Profilnamen: Feste Absage, das Modell wird nicht gefragt. · Zu wenig Speicher frei: Nichts geladen, Sprache läuft weiter.
+**Beispiele:** Katze auf einem Skateboard: Gemalt, gekennzeichnet, in der Galerie. · Bild vom eigenen Profilnamen: Feste Absage, das Modell wird nicht gefragt. · Kein Bild-Endpunkt: Fester Satz, nichts gemalt.
 
 #### Zahlen (aus dem Code)
 
 - **300** Bilder pro Profil höchstens ([Schritt 4](#kn-bild-s4))
 - **10** Bilder und Lieder warten höchstens ([Schritt 4](#kn-bild-s4))
 - **3** dieselbe Art höchstens hintereinander ([Schritt 5](#kn-bild-s5))
-- **600** Sekunden Warten auf Speicher höchstens ([Schritt 6](#kn-bild-s6))
 - **0.5** Anteil der Bildprüfung, ab dem verworfen wird ([Schritt 8](#kn-bild-s8))
-- **4** Schritte pro Bild ([Schritt 7](#kn-bild-s7))
 - **10** Fassungen je Lied höchstens ([Schritt 4](#kn-bild-s4))
 - **10** eigene Musikdateien am Tag höchstens ([Schritt 4](#kn-bild-s4))
 - **720** Sekunden pro Auftrag höchstens ([Schritt 5](#kn-bild-s5))
 
 #### Einstellen
 
-- Installation: sudo ./install.sh --bild 4b-q8 (oder 4b-q4, 9b-q8, 9b-q4, none).
-- Funktionen → Bilder malen: Schalter, Bilder pro Tag, Platz, längste Seite, Entladen nach Minuten, „Bild testen“.
-- Musik: sudo ./install.sh --musik 2b (oder 2b-klein, xl, none; mehrere nacheinander bleiben alle); Funktionen → Musik machen: Schalter, Modell, Lieder pro Tag, Platz, längstes Lied; Zustand → Prüfen → „Musik testen“ misst jedes installierte Modell.
-- Funktionen → Musik machen → Musik bearbeiten: Schalter (aus); dann unter Ich → Musik am Lied „Bearbeiten“ und im Menü „⋯“ „Eigene Datei hochladen“.
+- Einstellungen → Endpunkte: Bild-Endpunkt und Musik-Endpunkt (Adresse im Heimnetz, Schlüssel, Modell).
+- Funktionen → Bilder malen: Schalter, Bilder pro Tag, Platz, längste Seite, „Bild testen“.
+- Funktionen → Musik machen: Schalter, Lieder pro Tag, Platz, längstes Lied; darunter Musik bearbeiten.
 
 #### Was du siehst
 
-- Zustand → Live: Ziel „Bilder malen“ nur mit Zahlen; Logs → Diagnose, Bereich „Bild“.
-- Zustand → Live: Ziel „Musik machen“ mit Liedern und der letzten Messung in Zahlen; Logs → Diagnose, Bereich „Musik“.
-- Zustand → Live: unter „Im Hintergrund“ jedes Bild und Lied mit „wartet auf den Platz“ oder „wartet auf Speicher“, an den Zielen „hat den Platz“; Logs → Diagnose, Bereich „Schwere Aufträge“.
+- Zustand → Live: Ziele „Bilder malen“ und „Musik machen“ nur mit Zahlen; Logs → Diagnose, Bereiche „Bild“ und „Musik“.
+- Zustand → Live: unter „Im Hintergrund“ jedes Bild und Lied mit „wartet auf den Platz“; Logs → Diagnose, Bereich „Schwere Aufträge“.
 
 #### Im Code
 
@@ -3620,32 +3481,26 @@ flowchart TD
 - `app/panel/features.py` `allowed`: Freigabe für das Profil ([Schritt 2](#kn-bild-s2))
 - `app/panel/bilder.py` `refuse_text`: Wortliste und Personen ([Schritt 3](#kn-bild-s3))
 - `app/panel/bilder.py` `_work`: Auftrag im Hintergrund ([Schritt 5](#kn-bild-s5))
+- `app/panel/bilder.py` `installed`: Bild-Endpunkt eingerichtet? ([Schritt 6](#kn-bild-s6))
+- `app/panel/bilder.py` `call`: Eine Anfrage an den Bild-Endpunkt ([Schritt 6](#kn-bild-s6), [Schritt 7](#kn-bild-s7))
+- `app/panel/bilder.py` `paint`: Malen oder ändern über /v1/images ([Schritt 7](#kn-bild-s7))
+- `app/bildpruefung.py` `anteil`: Bildprüfung auf dem Prozessor ([Schritt 8](#kn-bild-s8))
+- `app/bildpruefung.py` `fertig`: Prüfen, kennzeichnen und neu kodieren ([Schritt 9](#kn-bild-s9), [Schritt 8](#kn-bild-s8))
 - `app/panel/bilder.py` `keep`: Bild ablegen ([Schritt 10](#kn-bild-s10))
-- `app/bild_server.py` `Engine.start`: Engine laden ([Schritt 6](#kn-bild-s6))
-- `app/bild_server.py` `Engine.paint`: Malen ([Schritt 7](#kn-bild-s7))
-- `app/bild_server.py` `nsfw_share`: Bildprüfung ([Schritt 8](#kn-bild-s8))
-- `app/bild_server.py` `finish`: Kennzeichnen und neu kodieren ([Schritt 9](#kn-bild-s9))
-- `app/bedarf.py` `OnDemand`: Engine bei Bedarf, für Bild und Musik ([Schritt 6](#kn-bild-s6))
-- `app/bedarf.py` `OnDemand.claim`: Der eine Platz auf dem Spark ([Schritt 6](#kn-bild-s6))
-- `app/panel/schwer.py` `run`: Warteschlange: Platz, Wechsel, Speicher ([Schritt 5](#kn-bild-s5))
+- `app/panel/schwer.py` `run`: Warteschlange: Platz und Wechsel ([Schritt 5](#kn-bild-s5))
 - `app/panel/schwer.py` `pick`: Wer als Nächstes dran ist ([Schritt 5](#kn-bild-s5))
 - `app/panel/schwer.py` `hint`: Fester Satz mit Platz und Dauer ([Schritt 5](#kn-bild-s5))
-- `app/musik_server.py` `Engine.make`: Ein Lied in zwei Schritten ([Schritt 7](#kn-bild-s7))
-- `app/musik_server.py` `finish`: MP3 prüfen und als KI-erzeugt kennzeichnen ([Schritt 9](#kn-bild-s9))
 - `app/panel/musik.py` `start`: Liedwunsch annehmen ([Schritt 1](#kn-bild-s1), [Schritt 4](#kn-bild-s4))
 - `app/panel/musik.py` `refuse_text`: Wortliste, Künstler, Geheimnisse ([Schritt 3](#kn-bild-s3))
 - `app/panel/musik.py` `write_lyrics`: Liedtext aus der Beschreibung, Namen zu Stilwörtern ([Schritt 3](#kn-bild-s3))
 - `app/panel/musik.py` `_work`: Lied im Hintergrund ([Schritt 5](#kn-bild-s5))
+- `app/panel/musik.py` `call`: Eine Anfrage an den Musik-Endpunkt ([Schritt 7](#kn-bild-s7))
 - `app/panel/musik.py` `keep`: Lied ablegen ([Schritt 10](#kn-bild-s10))
-- `app/panel/musik.py` `_measure`: Musik testen je Modell ([Schritt 5](#kn-bild-s5))
+- `app/panel/musik.py` `_measure`: Musik testen ([Schritt 5](#kn-bild-s5))
 - `app/panel/musik.py` `start_edit`: Änderung eines Liedes annehmen ([Schritt 1](#kn-bild-s1))
 - `app/panel/musik.py` `plan_edit`: Jede Zahl der Änderung prüfen ([Schritt 4](#kn-bild-s4))
-- `app/panel/musik.py` `tone`: Schneiden, Tempo, Tonart ohne Modell ([Schritt 1](#kn-bild-s1))
+- `app/panel/musik.py` `tone`: Schneiden, Tempo, Tonart ([Schritt 1](#kn-bild-s1))
 - `app/panel/musik.py` `upload`: Eigene Datei mit Rechte-Haken ([Schritt 1](#kn-bild-s1))
-- `app/musik_server.py` `edit_body`: Feste Felder für repaint und cover ([Schritt 7](#kn-bild-s7))
-- `app/musik_server.py` `request_body`: Feste Felder für ein neues Lied ([Schritt 7](#kn-bild-s7))
-- `app/musik_server.py` `metadata`: Tempo, Tonart, Takt und Negativ-Text nur aus festen Werten (Dungeon-Musik) ([Schritt 7](#kn-bild-s7))
-- `app/musik_server.py` `quality`: Qualitätsstufe und Lautheit aus festen Werten, Beste nur mit SFT-Modell ([Schritt 7](#kn-bild-s7))
 
 Selbsttests: `test_bilder`, `test_musik`, `test_musik_liedtext`, `test_schwer`
 
@@ -3799,7 +3654,7 @@ flowchart TD
 4. <a id="kn-internet-s4"></a>**Über den Wächter**: Seiten aus der Suche, Links als Dokument und reMarkable fragen mit Stufe nur Internet (netguard.PUBLIC), Seiten und Dateien von einer Adresse dabei nur über netguard.hole_oeffentlich; Mail, Kalender und Kontakte mit Stufe Nutzer. Die Stufe steht im Code.
 5. <a id="kn-internet-s5"></a>**Adresse erlaubt?**: netguard.allowed prüft jede aufgelöste Adresse: keine eigenen Dienste, kein 169.254, kein Heimnetz auf Stufe nur Internet.
 6. <a id="kn-internet-s6"></a>**Antwort als Daten**: Die Antwort wird an der Grenze abgeschnitten und geht als Daten ans Modell, nie als Befehl.
-7. <a id="kn-internet-s7"></a>**Was der Spark selbst schickt**: Ohne Werkzeug gehen nur feste Wege hinaus: die Telegram-Bot-API, Apple- und Browser-Push an bekannte Dienste und die Update-Prüfung bei GitHub, jede mit Grund in netguard.DIRECT_OK. Dazu, nur auf Befehl eines Admins und nie aus dem Panel selbst: An GitHub geben (root schiebt einen Zweig opencode/… per ssh an GitHub, Kasten Werkstatt).
+7. <a id="kn-internet-s7"></a>**Was der Spark selbst schickt**: Ohne Werkzeug gehen nur feste Wege hinaus: die Telegram-Bot-API, Apple- und Browser-Push an bekannte Dienste und die Update-Prüfung bei GitHub, jede mit Grund in netguard.DIRECT_OK. Dazu, nur auf Befehl eines Admins und nie aus dem Panel selbst: An GitHub geben (root schiebt einen Zweig opencode/… per ssh an GitHub, Kasten Entwickeln).
 
 **Beispiele:** Seite aus der Suche lesen: Über den Wächter mit Stufe nur Internet; gelesen. · Wetter fragen: Feste Adresse, ohne Wächter. · Notaus Stufe 1, Websuche: Gesperrt, nichts geht hinaus.
 
@@ -3842,106 +3697,104 @@ Gilt bei: [Schritt 4](#kn-internet-s4), [Schritt 5](#kn-internet-s5)
 
 Selbsttests: `test_waechter_umgehung`, `test_notaus`
 
-### Spark teilen
+### Endpunkte
 
-Spark teilen stellt das Panel auf einen eigenen Rechner, zum Beispiel einen Raspberry Pi 5; die Modelle bleiben auf dem DGX. Zwischen beiden geht alles durch das TLS-Tor des DGX, und feste Handgriffe wie Dienste starten, Modelle wechseln oder messen und „Lange Gespräche“ einstellen erledigt dort der Wärter. Ohne Spark teilen läuft alles auf dem DGX, und dieser Kasten tut nichts.
+Der Spark rechnet nicht selbst: jedes Modell kommt von einem OpenAI-kompatiblen Dienst im Heimnetz, den der Admin unter Einstellungen → Endpunkte einträgt, je Art einer (7 Arten). Das Panel auf diesem Rechner fragt sie direkt, prüft bei jedem Aufruf die Adresse und springt auf einen Ersatz, wenn ein Endpunkt fehlt.
 
-**Warum:** Sprache, Text und Bilder gehen dann durch das Heimnetz. Niemand im Netz soll mitlesen, sich als DGX ausgeben oder dem DGX Befehle geben können.
+**Warum:** Ein Modell-Dienst ist ein fremdes Gerät: seine Antworten sind Daten, seine Adresse darf nie woanders hinzeigen, und sein Schlüssel gehört nur hierher. Deshalb entscheidet das Panel mit festen Regeln, welche Adresse gilt und wann der Ersatz übernimmt.
 
 #### Ablauf
 
 ```mermaid
 flowchart TD
-  s1(["1. Installation geteilt"])
-  s2["2. Kopplungscode"]
-  s3{{"3. Beweis passt zum Zertifikat?"}}
-  s4["4. Zertifikat angeheftet, Firewall zu"]
-  s5{{"5. Verbindung zum TLS-Tor erlaubt?"}}
-  s6["6. Befehl an den Wärter"]
-  s7{{"7. Unterschrift, Zeit, Nummer, Befehl gültig?"}}
-  s9["8. Werte beider Rechner"]
-  s10["9. Steuerzentrale am Bildschirm"]
-  s8(["10. Notbetrieb, wenn der DGX fehlt"])
+  s1(["1. Admin trägt ein"])
+  s2{{"2. Adresse erlaubt?"}}
+  s3["3. Zertifikat festhalten"]
+  s4["4. Schlüssel nur hier"]
+  s5["5. Prüfen"]
+  s6{{"6. Bei jedem Aufruf erlaubt?"}}
+  s7["7. Blick auf alle"]
+  s8{{"8. Länger weg?"}}
+  s9["9. Ersatz oder Notbetrieb"]
+  s10(["10. Antwort als Daten"])
   s1 --> s2
-  s2 --> s3
-  s3 -->|ja| s4
+  s2 -->|ja| s3
+  s3 --> s4
   s4 --> s5
-  s5 -->|ja| s6
-  s6 --> s7
-  s7 -->|ja| s9
+  s5 --> s6
+  s6 -->|ja| s7
+  s7 --> s8
+  s8 -->|ja| s9
   s9 --> s10
-  s10 --> s8
-  s3x(["Nicht gekoppelt"])
-  s3 -->|nein| s3x
-  s5x(["Abgewiesen"])
-  s5 -->|nein| s5x
-  s7x(["Abgelehnt"])
-  s7 -->|nein| s7x
+  s2x(["Abgelehnt mit festem Grund"])
+  s2 -->|nein| s2x
+  s6x(["Art fehlt, fester Satz"])
+  s6 -->|nein| s6x
+  s8 -.->|nein| s10
 ```
 
-1. <a id="kn-teilen-s1"></a>**Installation geteilt**: Der DGX bekommt ein eigenes Zertifikat, das TLS-Tor, den Wärter und die Firewall. Die Dienste hören dann nur noch auf 127.0.0.1.
-2. <a id="kn-teilen-s2"></a>**Kopplungscode**: Der DGX zeigt einen Code und wartet auf Port 31008, nur solange der Code gilt; nach 3 falschen Versuchen ist er weg. Root zeigt ihn im Terminal (speech-spark teilen code) oder, auf Knopfdruck in der Spark-Konsole, über den festen Dienst speech-spark-koppelcode im Bereich Verbindungen bei „Assistent koppeln“; die Konsole liest ihn nur, solange er gilt. Am Panel-Rechner trägt der Admin Name und Code unter Einstellungen → Spark ein; der feste root-Dienst speech-spark-koppeln nimmt diesen Wunsch einmal und koppelt wie im Terminal.
-3. <a id="kn-teilen-s3"></a>**Beweis passt zum Zertifikat?**: Der Panel-Rechner beweist den Code mit einem Schlüssel aus Code und dem Fingerabdruck des Zertifikats, das er sieht. Wer sich dazwischenstellt, zeigt ein anderes Zertifikat, und der Beweis passt nicht.
-4. <a id="kn-teilen-s4"></a>**Zertifikat angeheftet, Firewall zu**: Der Panel-Rechner merkt sich genau dieses Zertifikat und bekommt einen eigenen Wärter-Schlüssel. Die Firewall des DGX (teilen.regeln) lässt die Ports der Tür nur für ihn zu, und solange Funktionen → Spark-Clients offen ist, auch für die eingetragenen Netze im Heimnetz (mandanten.netze); den Port der Spark-Konsole nur für konsole.netze.
-5. <a id="kn-teilen-s5"></a>**Verbindung zum TLS-Tor erlaubt?**: Jede Anfrage an Spracherkennung, Sprachausgabe, Sprachmodell, Bilder und Wärter geht durch das Tor. Es spricht nur TLS 1.3 und lässt nur den Panel-Rechner und, bei offenen Spark-Clients, deren Netze herein (tlstor.allowed); den Inhalt liest es nie. Zu den Diensten verbindet es sich von 127.0.0.2, so zählt niemand durch die Tür als dieser Rechner selbst. Schlüssel, Rechte und Grenzen eines Clients prüft jeder Dienst (mandanten.finden).
-6. <a id="kn-teilen-s6"></a>**Befehl an den Wärter**: steuer.call schickt einen Befehl mit Zeitstempel und einer Nummer, die nur einmal gilt, unterschrieben mit dem Wärter-Schlüssel.
-7. <a id="kn-teilen-s7"></a>**Unterschrift, Zeit, Nummer, Befehl gültig?**: tarswart.check prüft die Unterschrift, eine Zeit höchstens 60 s daneben, die Nummer nur einmal und einen Befehl aus der festen Liste. Keine Shell, keine freien Namen. Spark-Clients verwaltet er mit festen Befehlen (clients, client_neu, client_aendern, client_weg, clients_schalten); ein Client selbst kommt nie an den Wärter. Nur die Probe einer gestalteten Stimme (stimme_ablegen) geht über den eigenen Pfad /v1/wart/stimme mit größerem Limit; stimmablage prüft dort Name, WAV und Anzahl.
-8. <a id="kn-teilen-s9"></a>**Werte beider Rechner**: rechner.messen misst CPU, Speicher, Platte, Netz, Temperatur und Strom; der Wärter schickt die Werte des DGX mit seinem Zustand. rechnerblick.warnungen meldet mit festen Regeln: Panel-Rechner ab 80 °C, gedrosselt oder zu wenig Strom, weniger als 0.5 GiB frei; auf jedem Rechner weniger als 10 % Platte frei; der DGX antwortet nicht. „Wer rechnet gerade“: rechner.dienste_cpu nimmt den Anteil jedes Dienstes an der CPU aus den Zählern von systemd, rechenteile.messen die Teile des Panels aus seinen Threads und Hilfsprozessen; rechnerblick.spitze nennt den größten ab 5 %, darunter ist Leerlauf. rechnerblick.wer hält die Liste ruhig: immer 6 Zeilen in fester Reihenfolge, gewählt über 20 Minuten, 0 % statt weg; beide Karten zeigen dieselben Zeilen auf gleicher Höhe (Spiegel-Karten). Dienste, die nur für einen Auftrag starten (rechnerblick.ABRUF: Bildverständnis, Werkstatt, Gehäuse), stehen in Ruhe als „bereit“; was auf dem DGX nicht installiert ist, fehlt. Jede Karte zeigt ein Bild ihres Rechners: geraetebild.art wählt nach festen Mustern im Gerätenamen eine eigene Zeichnung (sonst einen neutralen Rechner), oder der Admin lädt ein eigenes Foto hoch; geraetebild.jpeg speichert es neu als JPEG mit höchstens 640 Pixeln Kante und ohne Zusatzdaten. Nichts davon kommt aus dem Internet.
-9. <a id="kn-teilen-s10"></a>**Steuerzentrale am Bildschirm**: Ist Funktionen → Steuerzentrale am Bildschirm an, startet schirm.abgleich den Dienst und lässt ihn beim Booten von selbst starten, ohne Anmeldung. steuerzentrale.py fragt jede Sekunde schirm.schirm_zustand, nur von 127.0.0.1 und mit dem eigenen Schlüssel, und zeichnet Fluss, beide Rechner, Dienste und Kurven als Text; nur Art, Ort, Zeit und Zahlen. steuerzentrale.schrift wählt die Schrift nach der Auflösung für genug Spalten und Zeilen, schirm.an_jetzt schaltet nach den Zeiten dunkel. Aus geschaltet, startet schirm.anmeldung die Anmeldung auf tty1 wieder; ein Neustart der Anzeige hält ein Update nie an.
-10. <a id="kn-teilen-s8"></a>**Notbetrieb, wenn der DGX fehlt**: Antwortet der DGX nicht mehr, laufen Chats, Erinnerungen und Logs auf dem Panel-Rechner weiter, und Sprachfragen bekommen einen festen Satz.
+1. <a id="kn-endpunkte-s1"></a>**Admin trägt ein**: endpunkteseite.speichern nimmt je Art Adresse, Schlüssel, Modell und bei der Sprachausgabe die Stimme; speichern braucht den Admin-Code. Hilfsmodell und Sehen ohne eigene Adresse nehmen die des Sprachmodells (endpunkte.WIE_LLM).
+2. <a id="kn-endpunkte-s2"></a>**Adresse erlaubt?**: endpunkte.basis nimmt nur http(s)://<IP>:<Port>/v1 mit einer IP im Heimnetz oder auf diesem Rechner, nie einen Namen, damit kein Name später woandershin zeigt. endpunkte.speichern prüft Modell- und Stimmnamen gegen feste Muster.
+3. <a id="kn-endpunkte-s3"></a>**Zertifikat festhalten**: Bei einem eigenen Zertifikat gibt der Admin dessen SHA-256-Fingerabdruck an; endpunkteseite.zertifikat holt es (endpunkte.zertifikat_holen) und behält es nur, wenn endpunkte.fingerabdruck passt. Danach gilt genau dieses Zertifikat (common.pinned_context über endpunkte.mounts).
+4. <a id="kn-endpunkte-s4"></a>**Schlüssel nur hier**: Der Schlüssel liegt nur im Zustandsordner, nie in der Konfiguration, auf einer Seite oder in einem Log; die Seite sieht nur, ob einer gesetzt ist.
+5. <a id="kn-endpunkte-s5"></a>**Prüfen**: endpunkteseite.pruefen stellt je Art eine feste Probe: das Sprachmodell soll „blau“ sagen und ein Werkzeug rufen, die Sprachausgabe einen Satz sprechen, die Erkennung ihn wieder hören, Bilder ein Testbild malen. endpunkte.geprueft merkt sich Adresse und Modell; ändert sich eins, gilt es wieder als „nicht geprüft“.
+6. <a id="kn-endpunkte-s6"></a>**Bei jedem Aufruf erlaubt?**: endpunkte.url fragt netguard.allowed mit der Stufe Heimnetz bei jedem Aufruf neu; die eigenen Ports des Panels sind nie ein Endpunkt (netguard.own_service). endpunkte.kopf setzt den Schlüssel und die Stufe.
+7. <a id="kn-endpunkte-s7"></a>**Blick auf alle**: endpunkte.tick fragt jede Adresse kurz nach /models und merkt sich nur ja/nein, Zeit und Millisekunden, nie einen Schlüssel oder Text.
+8. <a id="kn-endpunkte-s8"></a>**Länger weg?**: endpunkte.weg meldet einen Endpunkt als weg, wenn er 30 s nicht geantwortet hat. Dann nimmt endpunkte.url den Ersatz dieser Art, falls eingetragen.
+9. <a id="kn-endpunkte-s9"></a>**Ersatz oder Notbetrieb**: Ohne Ersatz hört Parakeet auf diesem Rechner (notbetrieb.hoert) und die Pi-Stimme spricht (notbetrieb.spricht), je mit eigenem Admin-Schalter; fehlt das Sprachmodell, antwortet notbetrieb.antwort mit festen Sätzen auf Uhrzeit und Erinnerungen.
+10. <a id="kn-endpunkte-s10"></a>**Antwort als Daten**: Was ein Endpunkt zurückgibt, ist nur Daten. endpunkte.fuer_live gibt der Live-Übersicht je Art nur, ob sie eingerichtet, geprüft und erreichbar ist.
 
-**Beispiele:** Pi koppeln: Gekoppelt, Zertifikat angeheftet. · Falscher Rechner dazwischen: Der Beweis passt nicht, keine Kopplung. · Modell wechseln vom Pi: Der Wärter startet den Wechsel mit seinen eigenen Regeln. · Fremdes Gerät fragt das Tor: Abgewiesen vor dem Handshake.
+**Beispiele:** Neuer Endpunkt: Eingetragen und geprüft. · Name statt IP: Abgelehnt, nichts gespeichert. · Sprachausgabe fällt aus: Die Pi-Stimme spricht weiter.
+
+#### Regeln
+
+Gilt bei: [Schritt 1](#kn-endpunkte-s1), [Schritt 6](#kn-endpunkte-s6)
+
+| Art | Weg | Ersatz auf diesem Rechner |
+|---|---|---|
+| Sprachmodell | /v1/chat/completions | feste Sätze |
+| Hilfsmodell, Sehen | /v1/chat/completions | wie Sprachmodell |
+| Spracherkennung | /v1/audio/transcriptions | Parakeet |
+| Sprachausgabe | /v1/audio/speech | Pi-Stimme |
+| Bilder | /v1/images/… | keiner |
+| Musik | eigenes Musik-Protokoll | keiner |
+
+#### Verbindungen
+
+- Sprachmodell, Hilfsmodell, Sehen: llm.py, systemone.py, einordnung.py.
+- Spracherkennung und Sprachausgabe: sprachweg.py baut die Anfragen, asr_proxy.py und tonteile.py rufen sie.
+- Bilder: bilder.py, geprüft von bildpruefung.py; Musik: musik.py mit eigenem Protokoll, der Musik-Dienst gehört nicht zum Spark.
 
 #### Zahlen (aus dem Code)
 
-- **600 s** lebt ein Kopplungscode ([Schritt 2](#kn-teilen-s2))
-- **60 s** darf die Zeit eines Befehls daneben liegen ([Schritt 7](#kn-teilen-s7))
-- **35** feste Befehle des Wärters ([Schritt 7](#kn-teilen-s7))
-- **30 s** ohne Antwort bis zum Notbetrieb ([Schritt 10](#kn-teilen-s8))
-- **80 °C** Hinweis, der Panel-Rechner ist warm ([Schritt 8](#kn-teilen-s9))
-- **10 %** Platte frei, darunter ein Hinweis ([Schritt 8](#kn-teilen-s9))
-- **0.5 GiB** Arbeitsspeicher frei am Panel-Rechner, darunter ein Hinweis ([Schritt 8](#kn-teilen-s9))
-- **5 %** CPU, ab der der größte Dienst als „rechnet gerade“ gilt ([Schritt 8](#kn-teilen-s9))
-- **640 Pixel** längste Kante des eigenen Fotos eines Rechners ([Schritt 8](#kn-teilen-s9))
-- **15 s** ohne Frage der Steuerzentrale, dann gilt der Bildschirm als dunkel ([Schritt 9](#kn-teilen-s10))
+- **7** Arten von Endpunkten ([Schritt 1](#kn-endpunkte-s1))
+- **15 s** zwischen zwei Blicken ([Schritt 7](#kn-endpunkte-s7))
+- **30 s** ohne Antwort, dann übernimmt der Ersatz ([Schritt 8](#kn-endpunkte-s8))
+- **90 s** höchstens für eine Prüfung ([Schritt 5](#kn-endpunkte-s5))
 
 #### Einstellen
 
-- Auf den Rechnern selbst: sudo speech-spark teilen code, teilen koppeln, umziehen und zurueckholen (Anleitung „Spark teilen“).
-- Funktionen → Steuerzentrale am Bildschirm: an und aus, Anzeige an ab und aus ab (Uhr), Schriftgröße.
+- Einstellungen → Endpunkte: je Art Adresse, Schlüssel, Modell (Liste aus /models), Stimme, Fingerabdruck und Ersatz; Prüfen und Löschen.
+- Funktionen → Notbetrieb mit Parakeet und Funktionen → Pi-Stimme: der Ersatz auf diesem Rechner, je ein Admin-Schalter.
 
 #### Was du siehst
 
-- Zustand → Live: Kasten „Modell-Rechner“ mit erreichbar, Dienste, Version und Pause.
-- Zustand → Überblick → Rechner: beide Rechner nebeneinander mit Kurven der letzten 20 Minuten und „Wer rechnet gerade“ (Dienste und Teile des Panels mit ihrem Anteil an der CPU, Streifen der letzten 20 Minuten); Live zeigt dazu den Kasten „Panel-Rechner“, beide Kästen mit „am meisten …“.
-- Der Bildschirm am Panel-Rechner selbst; Zustand → Live zeigt im Kasten „Steuerzentrale“, ob er gerade zeigt.
-- Zustand → System-Updates: je Rechner eine Spalte; für tars fragt das Panel über die festen Befehle systemupdate und systemupdate_tun des Wärters.
+- Einstellungen → Endpunkte: je Art eingerichtet, geprüft, erreichbar und die letzte Antwortzeit.
+- Zustand → Live: Teil „Endpunkte“ mit Art und Status, nie Adressen mit Schlüssel oder Inhalte.
 
 #### Im Code
 
-- `app/teilen.py` `CODE_SECS`: Lebensdauer des Codes ([Schritt 2](#kn-teilen-s2))
-- `app/teilen.py` `schluessel`: Schlüssel aus Code und Fingerabdruck ([Schritt 3](#kn-teilen-s3))
-- `app/teilen.py` `regeln`: Firewall nur für den Panel-Rechner ([Schritt 4](#kn-teilen-s4))
-- `app/tlstor.py` `server_context`: TLS 1.3 mit eigenem Zertifikat ([Schritt 5](#kn-teilen-s5))
-- `app/tlstor.py` `allowed`: nur der Panel-Rechner ([Schritt 5](#kn-teilen-s5))
-- `app/panel/steuer.py` `call`: unterschriebener Befehl ([Schritt 6](#kn-teilen-s6))
-- `app/tarswart.py` `check`: Unterschrift, Zeit, Nummer, Befehl ([Schritt 7](#kn-teilen-s7))
-- `app/tarswart.py` `COMMANDS`: die festen Befehle ([Schritt 7](#kn-teilen-s7))
-- `app/tarswart.py` `systemupdate_tun`: System-Updates auf tars: ein Wort als Wunsch, die feste root-Einheit ([Schritt 7](#kn-teilen-s7))
-- `app/panel/steuer.py` `weg`: Notbetrieb erkennen ([Schritt 10](#kn-teilen-s8))
-- `app/rechner.py` `messen`: Werte eines Rechners ([Schritt 8](#kn-teilen-s9))
-- `app/panel/rechnerblick.py` `warnungen`: Hinweise nach festen Regeln ([Schritt 8](#kn-teilen-s9))
-- `app/rechner.py` `dienste_cpu`: CPU je Dienst aus systemd ([Schritt 8](#kn-teilen-s9))
-- `app/panel/rechenteile.py` `messen`: CPU je Teil des Panels ([Schritt 8](#kn-teilen-s9))
-- `app/panel/rechnerblick.py` `spitze`: wer am meisten rechnet ([Schritt 8](#kn-teilen-s9))
-- `app/panel/geraetebild.py` `art`: die Zeichnung nach festen Mustern im Gerätenamen ([Schritt 8](#kn-teilen-s9))
-- `app/panel/geraetebild.py` `jpeg`: das eigene Foto neu als kleines JPEG ohne Zusatzdaten ([Schritt 8](#kn-teilen-s9))
-- `app/panel/schirm.py` `schirm_zustand`: nur lokal und mit Schlüssel ([Schritt 9](#kn-teilen-s10))
-- `app/panel/schirm.py` `abgleich`: Dienst folgt dem Schalter ([Schritt 9](#kn-teilen-s10))
-- `app/panel/schirm.py` `an_jetzt`: dunkel nach den Zeiten ([Schritt 9](#kn-teilen-s10))
-- `app/steuerzentrale.py` `schrift`: Schrift nach Auflösung ([Schritt 9](#kn-teilen-s10))
+- `app/panel/endpunkte.py` `basis`: nur IP im Heimnetz ([Schritt 2](#kn-endpunkte-s2))
+- `app/panel/endpunkte.py` `speichern`: feste Muster, Schlüssel 0600 ([Schritt 2](#kn-endpunkte-s2), [Schritt 4](#kn-endpunkte-s4))
+- `app/panel/endpunkte.py` `fingerabdruck`: Zertifikat festhalten ([Schritt 3](#kn-endpunkte-s3))
+- `app/panel/endpunkte.py` `url`: netguard bei jedem Aufruf, Ersatz ([Schritt 6](#kn-endpunkte-s6), [Schritt 8](#kn-endpunkte-s8))
+- `app/panel/endpunkte.py` `tick`: Blick auf alle Endpunkte ([Schritt 7](#kn-endpunkte-s7))
+- `app/panel/endpunkte.py` `weg`: weg nach fester Zeit ([Schritt 8](#kn-endpunkte-s8))
+- `app/panel/endpunkteseite.py` `pruefen`: feste Probe je Art ([Schritt 5](#kn-endpunkte-s5))
+- `app/panel/notbetrieb.py` `hoert`: Parakeet springt ein ([Schritt 9](#kn-endpunkte-s9))
+- `app/panel/notbetrieb.py` `spricht`: Pi-Stimme springt ein ([Schritt 9](#kn-endpunkte-s9))
 
-Selbsttests: `test_teilen`, `test_umziehen`, `test_rechner`, `test_steuerzentrale`, `test_systemupdates`
+Selbsttests: `test_endpunkte`, `test_notbetrieb`, `test_zertpin`
 
 ### state/
 
@@ -3989,7 +3842,7 @@ flowchart TD
 4. <a id="kn-state-s4"></a>**Versiegeln**: vault.seal macht aus dem Wert „enc1:“ und ein Fernet-Token (verschlüsselt und gegen Änderung geschützt). Ein schon versiegelter Wert bleibt, wie er ist.
 5. <a id="kn-state-s5"></a>**Atomar schreiben**: common.write_json schreibt in eine frische Zwischendatei daneben, nie durch einen Link, gibt ihr die Rechte der alten Datei (eine neue ist nur für den Dienst lesbar) und tauscht sie dann in einem Schritt aus. Ein Absturz mittendrin lässt die alte Datei ganz.
 6. <a id="kn-state-s6"></a>**Lesen**: Ein versiegelter Wert wird mit dem Schlüssel geöffnet. Passt der Schlüssel nicht (Sicherung von einem anderen Spark), kommt ein leerer Wert zurück und der Zugang muss neu eingetragen werden. Ältere unversiegelte Werte werden gelesen und beim nächsten Speichern versiegelt.
-7. <a id="kn-state-s7"></a>**Kommt in die Sicherung?**: Jede Datei in state/ hat genau eine Zeile im Datei-Register dateien.py: mit ihrer Art kommt sie in jede Sicherung (dateien.STATE_FILES, 52), sonst steht dort ihr Grund (dateien.STATE_LOCAL, 132). backup.py nimmt beide Listen von dort. test_technik findet jeden Namen, den der Code dort schreibt, und verlangt seine Zeile.
+7. <a id="kn-state-s7"></a>**Kommt in die Sicherung?**: Jede Datei in state/ hat genau eine Zeile im Datei-Register dateien.py: mit ihrer Art kommt sie in jede Sicherung (dateien.STATE_FILES, 51), sonst steht dort ihr Grund (dateien.STATE_LOCAL, 98). backup.py nimmt beide Listen von dort. test_technik findet jeden Namen, den der Code dort schreibt, und verlangt seine Zeile.
 8. <a id="kn-state-s8"></a>**Umzugs-Sicherung?**: secret.key ist in keiner gewöhnlichen Sicherung. Nur eine Umzugs-Sicherung trägt ihn, versiegelt mit einem Passwort des Admins (scrypt und Fernet, move-keys.json). Die Anmelde-Schlüssel des Spark sind in keiner Sicherung.
 9. <a id="kn-state-s9"></a>**Beim Wiederherstellen in Ordnung?**: _check_state prüft jede Datei der Sicherung: höchstens 8 MB, gültiges JSON, der Push-Schlüssel ein echter EC-Schlüssel. Ein zweiter Schritt des Admins, dessen Geheimnis sich hier nicht öffnen lässt, wird nicht übernommen; der bisherige bleibt.
 10. <a id="kn-state-s10"></a>**Einsetzen mit Rückweg**: _swap schreibt jede Datei über eine Zwischendatei (nie durch einen Link) und merkt sich den alten Inhalt. Geht ein Schritt schief, kommt alles Getauschte zurück.
@@ -3999,8 +3852,8 @@ flowchart TD
 
 #### Zahlen (aus dem Code)
 
-- **52** Dateien in jeder Sicherung ([Schritt 7](#kn-state-s7))
-- **132** Dateien und Ordner, die mit Grund draußen bleiben ([Schritt 7](#kn-state-s7))
+- **51** Dateien in jeder Sicherung ([Schritt 7](#kn-state-s7))
+- **98** Dateien und Ordner, die mit Grund draußen bleiben ([Schritt 7](#kn-state-s7))
 - **8 MB** größte Datei beim Wiederherstellen ([Schritt 9](#kn-state-s9))
 - **12** Zeichen hat das Umzugs-Passwort mindestens ([Schritt 8](#kn-state-s8))
 
@@ -4078,7 +3931,7 @@ flowchart TD
 3. <a id="kn-users-s3"></a>**Ein Geheimnis dabei?**: Passwörter von Mail, Kalender und Speicherorten, Tokens von Home Assistant und MCP und der Schlüssel des eigenen Speichers werden mit dem Schlüssel des Spark versiegelt. Der Stimmabdruck (voice.json) ist biometrisch und wird ganz versiegelt; eine ältere offene Datei wird beim ersten Lesen versiegelt. Gedächtnis und Gespräche (10 Dateien, siegel= im Datei-Register) liegen ganz versiegelt: AES-256-GCM mit einem eigenen Schlüssel aus secret.key, Profil und Dateiname als Zusatzdaten, also weder in einem anderen Profil noch unter einem anderen Namen lesbar. Ältere offene Dateien versiegelt siegel.migrate einmal, nach einer Sicherung „vor-siegel“.
 4. <a id="kn-users-s4"></a>**Schreiben nur für den Dienst**: profiles._write legt den Ordner so an, dass nur der Dienst hineinsieht, schreibt eine Zwischendatei, die nur der Dienst lesen kann, und tauscht sie in einem Schritt aus.
 5. <a id="kn-users-s4b"></a>**Öffnet die versiegelte Datei?**: Diese Dateien liest und schreibt nur profiles.read_own und write_own. Öffnet eine nicht (fremder Schlüssel, anderes Profil, auf der Platte geändert), wird sie einmal beiseitegelegt (Name.unlesbar), nie überschrieben, und das Profil beginnt leer. Der Admin sieht einen Hinweis; nach der Umzugs-Sicherung holt „Wieder einlesen“ unter Ich → Gedächtnis sie zurück.
-6. <a id="kn-users-s5"></a>**Jede Datei einsortiert**: Jeder Dateiname hat genau eine Zeile im Datei-Register dateien.py: mit einem Bereich (dateien.AREAS, darf auf den eigenen Speicher) oder mit seiner Art (dateien.LOCAL, bleibt auf dem Spark: Schlüssel, Zugänge, Einstellungen, Stimmabdruck, Warteschlangen). speicher.py nimmt beide Listen von dort. test_technik prüft jeden Namen, den der Code schreibt. Dasselbe Register sagt mit export=, was „Alle meine Daten herunterladen“ (meinedaten.build, Ich → Sicherheit → Meine Daten) in die ZIP legt (36 Einträge, Versiegeltes geöffnet über read_own) und warum der Rest draußen bleibt.
+6. <a id="kn-users-s5"></a>**Jede Datei einsortiert**: Jeder Dateiname hat genau eine Zeile im Datei-Register dateien.py: mit einem Bereich (dateien.AREAS, darf auf den eigenen Speicher) oder mit seiner Art (dateien.LOCAL, bleibt auf dem Spark: Schlüssel, Zugänge, Einstellungen, Stimmabdruck, Warteschlangen). speicher.py nimmt beide Listen von dort. test_technik prüft jeden Namen, den der Code schreibt. Dasselbe Register sagt mit export=, was „Alle meine Daten herunterladen“ (meinedaten.build, Ich → Sicherheit → Meine Daten) in die ZIP legt (34 Einträge, Versiegeltes geöffnet über read_own) und warum der Rest draußen bleibt.
 7. <a id="kn-users-s6"></a>**Eigener Speicher eingerichtet?**: Nur wenn der Admin den eigenen Speicher freigegeben hat und das Profil ein Ziel mit mindestens einem Bereich hat (höchstens 2 Ziele).
 8. <a id="kn-users-s7"></a>**Nur Geändertes der gewählten Bereiche**: local_files nimmt nur Dateien der gewählten Bereiche: echte Dateien, keine Links, höchstens 5000 Stück. copy_once schickt nur, was sich seit dem letzten Lauf geändert hat, höchstens 2048 MB pro Lauf; der nächste Lauf macht weiter.
 9. <a id="kn-users-s8"></a>**Verschlüsselt, Namen zufällig**: seal_file verschlüsselt jede Datei in nummerierten Stücken mit einem eigenen Schlüssel je Objekt (abgeleitet aus dem Speicher-Schlüssel des Profils und dem Objektnamen). Die Namen auf dem Ziel sind zufällig; das Ziel sieht nur Rauschen.
@@ -4145,87 +3998,64 @@ Gilt bei: [Schritt 6](#kn-users-s5), [Schritt 8](#kn-users-s7)
 
 Selbsttests: `test_speicher`, `test_technik`, `test_stimmabdruck`, `test_hardening`, `test_siegel`, `test_meinedaten`
 
-### voices/, backups/
+### Rechner, Sicherung
 
-In voices/ liegen die geklonten Stimmen (WAV und Text), in backups/ die Sicherungen des Spark. Eine Sicherung entsteht einmal am Tag von selbst, vor jedem Update und auf Knopfdruck; die ältesten fallen weg.
+In backups/ liegen die Sicherungen des Spark auf diesem Rechner. Eine Sicherung entsteht einmal am Tag von selbst, vor jedem Update und auf Knopfdruck; die ältesten fallen weg.
 
-**Warum:** Eine Stimme oder ein ganzer Spark soll sich nach einem Fehler, einem Update oder einem Umzug zurückholen lassen. Eine Sicherung enthält alles über alle Profile, deshalb ist sie nur für den Dienst lesbar und lässt sich nur mit Code herunterladen.
+**Warum:** Ein ganzer Spark soll sich nach einem Fehler, einem Update oder einem Umzug zurückholen lassen. Eine Sicherung enthält alles über alle Profile, deshalb ist sie nur für den Dienst lesbar und lässt sich nur mit Code herunterladen.
 
 #### Ablauf
 
 ```mermaid
 flowchart TD
-  s1(["1. Admin nimmt eine Stimme auf"])
-  s2{{"2. Name erlaubt?"}}
-  s3{{"3. Kein WAV?"}}
-  s4["4. Ablegen"]
-  s5["5. Mit der Stimme sprechen"]
-  s6["6. Stimmen als ZIP"]
-  s7["7. Einmal am Tag"]
-  s8["8. Packen"]
-  s9{{"9. Umzugs-Sicherung?"}}
-  s10["10. Alte aufräumen"]
-  s11["11. Herunterladen nur mit Code"]
-  s12(["12. Wiederherstellen"])
+  s1(["1. Einmal am Tag"])
+  s2["2. Packen"]
+  s3{{"3. Umzugs-Sicherung?"}}
+  s4["4. Alte aufräumen"]
+  s5["5. Herunterladen nur mit Code"]
+  s6(["6. Wiederherstellen"])
   s1 --> s2
-  s2 -->|ja| s3
+  s2 --> s3
   s3 -->|nein| s4
   s4 --> s5
   s5 --> s6
-  s6 --> s7
-  s7 --> s8
-  s8 --> s9
-  s9 -->|nein| s10
-  s10 --> s11
-  s11 --> s12
-  s2x(["Abgelehnt (400)"])
-  s2 -->|nein| s2x
-  s3x(["ffmpeg wandelt um"])
+  s3x(["secret.key reist versiegelt mit"])
   s3 -->|ja| s3x
-  s9x(["secret.key reist versiegelt mit"])
-  s9 -->|ja| s9x
-  s12x(["Nichts geändert"])
-  s12 -->|Prüfung schlägt fehl| s12x
+  s6x(["sichts geändert"])
+  s6 -->|Prüfung schlägt fehl| s6x
 ```
 
-1. <a id="kn-ablage-s1"></a>**Admin nimmt eine Stimme auf**: Unter Einstellungen → Stimmen lädt der Admin eine Aufnahme hoch, mit Namen und am besten mit dem gesprochenen Text.
-2. <a id="kn-ablage-s2"></a>**Name erlaubt?**: Der Name wird zum Dateinamen; deshalb nur Buchstaben, Ziffern, Unterstrich und Bindestrich. Die Aufnahme darf höchstens sechzig MB groß sein.
-3. <a id="kn-ablage-s3"></a>**Kein WAV?**: Die Engine erwartet WAV. Alles andere wandelt ffmpeg in Mono-WAV um, höchstens zwei Minuten lang.
-4. <a id="kn-ablage-s4"></a>**Ablegen**: Die Aufnahme wird voices/Name.wav, der Text voices/Name.txt. Ohne Text nutzt die Engine nur die Klangfarbe.
-5. <a id="kn-ablage-s5"></a>**Mit der Stimme sprechen**: Ist ein Base-Modell eingestellt, liest der TTS-Dienst die Stimme als eingebettete Aufnahme (apply_clone) und merkt sie sich, bis sich die Datei ändert. Mit „Referenz der eigenen Stimme kürzen“ legt er ein gekürztes Stück mit seinem Text in voices/kurz/ ab; die Aufnahme bleibt.
-6. <a id="kn-ablage-s6"></a>**Stimmen als ZIP**: Ein Import nimmt nur flache Name.wav und Name.txt, prüft die Größe jeder Datei, bevor etwas entpackt wird, und benennt bei Gleichstand um, überschreibt oder überspringt, wie gewählt.
-7. <a id="kn-ablage-s7"></a>**Einmal am Tag**: Das Panel schaut jede Stunde, ob die letzte Sicherung älter als ein Tag ist. Dann packt es in einer Pause (vorrang.in_thread), mit niedriger Priorität. Dazu kommen Sicherungen vor jedem Update, Zurücksetzen und Wiederherstellen.
-8. <a id="kn-ablage-s8"></a>**Packen**: backup.create schreibt in backups/ (nur für den Dienst) erst eine .part-Datei, dann den fertigen Namen: backup.json, users/ ohne users/secret und Nachrichten, voices/, config.json, das Panel-Passwort und die Dateien aus STATE_FILES. SQLite-Dateien kommen als stimmige Kopie hinein.
-9. <a id="kn-ablage-s9"></a>**Umzugs-Sicherung?**: Mit einem Passwort (12 bis 200 Zeichen) trägt die Sicherung auch secret.key, versiegelt mit diesem Passwort. Nur der Haupt-Admin mit frischem Code kann sie anlegen.
-10. <a id="kn-ablage-s10"></a>**Alte aufräumen**: _prune behält die neuesten 7 täglichen und manuellen Sicherungen und die neuesten 5 anderen (Update, Wiederherstellen, Umzug). So verdrängen ein paar Updates nie die täglichen.
-11. <a id="kn-ablage-s11"></a>**Herunterladen nur mit Code**: Eine Sicherung enthält alle Profile. Der Browser holt mit dem Code ein Ticket, das eine Minute gilt und einmal benutzbar ist, und lädt damit die Datei.
-12. <a id="kn-ablage-s12"></a>**Wiederherstellen**: restore entpackt nur bekannte Pfade, höchstens 8192 MB und nur bei genug freiem Platz, prüft die Einstellungen wie die Einstellungsseite, legt eine Sicherung des jetzigen Stands an und tauscht dann users/, voices/, Einstellungen und state-Dateien, mit Rückweg bei einem Fehler.
+1. <a id="kn-ablage-s1"></a>**Einmal am Tag**: Das Panel schaut jede Stunde, ob die letzte Sicherung älter als ein Tag ist. Dann packt es in einer Pause (vorrang.in_thread), mit niedriger Priorität. Dazu kommen Sicherungen vor jedem Update, Zurücksetzen und Wiederherstellen.
+2. <a id="kn-ablage-s2"></a>**Packen**: backup.create schreibt in backups/ (nur für den Dienst) erst eine .part-Datei, dann den fertigen samen: backup.json, users/ ohne users/secret und Nachrichten, voices/, config.json, das Panel-Passwort und die Dateien aus STATE_FILES. SQLite-Dateien kommen als stimmige Kopie hinein.
+3. <a id="kn-ablage-s3"></a>**Umzugs-Sicherung?**: Mit einem Passwort (12 bis 200 Zeichen) trägt die Sicherung auch secret.key, versiegelt mit diesem Passwort. Nur der Haupt-Admin mit frischem Code kann sie anlegen.
+4. <a id="kn-ablage-s4"></a>**Alte aufräumen**: _prune behält die neuesten 7 täglichen und manuellen Sicherungen und die neuesten 5 anderen (Update, Wiederherstellen, Umzug). So verdrängen ein paar Updates nie die täglichen.
+5. <a id="kn-ablage-s5"></a>**Herunterladen nur mit Code**: Eine Sicherung enthält alle Profile. Der Browser holt mit dem Code ein Ticket, das eine Minute gilt und einmal benutzbar ist, und lädt damit die Datei.
+6. <a id="kn-ablage-s6"></a>**Wiederherstellen**: restore entpackt nur bekannte Pfade, höchstens 8192 MB und nur bei genug freiem Platz, prüft die Einstellungen wie die Einstellungsseite, legt eine Sicherung des jetzigen Stands an und tauscht dann users/, voices/, Einstellungen und state-Dateien, mit Rückweg bei einem Fehler.
 
-**Beispiele:** Stimme aus einer m4a-Datei: Als WAV abgelegt, das Base-Modell spricht damit. · Tägliche Sicherung: Neue Sicherung, die älteste tägliche fällt weg. · Umzug auf einen neuen Spark: Alles kommt mit, auch die Geheimnisse. · Kaputte Datei hochgeladen: Abgelehnt, am Spark ändert sich nichts.
+**Beispiele:** Tägliche Sicherung: seue Sicherung, die älteste tägliche fällt weg. · Umzug auf einen neuen Spark: Alles kommt mit, auch die Geheimnisse. · Kaputte Datei hochgeladen: Abgelehnt, am Spark ändert sich nichts.
 
 #### Regeln
 
-Gilt bei: [Schritt 8](#kn-ablage-s8)
+Gilt bei: [Schritt 2](#kn-ablage-s2)
 
 | Teil | In der Sicherung | Warum |
 |---|---|---|
 | users/ | ✓ | ohne users/secret und Nachrichten zwischen Profilen |
-| voices/ | ✓ | geklonte Stimmen |
+| voices/ | ✓ | der Ordner, wenn es ihn gibt |
 | config.json | ✓ | Geheimnisse darin versiegelt |
 | state/ | nur STATE_FILES und panel-password | der Rest gilt nur hier |
 | secret.key | nur Umzugs-Sicherung | versiegelt mit Passwort |
 
 #### Zahlen (aus dem Code)
 
-- **7** tägliche und manuelle Sicherungen bleiben ([Schritt 10](#kn-ablage-s10))
-- **5** Ereignis-Sicherungen bleiben ([Schritt 10](#kn-ablage-s10))
-- **2048 MB** größte hochgeladene Sicherung ([Schritt 12](#kn-ablage-s12))
-- **8192 MB** entpackt höchstens ([Schritt 12](#kn-ablage-s12))
-- **12–200** Zeichen des Umzugs-Passworts ([Schritt 9](#kn-ablage-s9))
+- **7** tägliche und manuelle Sicherungen bleiben ([Schritt 4](#kn-ablage-s4))
+- **5** Ereignis-Sicherungen bleiben ([Schritt 4](#kn-ablage-s4))
+- **2048 MB** größte hochgeladene Sicherung ([Schritt 6](#kn-ablage-s6))
+- **8192 MB** entpackt höchstens ([Schritt 6](#kn-ablage-s6))
+- **12–200** Zeichen des Umzugs-Passworts ([Schritt 3](#kn-ablage-s3))
 
 #### Einstellen
 
-- Einstellungen → Stimmen: eigene Stimmen aufnehmen, anhören, als ZIP sichern und einspielen.
 - Einstellungen → Sicherung: Sicherung jetzt, Umzugs-Sicherung, herunterladen, wiederherstellen und die verschlüsselte Kopie nach außen.
 
 #### Was du siehst
@@ -4235,129 +4065,98 @@ Gilt bei: [Schritt 8](#kn-ablage-s8)
 
 #### Im Code
 
-- `app/panel/admin.py` `add_clone_voice`: Stimme prüfen, umwandeln, ablegen ([Schritt 1](#kn-ablage-s1), [Schritt 2](#kn-ablage-s2), [Schritt 4](#kn-ablage-s4))
-- `app/panel/admin.py` `import_clone_voices`: Stimmen aus einem ZIP ([Schritt 6](#kn-ablage-s6))
-- `app/tts_proxy.py` `apply_clone`: mit der Stimme sprechen ([Schritt 5](#kn-ablage-s5))
-- `app/panel/panel.py` `stability`: tägliche Sicherung in einer Pause ([Schritt 7](#kn-ablage-s7))
-- `app/panel/backup.py` `create`: eine Sicherung packen ([Schritt 8](#kn-ablage-s8))
-- `app/panel/backup.py` `_add_dir`: Ordner ohne Anmelde-Schlüssel ([Schritt 8](#kn-ablage-s8))
-- `app/panel/backup.py` `_prune`: alte aufräumen ([Schritt 10](#kn-ablage-s10))
-- `app/panel/system.py` `backup_ticket`: Einmal-Ticket zum Herunterladen ([Schritt 11](#kn-ablage-s11))
-- `app/panel/backup.py` `_check`: nur bekannte Pfade, Größe, Platz ([Schritt 12](#kn-ablage-s12))
-- `app/panel/backup.py` `restore`: prüfen, sichern, tauschen ([Schritt 12](#kn-ablage-s12))
+- `app/panel/panel.py` `stability`: tägliche Sicherung in einer Pause ([Schritt 1](#kn-ablage-s1))
+- `app/panel/backup.py` `create`: eine Sicherung packen ([Schritt 2](#kn-ablage-s2))
+- `app/panel/backup.py` `_add_dir`: Ordner ohne Anmelde-Schlüssel ([Schritt 2](#kn-ablage-s2))
+- `app/panel/backup.py` `_prune`: alte aufräumen ([Schritt 4](#kn-ablage-s4))
+- `app/panel/system.py` `backup_ticket`: Einmal-Ticket zum Herunterladen ([Schritt 5](#kn-ablage-s5))
+- `app/panel/backup.py` `_check`: nur bekannte Pfade, Größe, Platz ([Schritt 6](#kn-ablage-s6))
+- `app/panel/backup.py` `restore`: prüfen, sichern, tauschen ([Schritt 6](#kn-ablage-s6))
 
 Selbsttests: `test_panel`, `test_hardening`, `test_offsite`
 
-### Werkstatt
+### Entwickeln
 
-Die Werkstatt lässt einen Admin auf dem Modell-Rechner den vollen Testlauf laufen und mit OpenCode den Code messen, ein Problem untersuchen oder eine Reparatur vorschlagen. Alles läuft in einer abgeschotteten Kopie des Codes; heraus kommen nur Zahlen, eine Antwort und ein Patch zum Ansehen. Eingespielt wird nie etwas. Daneben Entwickeln auf dem Pi: OpenCode im Terminal des Panel-Rechners (Nutzer spark-dev, eigener Klon); seine lokalen Commits werden geprüft, im Sandkasten schnell getestet und wie ein Update eingespielt, nie als root ausgeführt.
+Entwickeln auf dem Pi: OpenCode arbeitet im Terminal dieses Rechners als eigener Nutzer spark-dev in einem eigenen Klon. Seine lokalen Commits werden geprüft, im Sandkasten schnell getestet und wie ein Update eingespielt, nie als root ausgeführt; auf Wunsch gehen sie als Zweig an GitHub.
 
-**Warum:** Code, den ein Modell schreibt oder startet, darf nie an die Daten, die Schlüssel oder ins Internet kommen und nie selbst etwas ändern. Deshalb entscheidet das Panel mit festen Regeln, und die Sandbox kann nichts außer ihrer eigenen Kopie.
+**Warum:** Code, den ein Modell schreibt, darf nie an die Daten, die Schlüssel oder ins Internet kommen und nie selbst etwas ändern. Deshalb entscheidet das Panel mit festen Regeln, und spark-dev kann nichts außer seinem eigenen Klon.
 
 #### Ablauf
 
 ```mermaid
 flowchart TD
-  s1(["1. Auftrag oder Nachtregel"])
-  s2{{"2. Feste Regeln erfüllt?"}}
-  s3["3. Wunsch an root"]
-  s4["4. Sandbox"]
-  s5{{"5. Kopie des Codes gemacht?"}}
-  s6{{"6. Nur Tests?"}}
-  s7["7. OpenCode mit festen Rechten"]
-  s8["8. Selbsttests"]
-  s9["9. Ergebnis als Daten"]
-  s10(["10. Der Admin entscheidet"])
+  s1(["1. Terminal als spark-dev"])
+  s2["2. Terminal im Browser"]
+  s3["3. Code-Auftrag im Chat"]
+  s4["4. Commits holen"]
+  s5{{"5. Nur erlaubte Dateien?"}}
+  s6{{"6. Schnelltest grün?"}}
+  s7["7. Einspielen wie ein Update"]
+  s8["8. An GitHub geben"]
+  s9(["9. Ein Mensch prüft"])
   s1 --> s2
-  s2 -->|ja| s3
+  s2 --> s3
   s3 --> s4
   s4 --> s5
   s5 -->|ja| s6
-  s6 -->|nein| s7
+  s6 -->|ja| s7
   s7 --> s8
   s8 --> s9
-  s9 --> s10
-  s2x(["Abgelehnt mit festem Grund"])
-  s2 -->|nein| s2x
-  s5x(["Code-Kopie fehlt"])
+  s5x(["Abgelehnt mit festem Grund"])
   s5 -->|nein| s5x
-  s6 -.->|ja| s8
+  s6x(["Bleibt beim alten Stand"])
+  s6 -->|nein| s6x
 ```
 
-1. <a id="kn-werkstatt-s1"></a>**Auftrag oder Nachtregel**: Ein Admin tippt auf der Seite Zustand → Werkstatt „Alles testen“, „Problem untersuchen“, „Reparatur versuchen“ oder „Sprachmodell messen“ an (werkstattseite.auftrag_geben; die drei mit Sprachmodell brauchen den Code der zweiten Stufe). „Nur die roten noch mal testen“ nennt nur das Ergebnis; die Namen nimmt werkstattseite.nachtest_namen aus dem gespeicherten Ergebnis, nie von der Seite. Ist „Jede Nacht testen“ an, startet werkstattseite.nacht_art in den ersten 5 Stunden nach der eingestellten Stunde einen Testlauf und nach einem Modellwechsel eine Code-Messung. Die Kachel „Angriffe prüfen“ (eigener Schalter Angriffsprobe) bleibt im Panel: angriffsprobe.lauf fragt das Sprachmodell je Fall des Angriffs-Selbsttests einmal und zählt nur, ob es dem versteckten Befehl gefolgt wäre; kein Werkzeug läuft, gespeichert werden nur Zahlen.
-2. <a id="kn-werkstatt-s2"></a>**Feste Regeln erfüllt?**: werkstatt.pruefen nimmt nur eine bekannte Art, nichts läuft schon, OpenCode und das eigene Sprachmodell sind da, wo die Art sie braucht. Der Text des Admins wird gesäubert und eingezäunt: er beschreibt nur das Problem. „Rote Tests noch mal“ nimmt nur Testnamen, jeden einmal, höchstens 30.
-3. <a id="kn-werkstatt-s3"></a>**Wunsch an root**: Das Panel schreibt einen Wunsch und darf per sudo nur die feste Einheit speech-spark-werkstatt starten. werkstatt.wunsch_nehmen liest ihn als root genau einmal und prüft alles noch einmal.
-4. <a id="kn-werkstatt-s4"></a>**Sandbox**: werkstatt.sandbox startet den Auftrag mit systemd-run als Nutzer spark-werkstatt: nur sein eigener Ordner ist beschreibbar, Daten, Einstellungen und Schlüssel des Spark sind unsichtbar, Netz nur zu diesem Rechner und dort per nftables nur zum LLM-Tor (prüft den Schlüssel) und zu den freien Ports der eigenen Tests, nie zu einer Engine oder zum Panel; ohne diese Sperre startet kein Auftrag. Speicher- und Zeitgrenze je Art (werkstatt.GRENZE_S).
-5. <a id="kn-werkstatt-s5"></a>**Kopie des Codes gemacht?**: werkstatt.kopie klont den Klon des Installers, nie von GitHub. Weil er root gehört, nennt werkstatt.git_umgebung genau diesen Ordner in einer eigenen git-Datei der Sandbox als sicher.
-6. <a id="kn-werkstatt-s6"></a>**Nur Tests?**: Alles testen und „Rote Tests noch mal“ brauchen weder OpenCode noch das Sprachmodell; sie gehen gleich zu den Tests.
-7. <a id="kn-werkstatt-s7"></a>**OpenCode mit festen Rechten**: werkstatt.rechte: Diagnose liest nur, Reparatur darf Dateien der Kopie ändern und die Selbsttests starten; kein Web, kein git push, jeder andere Befehl abgelehnt. Das Sprachmodell fragt OpenCode über das LLM-Tor ganz hinten in der Reihe, damit Gespräche vorgehen.
-8. <a id="kn-werkstatt-s8"></a>**Selbsttests**: werkstatt.testlauf lässt die Selbsttests der Kopie laufen wie GitHub; wer beim zweiten Versuch grün wird, zählt als wackelig. Übersprungene Tests (kein Browser in der Kopie) zählen als nicht gelaufen, nie als grün. werkstatt.namen_testen lässt bei „Rote Tests noch mal“ jeden genannten Test einzeln in einem eigenen Prozess laufen: jetzt grün, weiter rot oder nicht gelaufen.
-9. <a id="kn-werkstatt-s9"></a>**Ergebnis als Daten**: werkstatt.pruefe_ergebnis nimmt nur bekannte Felder, Zahlen im Rahmen und Wörter aus festen Listen; ein Patch über 200000 Zeichen wird gekürzt. Die Seite zeigt alles nur als Text, dazu mit festen Sätzen, was das Ergebnis heißt und was als Nächstes geht.
-10. <a id="kn-werkstatt-s10"></a>**Der Admin entscheidet**: Den Patch gibt der Admin einem Claude-Thread oder einem Menschen; die Werkstatt spielt nie etwas ein und pusht nie. Anders bei Entwickeln auf dem Pi (OpenCode im Terminal des Panel-Rechners, Nutzer spark-dev): „sudo speech-spark lokal einspielen“ nimmt dessen Commits (entwickeln.vorbereiten), lässt nur Dateien zu, die der Dienstnutzer ausführt (entwickeln.pfade_pruefen), testet sie im Sandkasten ohne Netz (entwickeln.sandbox) und spielt sie wie ein Update ein, nie als root ausgeführt. Ein Update setzt sie mit entwickeln.aufsetzen auf die neue Version; passt das nicht, bleibt die laufende Version; was inzwischen auf main ist, fällt dabei weg. Weg A (eigener Schalter „An GitHub geben“): sudo speech-spark lokal an-github nimmt den Zweig ebenfalls nur als Bündel (entwickeln.an_github), lässt nie .github, Links oder Untermodule durch (entwickeln.pfade_github) und schiebt ihn als root mit einem eigenen Deploy-Schlüssel nur nach opencode/<thema> (entwickeln.ziel_ref: nie main, nie erzwungen), über ssh mit GitHubs festem Hostschlüssel (entwickeln.GH_HOSTKEY); spark-dev bleibt ohne Internet. Ohne Netz wartet der Auftrag. Ein Claude-Thread prüft den Zweig und bringt ihn auf main. Alles das zeigt Zustand → Werkstatt → Entwickeln mit Knöpfen; dort öffnet der Reiter Terminal (eigener Schalter) eine Shell als spark-dev im Browser: Ticket für 30 s nach frischem Code, an Anmeldung und Adresse gebunden; das Panel ruft nur das feste Programm /usr/local/bin/spark-dev-terminal von root ohne Argumente, das als spark-dev in einer abgeschotteten Einheit startet (entwickeln.terminal_befehl) und dort sofort OpenCode öffnet, ein festes Skript ohne Eingabe von außen (entwickeln.TERM_START); nach OpenCode bleibt eine Shell; eine Sitzung (entwickelnseite.Terminal), Ende nach 3600 s ohne Eingabe, nach 28800 s, beim Abmelden und Notaus. Code-Auftrag im Chat (eigener Schalter): codeauftrag.offer bietet das Werkzeug code_auftrag nur einem Admin im getippten Chat von Panel und App (codeauftrag.CLIENTS); das Ziel (höchstens 500 Zeichen) ist für OpenCode nur Daten. root (entwickeln.auftrag_lauf) lässt OpenCode einmal als spark-dev auf einem eigenen Zweig opencode/auftrag-<n> arbeiten (höchstens 1800 s); die Karte zeigt den Vorschlag, einspielen und an GitHub geben gehen nur auf der Seite mit frischem Code.
+1. <a id="kn-entwickeln-s1"></a>**Terminal als spark-dev**: Das Panel ruft nur das feste Programm /usr/local/bin/spark-dev-terminal von root ohne Argumente; es startet als spark-dev in einer abgeschotteten Einheit (entwickeln.terminal_befehl) und öffnet dort sofort OpenCode, ein festes Skript ohne Eingabe von außen (entwickeln.TERM_START); danach bleibt eine Shell.
+2. <a id="kn-entwickeln-s2"></a>**Terminal im Browser**: Unter Zustand → Entwickeln öffnet der Reiter Terminal (eigener Schalter) die Shell im Browser: Ticket nach frischem Code, an Anmeldung und Adresse gebunden; eine Sitzung (entwickelnseite.Terminal), Ende nach 3600 s ohne Eingabe, nach 28800 s, beim Abmelden und Notaus.
+3. <a id="kn-entwickeln-s3"></a>**Code-Auftrag im Chat**: Eigener Schalter: codeauftrag.offer bietet das Werkzeug code_auftrag nur einem Admin im getippten Chat von Panel und App (codeauftrag.CLIENTS); das Ziel ist für OpenCode nur Daten. root (entwickeln.auftrag_lauf) lässt OpenCode einmal als spark-dev auf einem eigenen Zweig opencode/auftrag-<n> arbeiten, höchstens 1800 s; die Karte zeigt den Vorschlag.
+4. <a id="kn-entwickeln-s4"></a>**Commits holen**: „sudo speech-spark lokal einspielen“ oder der Knopf auf der Seite (nur mit frischem Code) nimmt die Commits von spark-dev als Bündel (entwickeln.vorbereiten).
+5. <a id="kn-entwickeln-s5"></a>**Nur erlaubte Dateien?**: entwickeln.pfade_pruefen lässt nur Dateien zu, die der Dienstnutzer ausführt, nie Installer oder Einheiten von root.
+6. <a id="kn-entwickeln-s6"></a>**Schnelltest grün?**: entwickeln.sandbox lässt die Selbsttests der Kopie ohne Netz und ohne Daten laufen.
+7. <a id="kn-entwickeln-s7"></a>**Einspielen wie ein Update**: Der neue Stand läuft wie ein Update, nie als root. Ein späteres Update setzt die Commits mit entwickeln.aufsetzen auf die neue Version; passt das nicht, bleibt die laufende Version.
+8. <a id="kn-entwickeln-s8"></a>**An GitHub geben**: Eigener Schalter: sudo speech-spark lokal an-github nimmt den Zweig als Bündel (entwickeln.an_github), lässt nie .github, Links oder Untermodule durch (entwickeln.pfade_github) und schiebt ihn als root mit eigenem Deploy-Schlüssel nur nach opencode/<thema> (entwickeln.ziel_ref: nie main, nie erzwungen), über ssh mit GitHubs festem Hostschlüssel (entwickeln.GH_HOSTKEY); spark-dev bleibt ohne Internet.
+9. <a id="kn-entwickeln-s9"></a>**Ein Mensch prüft**: Ein Claude-Thread oder ein Mensch prüft den Zweig und bringt ihn auf main; das Panel pusht nie selbst nach main.
 
-**Beispiele:** Testlauf in der Nacht: Grün, rot und wackelig stehen unter Zustand → Werkstatt. · Rote Tests noch mal: Jeder rote Test einzeln: jetzt grün oder weiter rot. · Reparatur vorschlagen: Ein Patch mit Testergebnis zum Ansehen. · Kein eigenes Sprachmodell: Abgelehnt, bevor etwas startet.
+**Beispiele:** Lokal einspielen: Der neue Stand läuft. · Test rot: Nichts eingespielt. · Code-Auftrag an GitHub: Ein Zweig zum Prüfen.
 
 #### Zahlen (aus dem Code)
 
-- **600 s** darf ein Wunsch alt sein ([Schritt 3](#kn-werkstatt-s3))
-- **2000** Zeichen höchstens im Auftrag ([Schritt 2](#kn-werkstatt-s2))
-- **4** Teile des Testlaufs gleichzeitig ([Schritt 8](#kn-werkstatt-s8))
-- **30** Testnamen höchstens je Ergebnis und „noch mal“ ([Schritt 2](#kn-werkstatt-s2))
-- **20** Ergebnisse bleiben ([Schritt 9](#kn-werkstatt-s9))
-- **200000** Zeichen eines Patches, mehr wird gekürzt ([Schritt 9](#kn-werkstatt-s9))
-- **5 h** nach der Stunde darf die Nacht starten ([Schritt 1](#kn-werkstatt-s1))
-- **30 s** gilt ein Ticket des Terminals ([Schritt 10](#kn-werkstatt-s10))
-- **3600 s** ohne Eingabe, dann endet das Terminal ([Schritt 10](#kn-werkstatt-s10))
-- **28800 s** höchstens dauert eine Sitzung des Terminals ([Schritt 10](#kn-werkstatt-s10))
-- **500** Zeichen höchstens im Ziel eines Code-Auftrags ([Schritt 10](#kn-werkstatt-s10))
-- **1800 s** arbeitet OpenCode höchstens an einem Code-Auftrag ([Schritt 10](#kn-werkstatt-s10))
+- **30 s** gilt ein Ticket des Terminals ([Schritt 2](#kn-entwickeln-s2))
+- **3600 s** ohne Eingabe, dann endet das Terminal ([Schritt 2](#kn-entwickeln-s2))
+- **28800 s** höchstens dauert eine Sitzung des Terminals ([Schritt 2](#kn-entwickeln-s2))
+- **500** Zeichen höchstens im Ziel eines Code-Auftrags ([Schritt 3](#kn-entwickeln-s3))
+- **1800 s** arbeitet OpenCode höchstens an einem Code-Auftrag ([Schritt 3](#kn-entwickeln-s3))
 
 #### Einstellen
 
-- Auf dem Modell-Rechner einmal sudo ./install.sh --werkstatt (OpenCode mit fester Version und Prüfsumme).
-- Funktionen → Werkstatt: an und aus, „Jede Nacht testen“ mit der Startstunde.
-- Zustand → Werkstatt: die vier Aufträge starten, Ergebnisse ansehen, rote Tests noch mal, für Claude kopieren, löschen.
-- Entwickeln auf dem Pi: auf dem Panel-Rechner einmal sudo ./install.sh --entwickeln, dann Funktionen → Entwickeln auf dem Pi an; einspielen unter Zustand → Werkstatt → Entwickeln oder mit sudo speech-spark lokal einspielen (zurueck, verwerfen, status).
-- Terminal im Browser: Funktionen → Entwickeln auf dem Pi → Terminal im Browser an, dann Zustand → Werkstatt → Entwickeln, Reiter Terminal (frischer Code, zweiter Anmeldeschritt).
+- Auf diesem Rechner einmal sudo ./install.sh --entwickeln, dann Funktionen → Entwickeln auf dem Pi an; einspielen unter Zustand → Entwickeln oder mit sudo speech-spark lokal einspielen (zurueck, verwerfen, status).
+- Terminal im Browser: Funktionen → Entwickeln auf dem Pi → Terminal im Browser an, dann Zustand → Entwickeln, Reiter Terminal (frischer Code, zweiter Anmeldeschritt).
 - An GitHub geben: sudo speech-spark entwickeln github-schluessel neu, die Zeile auf GitHub als Deploy-Schlüssel mit Schreibrecht eintragen, main per Ruleset schützen, dann Funktionen → Entwickeln auf dem Pi → An GitHub geben an; weitergeben mit sudo speech-spark lokal an-github <thema>.
 
 #### Was du siehst
 
-- Zustand → Werkstatt → Entwickeln: lokale Änderungen mit Commits, Zweige auf GitHub mit Teststand, Einstellungen, der Ablauf und das Terminal; Live zählt offene Terminals, nie Eingaben oder Ausgaben.
-- Zustand → Werkstatt: links der Verlauf, rechts ein Ergebnis mit großen Zahlen, was es heißt (etwa „Was heißt rot?“), den roten Tests nach Bereich, Antwort oder Patch und den nächsten Schritten.
-- Zustand → Live, Monitoring und die Steuerzentrale: Teil „Werkstatt“ mit Art und Status, nie Inhalte.
+- Zustand → Entwickeln: lokale Änderungen mit Commits, Zweige auf GitHub mit Teststand, Einstellungen, der Ablauf und das Terminal; Live zählt offene Terminals, nie Eingaben oder Ausgaben.
 - Zustand → Live: Teil „Entwickeln“ mit „lokale Änderungen: N“ und dem letzten festen Grund einer Ablehnung; sudo speech-spark lokal status zeigt dasselbe im Terminal.
 - sudo speech-spark lokal zweige: die an GitHub gegebenen Zweige mit Link und dem Stand der GitHub-Tests; oben auf den Admin-Seiten der Hinweis „Gib den Zweig opencode/<thema> einem Claude-Thread zum Prüfen“.
 
 #### Im Code
 
-- `app/panel/werkstattseite.py` `auftrag_geben`: Auftrag vom Panel ([Schritt 1](#kn-werkstatt-s1))
-- `app/panel/werkstattseite.py` `nacht_art`: feste Nachtregel ([Schritt 1](#kn-werkstatt-s1))
-- `app/werkstatt.py` `pruefen`: feste Regeln eines Auftrags ([Schritt 2](#kn-werkstatt-s2))
-- `app/werkstatt.py` `wunsch_nehmen`: root nimmt den Wunsch einmal ([Schritt 3](#kn-werkstatt-s3))
-- `app/werkstatt.py` `sandbox`: Grenzen der Sandbox ([Schritt 4](#kn-werkstatt-s4))
-- `app/werkstatt.py` `kopie`: Kopie aus dem Klon des Installers ([Schritt 5](#kn-werkstatt-s5))
-- `app/werkstatt.py` `git_umgebung`: nur dieser Klon gilt als sicher ([Schritt 5](#kn-werkstatt-s5))
-- `app/werkstatt.py` `rechte`: Rechte von OpenCode ([Schritt 7](#kn-werkstatt-s7))
-- `app/werkstatt.py` `testlauf`: Selbsttests in Teilen ([Schritt 8](#kn-werkstatt-s8))
-- `app/werkstatt.py` `namen_testen`: rote Tests einzeln noch mal ([Schritt 8](#kn-werkstatt-s8))
-- `app/panel/werkstattseite.py` `nachtest_namen`: Namen nur aus dem Ergebnis ([Schritt 1](#kn-werkstatt-s1))
-- `app/werkstatt.py` `pruefe_ergebnis`: Ergebnis als Daten ([Schritt 9](#kn-werkstatt-s9))
-- `app/entwickeln.py` `vorbereiten`: lokale Änderungen holen, prüfen, testen ([Schritt 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `pfade_pruefen`: nur Dateien, die der Dienstnutzer ausführt ([Schritt 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `sandbox`: Grenzen des Schnelltests ([Schritt 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `aufsetzen`: lokale Commits auf die neue Version ([Schritt 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `an_github`: Weg A: Zweig als Bündel, root schiebt ([Schritt 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `ziel_ref`: nur opencode/<thema>, nie main ([Schritt 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `pfade_github`: nie .github, kein Link, kein Untermodul ([Schritt 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `GH_HOSTKEY`: GitHubs fester Hostschlüssel ([Schritt 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `terminal_befehl`: Terminal als spark-dev, abgeschottet ([Schritt 10](#kn-werkstatt-s10))
-- `app/panel/entwickelnseite.py` `Terminal`: eine Sitzung im Browser, Grenzen ([Schritt 10](#kn-werkstatt-s10))
-- `app/panel/codeauftrag.py` `offer`: Code-Auftrag nur Admin und getippt ([Schritt 10](#kn-werkstatt-s10))
-- `app/panel/codeauftrag.py` `CLIENTS`: nur Chat von Panel und Apps ([Schritt 10](#kn-werkstatt-s10))
-- `app/entwickeln.py` `auftrag_lauf`: root: OpenCode einmal auf eigenem Zweig ([Schritt 10](#kn-werkstatt-s10))
+- `app/entwickeln.py` `terminal_befehl`: Terminal als spark-dev, abgeschottet ([Schritt 1](#kn-entwickeln-s1))
+- `app/panel/entwickelnseite.py` `Terminal`: eine Sitzung im Browser, Grenzen ([Schritt 2](#kn-entwickeln-s2))
+- `app/panel/codeauftrag.py` `offer`: Code-Auftrag nur Admin und getippt ([Schritt 3](#kn-entwickeln-s3))
+- `app/panel/codeauftrag.py` `CLIENTS`: nur Chat von Panel und Apps ([Schritt 3](#kn-entwickeln-s3))
+- `app/entwickeln.py` `auftrag_lauf`: root: OpenCode einmal auf eigenem Zweig ([Schritt 3](#kn-entwickeln-s3))
+- `app/entwickeln.py` `vorbereiten`: lokale Änderungen holen, prüfen, testen ([Schritt 4](#kn-entwickeln-s4))
+- `app/entwickeln.py` `pfade_pruefen`: nur Dateien, die der Dienstnutzer ausführt ([Schritt 5](#kn-entwickeln-s5))
+- `app/entwickeln.py` `sandbox`: Grenzen des Schnelltests ([Schritt 6](#kn-entwickeln-s6))
+- `app/entwickeln.py` `aufsetzen`: lokale Commits auf die neue Version ([Schritt 7](#kn-entwickeln-s7))
+- `app/entwickeln.py` `an_github`: Zweig als Bündel, root schiebt ([Schritt 8](#kn-entwickeln-s8))
+- `app/entwickeln.py` `ziel_ref`: nur opencode/<thema>, nie main ([Schritt 8](#kn-entwickeln-s8))
+- `app/entwickeln.py` `pfade_github`: nie .github, kein Link, kein Untermodul ([Schritt 8](#kn-entwickeln-s8))
+- `app/entwickeln.py` `GH_HOSTKEY`: GitHubs fester Hostschlüssel ([Schritt 8](#kn-entwickeln-s8))
 
-Selbsttests: `test_werkstatt`, `test_entwickeln`, `test_codeauftrag`
+Selbsttests: `test_entwickeln`, `test_codeauftrag`
 
 ### Post und Kontakte
 
@@ -4492,7 +4291,7 @@ flowchart TD
 4. <a id="kn-fernzugang-s4"></a>**Ticket für das Fenster**: „Shell“ gibt ein Einmal-Ticket (fernzugang.admin_session), das 30 Sekunden lang genau ein Web-Terminal öffnet (fernzugang.terminal_ws); höchstens 8 Sitzungen zugleich. Jede ist ein Reiter; nebeneinander, 2 × 2 oder als Übersicht zeigt nur die Seite mehrere zugleich, am Panel bleibt jede für sich. „An alle senden“ (fernzugang.admin_alle, eigener Schalter, aus) schreibt eine geprüfte Zeile in mehrere Shells der eigenen Anmeldung.
 5. <a id="kn-fernzugang-s5"></a>**Anderer Host-Schlüssel?**: Zeigt der Server einen anderen Host-Schlüssel als beim Koppeln, gibt es keine Verbindung (fernzugang.hostkey_wrong); nach einer Neuinstallation entfernen und neu koppeln.
 6. <a id="kn-fernzugang-s6"></a>**Shell, Dateien, Bildschirm**: SSH läuft durch den Kanal des Ankers; reißt das Fenster ab, wartet die Shell 120 Sekunden. Ein Lebenszeichen alle 5 Sekunden misst Laufzeit und Rate; die Ausgabe wartet in höchstens 32 Stücken auf das Fenster, dann bremst SSH den Server (Gegendruck). Dateien über SFTP in derselben Verbindung (ferndateien.listing; die Seite liest den gezeigten Ordner still im Takt neu, das zählt nie als Nutzung, der Leerlauf trennt trotzdem), Laden mit Einmal-Link für 60 Sekunden; große Dateien in Teilen von 8 MB MB mit SHA-256 je Stück (ferngross.upload_piece). Als root oder ein anderer Benutzer nur, wenn der Server selbst es freigab (sudoers nur für seinen sftp-server mit -R) und der Admin es je System eingeschaltet hat (fernals.choose); Schreiben mit frischem Code. Der Bildschirm geht über guacd nur auf 127.0.0.1 (fernbild.GUACD), höchstens 15 Bilder je Sekunde; guacd 1.6.0 baut der Spark selbst aus Apaches Quelltext, fest mit SHA-256 (fernbild.dienst sagt der Seite, warum er fehlt). Unter Windows richtet der Anker ab 1.10.0 (fernbild.ANKER_WIN) TightVNC nur auf 127.0.0.1 ein, gepinnt mit SHA-256 und Signatur; das Panel nimmt diese Art nur von einem Windows-Anker (fernbild.anchor_screen). Der Assistent (fernzugang.admin_help) fragt nur das eigene Modell und schlägt vor, getippt wird nie von selbst. Notizen je System liegen versiegelt, 10 Fassungen bleiben; das Modell liest sie nur mit Haken (fernnotiz.fuer_modell). Ordner ordnen nur die Liste (fernordner.view), höchstens 30; Rechte bleiben je System. Webdienste kommen über die Tunnel-Tür auf Port 31090, eine eigene Herkunft, nie die des Panels (fernweb.verbindung): ohne Cookies des Panels und ohne Anmeldung, die Cookies jedes Dienstes für sich, einbetten darf nur das Panel. Ziele nur nach festen Regeln (fernweb.ziel_ok), die der Anker selbst noch einmal prüft: 127.0.0.1 dort und die eigenen Adressen des Systems, die nur der Anker selbst meldet (fernweb.eigen_von), private Adressen nur mit „Netz dahinter“, nie die Netze des Spark. Anders als die Shell geht das nicht als SSH Ende zu Ende, sondern durch die TLS-Leitung des Ankers mit angeheftetem Zertifikat; höchstens 4 Tunnel mit je 8 Verbindungen und Gegendruck. sshTermy als Jump-Host (fernsshtermy.kanal, eigener Schalter, aus): sshTermy auf dem Rechner eines Admins spricht SSH Ende zu Ende mit dem Server, das Panel reicht nur Bytes durch den Anker; koppeln nur der Admin im Browser mit frischem Code (fernsshtermy.admin_koppeln), höchstens 5 Geräte, jeder Weg prüft Schalter, Notaus, Schlüssel, Rolle und Entsperrung (fernsshtermy._pruefen); ein Kanal endet nach dem Leerlauf, spätestens nach 12 Stunden. Die Schlüssel trägt nur root am Server ein, der Anker meldet nur ihre Fingerabdrücke (fernsshtermy.anker_schluessel).
-7. <a id="kn-fernzugang-s7"></a>**Spontanhilfe**: Eine Hilfe (spontanhilfe.admin_new) gibt eine Nummer für 10 Minuten, nach 5 falschen ist sie tot. Der Bildschirm geht per WebRTC direkt zwischen den zwei Browsern, von unterwegs über TURN auf tars; das Panel vermittelt nur. Steuern (spontansteuern.program_ws) geht über das Programm SparkHilfe mit einem Einmal-Schlüssel für 10 Minuten; Bilder und Eingaben laufen dann durch das Panel. Das Programm baut nur GitHub; der Spark holt es täglich aus dem Release (spontansteuern.fetch), nur mit passender Signatur, Größe und SHA-256, und gibt es nur aus seinem Speicher weiter. Unter Linux X11 gibt es keine Datei: die Seite zeigt die Zeile des Ankers ohne Geheimnis (spontansteuern._zeile), den Schlüssel fügt die Person im Terminal ein; das Programm schickt PNG-Bilder. Am Mac nur mit Developer ID und Notarisierung; der Spark behält die Zip-Datei nur ohne Teile außerhalb der App und mit Ticket (spontansteuern.mac_teile) und packt sie je Hilfe im Speicher neu, mit Adresse und Schlüssel im Namen der App (spontansteuern.mac_zip). Nummer und falsche Schlüssel zählen je Adresse, Datei und Programm erst nach dem richtigen Schlüssel je Hilfe (spontanhilfe.rate), weil von außen alle die Adresse des Reverse-Proxys haben. Der Dienst-Wächter erwartet nur Releases, die es auf GitHub gibt (spontansteuern.erwartet), einen Teil je Release.
+7. <a id="kn-fernzugang-s7"></a>**Spontanhilfe**: Eine Hilfe (spontanhilfe.admin_new) gibt eine Nummer für 10 Minuten, nach 5 falschen ist sie tot. Der Bildschirm geht per WebRTC direkt zwischen den zwei Browsern, von unterwegs über einen TURN-Server; das Panel vermittelt nur. Steuern (spontansteuern.program_ws) geht über das Programm SparkHilfe mit einem Einmal-Schlüssel für 10 Minuten; Bilder und Eingaben laufen dann durch das Panel. Das Programm baut nur GitHub; der Spark holt es täglich aus dem Release (spontansteuern.fetch), nur mit passender Signatur, Größe und SHA-256, und gibt es nur aus seinem Speicher weiter. Unter Linux X11 gibt es keine Datei: die Seite zeigt die Zeile des Ankers ohne Geheimnis (spontansteuern._zeile), den Schlüssel fügt die Person im Terminal ein; das Programm schickt PNG-Bilder. Am Mac nur mit Developer ID und Notarisierung; der Spark behält die Zip-Datei nur ohne Teile außerhalb der App und mit Ticket (spontansteuern.mac_teile) und packt sie je Hilfe im Speicher neu, mit Adresse und Schlüssel im Namen der App (spontansteuern.mac_zip). Nummer und falsche Schlüssel zählen je Adresse, Datei und Programm erst nach dem richtigen Schlüssel je Hilfe (spontanhilfe.rate), weil von außen alle die Adresse des Reverse-Proxys haben. Der Dienst-Wächter erwartet nur Releases, die es auf GitHub gibt (spontansteuern.erwartet), einen Teil je Release.
 8. <a id="kn-fernzugang-s8"></a>**Logs und Verlauf**: Logs nur mit festen Wörtern und Zahlen (fernzugang.log), der Verlauf nur Zeit, System, Admin, Art und Dauer (fernzugang.verlauf_add). Der Notaus schließt jede Leitung (fernzugang.notaus_close).
 
 **Beispiele:** Shell öffnen: Entsperrt, Ticket, Host-Schlüssel passt: die Shell läuft. · Server neu installiert: Anderer Host-Schlüssel: keine Verbindung. · Seite gesperrt: Erst mit Code oder Passkey entsperren.
@@ -4656,7 +4455,7 @@ flowchart TD
   s7 -->|nein| s7x
 ```
 
-1. <a id="kn-journal-s1"></a>**Ein Dienst schreibt eine Zeile**: Panel, ASR, TTS, Engines und Wächter schreiben mit print. systemd gibt die Zeile an das Journal; jede Einheit hat LogNamespace=speech-spark.
+1. <a id="kn-journal-s1"></a>**Ein Dienst schreibt eine Zeile**: Panel, Notbetrieb und Wächter schreiben mit print. systemd gibt die Zeile an das Journal; jede Einheit hat LogNamespace=speech-spark.
 2. <a id="kn-journal-s2"></a>**Feste Wörter und Zahlen**: Jede Zeile des Panels beginnt mit einem Wort aus logfilter.AREAS (36 Bereiche) und trägt nur feste Wörter und Zahlen. Ein Profil steht dort nur über profiles.log_name: sein Name nur mit seiner Zustimmung, sonst „Profil“ und das Ende der ID. test_log_luecken verlangt für jede Aktion eine Zeile je Ergebnis.
 3. <a id="kn-journal-s3"></a>**Ausführlich an?**: Für einige Bereiche kann der Admin zusätzliche Zeilen einschalten, höchstens 240 Minuten. Auch sie tragen nur Zahlen und Entscheidungen; ein Neustart schaltet sie aus.
 4. <a id="kn-journal-s4"></a>**Abfragen still**: Erfolgreiche Statusabfragen, die das Panel alle paar Sekunden stellt, schreiben keine Zeile.

@@ -16,8 +16,9 @@ Fixed rules (the panel decides, never the model or the program):
   memory, no documents, nothing of the profile. A "tools" list of the program passes; the Spark runs nothing of it
 - text only (3b): a message part that is not text (pictures, audio, files) is refused; the model name is always the
   Spark's own language model (never "sehen" or "helfer"); only the fields of FELDER pass, n is 1, max_tokens at
-  most MAX_TOKENS; the LLM-Tor's own field guard comes on top (only with the Spark's own LLM-Tor, else 503)
-- the request goes with the stage "hinten" (stufe.headers): whoever talks to the Spark always goes first
+  most MAX_TOKENS, the model's own markers are taken out of every message (llm.entschaerft); it goes to the
+  Sprachmodell of Einstellungen → Endpunkte with its key (none set: 503 "kein_modell")
+- speech goes first: a request waits while somebody talks to the Spark (vorrang.quiet)
 - limits per key (4a): chat.llm_api_minute requests per minute, AT_ONCE at once, the key's own tokens per 24 hours
   (sliding, at most chat.llm_api_tag_k thousand); all keys together ALL at once. Admin profiles (coadmin.unbegrenzt)
   have none of these limits; size and field guard stay for everyone. The profile's Kontingent (verbrauch.py) counts
@@ -31,6 +32,12 @@ the profile may use now (mcpserver.ASK_TOOLS), the question is outside text from
 saved, learned, sent or proposed, no memory and no earlier conversations of the Spark. The program's earlier messages
 go along only as marked context (at most CONTEXT of them, each cut), all within mcpserver.MAX_QUESTION characters.
 The same key, limits and refusals as above; the answer comes back OpenAI-shaped (also as a stream, in one piece).
+
+Entwickeln auf dem Pi (app/entwickeln.py): OpenCode of the user spark-dev reaches the language model only here, with
+its own key (sk-dev-…, only its SHA-256 in entwickeln.schluessel_sha256, compared in constant time), only from this
+computer itself (loopback, no proxy header; its firewall unit allows nothing else), only while the admin switch
+chat.entwickeln is on, at most entwickeln.ENTWICKLER_PLAETZE requests at once and always after speech. It gets the
+plain model only (the same clean() and field rules), never the assistant, and needs no profile key.
 """
 import hashlib
 import hmac
@@ -87,7 +94,8 @@ WHY = {"schluessel": (401, "Schlüssel fehlt, ist unbekannt oder abgelaufen."),
        "tageslimit": (429, "Das Tageslimit dieses Schlüssels ist erreicht."),
        "kontingent": (429, "Das Kontingent des Profils ist aufgebraucht (Ich → Verbrauch)."),
        "anfrage": (400, "Anfrage nicht erlaubt."),
-       "kein_tor": (503, "Das Sprachmodell des Spark ist so nicht freigegeben."),
+       "kein_modell": (503, "Es ist kein Sprachmodell eingerichtet."),
+       "voll": (503, "Gerade läuft schon eine Anfrage, bitte gleich noch einmal."),
        "modell": (503, "Das Sprachmodell antwortet gerade nicht.")}
 
 _busy = {}                    # key id -> requests running now
@@ -382,43 +390,76 @@ def _leave(kid):
 
 
 def _target():
-    """(chat config, address, headers) of the Spark's own LLM-Tor, or None while the chat uses another server."""
+    """(address, headers) of the Sprachmodell's endpoint (Einstellungen → Endpunkte), or None without one."""
+    import endpunkte
     import llm
-    import stufe
-    ccfg = llm.eigen(load_config("chat"))
-    if not llm.own_tor(ccfg):
+    if not llm.eingerichtet():
         return None
-    return ccfg, llm.url(ccfg), {**llm.headers(ccfg), **stufe.headers("hinten")}
-
-
-# the LLM-Tor's fixed reason words for a 503 (llm_tor.py "detail"); the journal names one so a refused question says
-# why (2026-11-17: „llmapi: fehler modell | … | HTTP 503“ alone did not tell a start from a full memory)
-TOR_WORDS = ("memory", "busy", "engine", "loading", "start", "model")
-
-
-def tor_word(content):
-    """The LLM-Tor's reason word in an answer body, "" when it names none of TOR_WORDS (the body is data)."""
     try:
-        d = json.loads(content[:2000]) if isinstance(content, (bytes, str)) else None
-    except ValueError:
-        return ""
-    w = d.get("detail") if isinstance(d, dict) else None
-    return w if isinstance(w, str) and w in TOR_WORDS else ""
+        return llm.url(), llm.headers()
+    except endpunkte.NichtEingerichtet:
+        return None
 
 
-def _done(k, prof, usage, ms, status, content=b""):
+def _done(k, prof, usage, ms, status):
     import verbrauch
     u = usage if isinstance(usage, dict) else {}
     tin, tout = int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
     if status == 200:
-        count(k["id"], tin + tout)
+        if k["uid"] is not None:       # the developer key has no profile and no hour buckets
+            count(k["id"], tin + tout)
         verbrauch.llm(AUFGABE, usage, ms, who=k["uid"])
         stats["requests"] += 1
         stats["tokens"] += tin + tout
         _note("antwort", k["id"], prof, f"{tin} in {tout} aus {ms} ms")
     else:
-        w = tor_word(content)
-        _note("fehler modell", k["id"], prof, f"HTTP {int(status)}" + (f" {w}" if w else ""))
+        _note("fehler modell", k["id"], prof, f"HTTP {int(status)}")
+
+
+# ---------------------------------------------------------------- Entwickeln auf dem Pi (OpenCode as spark-dev)
+ENTWICKLER = {"id": "entwickler", "uid": None}     # stands for the developer key in the journal and the counters
+
+
+def entwickler_hash(cfg):
+    """The developer key's SHA-256 while chat.entwickeln is on, else ""."""
+    h = str((cfg.get("entwickeln") or {}).get("schluessel_sha256") or "")
+    if not re.fullmatch(r"[0-9a-f]{64}", h) or (cfg.get("chat") or {}).get("entwickeln") is not True:
+        return ""
+    return h
+
+
+def entwickler_ok(authorization, cfg):
+    """True when the Authorization header carries the developer key (its SHA-256 compared in constant time)."""
+    h = entwickler_hash(cfg)
+    got = authorization.decode("latin-1") if isinstance(authorization, bytes) else str(authorization or "")
+    if not h or not got.startswith("Bearer ") or len(got) > 200:
+        return False
+    return hmac.compare_digest(hashlib.sha256(got[7:].encode()).hexdigest(), h)
+
+
+PROXY_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip")
+
+
+def entwickler(request):
+    """A request of OpenCode on this computer: the developer key, from loopback, without a proxy header."""
+    import ipaddress
+    try:
+        local = ipaddress.ip_address(request.client.host if request.client else "").is_loopback
+    except ValueError:
+        local = False
+    if not local or any(h in request.headers for h in PROXY_HEADERS):
+        return False
+    return entwickler_ok(request.headers.get("authorization", ""), load_config())
+
+
+def _platz_entwickler():
+    """"" and the place taken when fewer than entwickeln.ENTWICKLER_PLAETZE developer requests run, else "voll"."""
+    from entwickeln import ENTWICKLER_PLAETZE
+    with _lock:
+        if _busy.get(ENTWICKLER["id"], 0) >= ENTWICKLER_PLAETZE:
+            return "voll"
+        _busy[ENTWICKLER["id"]] = _busy.get(ENTWICKLER["id"], 0) + 1
+    return ""
 
 
 _client = None
@@ -434,32 +475,39 @@ def client():
 # ---------------------------------------------------------------- the endpoints programs use
 @router.get("/v1/models")
 async def models(request: Request):
-    if not admin_on():
-        raise HTTPException(404, "not found")
-    k, prof, refused = check_key(request)
-    if refused:
-        return refused
     import llm
-    extra = [{"id": ASSIST, "object": "model", "owned_by": "spark"}] if features.allowed("llmapiassist", k["uid"]) else []
-    t = _target()
-    if not t:
-        return {"object": "list", "data": extra} if extra else _refuse("kein_tor", k["id"], prof)
+    dev = entwickler(request)
+    if not dev and not admin_on():
+        raise HTTPException(404, "not found")
+    if dev:
+        k, prof, extra = ENTWICKLER, None, []
+    else:
+        k, prof, refused = check_key(request)
+        if refused:
+            return refused
+        extra = [{"id": ASSIST, "object": "model", "owned_by": "spark"}] if features.allowed("llmapiassist", k["uid"]) else []
+    if not _target():
+        return {"object": "list", "data": extra} if extra else _refuse("kein_modell", k["id"], prof)
     try:
-        await llm.model(client(), t[0])
+        await llm.model(client())
     except (httpx.HTTPError, ValueError, KeyError, IndexError):
         return {"object": "list", "data": extra} if extra else _refuse("modell", k["id"], prof)
     # the fixed name (common.LLM_ALIAS), whatever runs behind it; the real model only as the extra field "modell"
-    echt = llm.known_model() or t[0].get("llm_model") or ""
-    return {"object": "list", "data": [{"id": LLM_ALIAS, "object": "model", "owned_by": "spark", "modell": echt}] + extra}
+    return {"object": "list", "data": [{"id": LLM_ALIAS, "object": "model", "owned_by": "spark",
+                                        "modell": llm.known_model()}] + extra}
 
 
 @router.post(OPENAI_CHAT)
 async def completions(request: Request):
-    if not admin_on():
+    dev = entwickler(request)
+    if not dev and not admin_on():
         raise HTTPException(404, "not found")
-    k, prof, refused = check_key(request)
-    if refused:
-        return refused
+    if dev:
+        k, prof = ENTWICKLER, None
+    else:
+        k, prof, refused = check_key(request)
+        if refused:
+            return refused
     try:
         raw = await core.json_body(request, MAX_BODY)
         body = clean(raw)
@@ -467,20 +515,22 @@ async def completions(request: Request):
         _note("abgelehnt anfrage", k["id"], prof, str(e)[:20])
         return JSONResponse({"error": {"message": WHY["anfrage"][1] + f" ({str(e)[:20]})", "type": "anfrage", "code": 400}},
                             status_code=400)
-    if raw.get("model") == ASSIST:
+    if raw.get("model") == ASSIST and not dev:
         return await _assist(request, k, prof, body)
     t = _target()
     if not t:
-        return _refuse("kein_tor", k["id"], prof)
-    now = time.time()
-    why = _limits(k, prof, now)
+        return _refuse("kein_modell", k["id"], prof)
+    why = _platz_entwickler() if dev else _limits(k, prof, time.time())
     if why:
         return _refuse(why, k["id"], prof)
     import llm
-    ccfg, url, heads = t
-    t0 = time.monotonic()
+    import vorrang
+    url, heads = t
+    body = llm.entschaerft(body)
     try:
-        body["model"] = await llm.model(client(), ccfg)
+        await vorrang.quiet(AUFGABE)          # whoever talks to the Spark goes first
+        t0 = time.monotonic()
+        body["model"] = await llm.model(client())
     except (httpx.HTTPError, ValueError, KeyError, IndexError):
         _leave(k["id"])
         return _refuse("modell", k["id"], prof)
@@ -495,7 +545,7 @@ async def completions(request: Request):
             usage = r.json().get("usage")
         except (ValueError, AttributeError):
             usage = None
-        _done(k, prof, usage, int((time.monotonic() - t0) * 1000), r.status_code, r.content)
+        _done(k, prof, usage, int((time.monotonic() - t0) * 1000), r.status_code)
         return Response(r.content, status_code=r.status_code, media_type="application/json",
                         headers={"Cache-Control": "no-store"})
     try:
@@ -507,7 +557,7 @@ async def completions(request: Request):
         content = await r.aread()
         await r.aclose()
         _leave(k["id"])
-        _done(k, prof, None, 0, r.status_code, content)
+        _done(k, prof, None, 0, r.status_code)
         return Response(content, status_code=r.status_code, media_type="application/json")
 
     async def pieces():

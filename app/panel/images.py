@@ -1,6 +1,8 @@
-"""Pictures for the assistant: the person attaches a photo (panel, iPhone app, Telegram) and the
-language model looks at it itself (the own one if it can see, else the eye model by the LLM-Tor's fixed rule); the
-admin checks once with "Bilderkennung prüfen" that the running model accepts pictures (POST /api/admin/vision-test).
+"""Pictures for the assistant: the model of the endpoint kind "sehen" looks at a photo the person attaches.
+
+From the panel, the iPhone app or Telegram; the address is under Einstellungen → Endpunkte (without an entry of its
+own the Sprachmodell's address, art() picks the kind by the payload); the admin checks once with "Bilderkennung prüfen" that
+it accepts pictures (POST /api/admin/vision-test).
 
 Off until the admin switches it on (chat.images); then on for every profile unless the admin blocks one
 (Personen und Geräte → Gesperrte Funktionen); from the iPhone app also app_images, over Telegram also tg_images. Guests and
@@ -244,6 +246,15 @@ def with_pictures(message, pics):
             + [{"type": "image_url", "image_url": {"url": u}} for u in pics]}
 
 
+def art(messages):
+    """The endpoint kind for a request: "sehen" as soon as one message carries a picture, else "llm"."""
+    for m in messages or []:
+        c = m.get("content") if isinstance(m, dict) else None
+        if isinstance(c, list) and any(isinstance(x, dict) and x.get("type") == "image_url" for x in c):
+            return "sehen"
+    return "llm"
+
+
 async def _read(request, limit):
     cl = request.headers.get("content-length", "")
     if cl.isdigit() and int(cl) > limit:
@@ -298,20 +309,20 @@ def last_test():
 
 
 async def vision_test():
-    """Sends TEST_PNG to the chat model and checks that it reads the 42."""
+    """Sends TEST_PNG to the "sehen" endpoint and checks that it reads the 42."""
     import httpx
     ccfg = load_config().get("chat", {})
-    headers = llm.headers(ccfg)
+    headers = llm.headers(ccfg, art="sehen")
     t0 = time.time()
     res = {"ok": False, "t": int(t0), "answer": "", "error": ""}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=5)) as c:
-            model = await llm.model(c, ccfg, headers)
+            model = await llm.model(c, ccfg, headers, art="sehen")
             pic = "data:image/png;base64," + base64.b64encode(TEST_PNG).decode()
             payload = {"model": model, "max_tokens": 20, "temperature": 0, "stream": False,
                        "chat_template_kwargs": {"enable_thinking": False},
                        "messages": [with_pictures({"content": TEST_QUESTION}, [pic])]}
-            r = await c.post(llm.url(ccfg), json=payload, headers=headers)
+            r = await c.post(llm.url(ccfg, art="sehen"), json=payload, headers=headers)
             verbrauch.response("Dienst prüfen", r, payload)
             if r.status_code != 200:
                 res["error"] = f"HTTP {r.status_code}: " + re.sub(r"\s+", " ", r.text)[:200]

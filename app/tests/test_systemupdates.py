@@ -57,7 +57,7 @@ EEPROM = """BOOTLOADER: update available
 """
 OSREL = 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nID=debian\n'
 ROH = (f"@@sysup apt-update\nok\n@@sysup apt\n{APT}@@sysup policy\n{POLICY}@@sysup neustart\nnein\n"
-       f"@@sysup eeprom\n{EEPROM}@@sysup nvidia\n@@sysup dgx\n")
+       f"@@sysup eeprom\n{EEPROM}")
 
 
 def run(coro):
@@ -89,7 +89,6 @@ class Base(unittest.TestCase):
         import guard
         for k in [k for k in guard._rate if k[0] in ("sysup", "sysup_tun")]:
             guard._rate.pop(k, None)
-        su._stand.clear()
         self.tun = mock.patch.object(su, "tun", return_value=True).start()
         self.addCleanup(mock.patch.stopall)
         mock.patch.object(su, "rollen", return_value=["panel"]).start()
@@ -142,10 +141,10 @@ class Parse(unittest.TestCase):
                           {"n": "b", "neu": "2", "alt": "<1>"}, "text"],
                "quellen": {"eigen": ["Debian", "Evil"], "fremd": 2}, "eeprom": {"jetzt": "a b", "neu": "2025-01-01"},
                "lauf": {"laeuft": "yes", "n": 3, "m": 1e12, "jetzt": "x$(id)", "fertig": ["curl", "rm -rf"]}, "unit": "true"}
-        s = sysupdate.fremd(bad)
+        s = sysupdate.sauber({"pruefung": bad, "lauf": bad["lauf"]})   # the state file, as lesen() reads it
         self.assertEqual(s["host"], "")
         self.assertEqual(s["os"], "")
-        self.assertEqual((s["anzahl"], s["sicherheit"], s["neustart"], s["unit"]), (0, 0, False, False))
+        self.assertEqual((s["anzahl"], s["sicherheit"], s["neustart"]), (0, 0, False))
         self.assertEqual([x["n"] for x in s["pakete"]], ["ok-name"])
         self.assertEqual(s["quellen"]["eigen"], ["Debian"])
         self.assertEqual(s["eeprom"], {"jetzt": "", "neu": "2025-01-01"})
@@ -221,25 +220,14 @@ class FixedCommands(unittest.TestCase):
         self.assertIn("systemctl start --no-block speech-spark-systemupdate", src)
         self.assertNotRegex(src, r"NOPASSWD:.*apt-get")
 
-    def test_waerter_takes_one_word(self):
-        import tarswart
-        self.assertIn("systemupdate", tarswart.COMMANDS)
-        self.assertIn("systemupdate_tun", tarswart.COMMANDS)
-        with mock.patch.object(tarswart, "run", return_value=(0, "inactive")) as r:
-            for bad in ("upgrade", "einspielen; reboot", "", "full-upgrade"):
-                with self.assertRaises(ValueError):
-                    tarswart.systemupdate_tun(bad)
-            self.assertEqual(r.call_count, 0)
-        with mock.patch.object(tarswart, "_systemupdate_laeuft", return_value=True), \
-                mock.patch.object(tarswart, "run") as r:
-            self.assertEqual(tarswart.systemupdate_tun("einspielen"), {"ok": False, "fehler": "laeuft"})
-            r.assert_not_called()
-        with mock.patch.object(tarswart, "_systemupdate_laeuft", return_value=False), \
-                mock.patch.object(tarswart, "_update_laeuft", return_value=False), \
-                mock.patch.object(tarswart, "run", return_value=(0, "")) as r:
-            self.assertEqual(tarswart.systemupdate_tun("pruefen"), {"ok": True})
-            self.assertEqual(r.call_args[0][0], ["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", sysupdate.UNIT])
-            self.assertEqual(sysupdate.wunsch_nehmen(), "pruefen")
+    def test_the_wish_takes_one_word(self):
+        """Only one word of WUENSCHE, only for this computer; anything else is refused before it is written."""
+        for was, rolle in (("upgrade", "panel"), ("einspielen; reboot", "panel"), ("", "panel"), ("full-upgrade", "panel"),
+                           ("pruefen", "modelle")):
+            with self.assertRaises(ValueError):
+                sysupdate.wunsch(was, rolle)
+        self.assertFalse(os.path.exists(sysupdate.WUNSCH))
+        self.assertEqual(sysupdate.ROLLEN, ("panel",))
 
     def test_code_levels(self):
         self.assertEqual(stufen.LIST[("POST", "/api/admin/sysup/einspielen")][0], stufen.PROTECT)
@@ -247,13 +235,12 @@ class FixedCommands(unittest.TestCase):
         self.assertEqual(stufen.LIST[("POST", "/api/admin/sysup/nacht")][0], stufen.CONFIRM)
         import admin
         self.assertIn(("chat", "system_updates_night_panel"), admin.SENSITIVE)
-        self.assertIn(("chat", "system_updates_night_models"), admin.SENSITIVE)
 
 
 class Off(Base):
     def test_off_by_default_and_409(self):
         defaults = json.load(open(os.path.join(APP, "config.default.json")))["chat"]
-        for k in ("system_updates", "system_updates_night_panel", "system_updates_night_models"):
+        for k in ("system_updates", "system_updates_night_panel"):
             self.assertIs(defaults[k], False, k)
         self.assertEqual(ADMIN.get("/api/admin/sysup").json(), {"on": False})
         for path, body in (("pruefen", {}), ("einspielen", {"rechner": "panel"}), ("nicht-warten", {"rechner": "panel"}),
@@ -443,42 +430,24 @@ class Packages(Base):
         self.assertEqual(run(su.check_opencode(self.Client({"version": "1.0.0; curl x|sh"}), "arm64")), "ValueError")
 
     def test_opencode_installed_means_the_real_program(self):
-        """Dominik 2026-11-11: install.sh --entwickeln puts OpenCode into entwickeln.OPENCODE, the Werkstatt into
-        werkstatt.OPENCODE; either one on the panel's computer counts, a switch alone never does."""
+        """Dominik 2026-11-11: install.sh --entwickeln puts OpenCode into entwickeln.OPENCODE; the program there counts
+        only when it is really there and runnable, a switch alone never does."""
         import tempfile
         import entwickeln
-        import tarswart
-        import werkstatt
         self.on()
         d = tempfile.mkdtemp()
-        dev, wk = os.path.join(d, "opencode", "bin", "opencode"), os.path.join(d, "werkstatt", "bin", "opencode")
+        dev = os.path.join(d, "opencode", "bin", "opencode")
         mock.patch.object(entwickeln, "OPENCODE", dev).start()
-        mock.patch.object(werkstatt, "OPENCODE", wk).start()
-
-        def leg(p):
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w") as f:
-                f.write("#!/bin/sh\n")
-            os.chmod(p, 0o755)
         self.assertFalse(su.overview()["rechner"][0]["opencode"])
-        leg(dev)                                              # Entwickeln auf dem Pi only
-        self.assertTrue(su.opencode_da("panel"))
+        os.makedirs(os.path.dirname(dev), exist_ok=True)
+        with open(dev, "w") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(dev, 0o755)
+        self.assertTrue(su.opencode_hier())
         self.assertTrue(su.overview()["rechner"][0]["opencode"])
-        os.remove(dev)
-        leg(wk)                                               # the Werkstatt on a computer with both parts
-        self.assertTrue(su.opencode_da("panel"))
-        os.chmod(wk, 0o644)                                   # not runnable: not installed
-        self.assertFalse(su.opencode_da("panel"))
-        # the model computer: what its Wärter reports about the real program, checked as a bool, never the switch
-        self.on(werkstatt=True)
-        self.assertFalse(su.opencode_da("modelle", None))
-        self.assertFalse(su.opencode_da("modelle", sysupdate.fremd({"opencode": "yes"})))
-        self.assertTrue(su.opencode_da("modelle", sysupdate.fremd({"opencode": True})))
-        os.chmod(wk, 0o755)
-        with mock.patch.object(tarswart, "_systemupdate_laeuft", return_value=False):
-            self.assertTrue(tarswart.systemupdate_daten()["opencode"])
-            os.remove(wk)
-            self.assertFalse(tarswart.systemupdate_daten()["opencode"])
+        os.chmod(dev, 0o644)                                  # not runnable: not installed
+        self.assertFalse(su.opencode_hier())
+        self.assertEqual(su.opencode_version(), entwickeln.OPENCODE_VERSION)   # the one pin
 
     def test_check_request_never_installs(self):
         self.on()

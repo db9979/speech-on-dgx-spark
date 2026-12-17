@@ -1,5 +1,5 @@
 // Spark: voice assistant on the watch. SELECT asks (dictation via the phone), the phone
-// fetches the answer from the DGX Spark and sends text plus 8 kHz IMA ADPCM audio,
+// fetches the answer from the Spark and sends text plus 8 kHz IMA ADPCM audio,
 // which plays on the watch speaker. Since 2.0: follow-ups to tap (DOWN at the end of an answer), ✓ and ✕ for a
 // proposal, quick commands (UP held) and reminders and timers kept on the watch (DOWN held, agenda.c). Since 2.2:
 // Nachrichten (read a chat, reply with a tap or dictation), Fernbedienung (picked devices, fixed buttons) and the

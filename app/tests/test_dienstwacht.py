@@ -250,25 +250,45 @@ class Flood(Base):
         self.assertEqual(self.sent, [])
         self.assertEqual(dw._read()["svc"]["inet"]["st"], "held")
 
-    def test_a_restart_by_the_watchdog_is_no_outage(self):
-        acts = {"asr": {"own": {"name": "asr"}}}
-        t0 = local(10, 0)
-        self.up["asr"] = False
-        with mock.patch.object(dw, "active", lambda c=None, cfg=None: acts), \
-                mock.patch.object(health, "events", [{"t": t0 + 30, "unit": "ASR", "reason": "hängt", "done": True}]):
-            self.rounds(t0, 5)
-        self.assertEqual(self.sent, [])
 
+class Endpunkte(Base):
+    """The language model, Hören and Sprechen are endpoints (Einstellungen → Endpunkte): looked at while one is set;
+    in a Wartungspause an outage from before ends (Dominik 2026-12-01: not „antwortet nicht seit 21:16“ for days)."""
 
-class Mischbetrieb(Base):
-    """Dominik 2026-12-01 (Live-Übersicht): in Mischbetrieb the own language model, Hören and Sprechen are off on
-    purpose; an outage from before must end, not stay „antwortet nicht seit 21:16“ for days, and nobody hears „back“."""
+    def setUp(self):
+        import endpunkte
+        super().setUp()
+        self.addCleanup(endpunkte._schreiben, endpunkte._roh())
 
-    def test_off_on_purpose_ends_the_outage_and_shows_mischbetrieb(self):
+    def test_an_endpoint_is_looked_at_while_it_is_set(self):
+        import endpunkte
+        self.patches[-1].stop()            # the real active() for this look
+        try:
+            endpunkte._schreiben({})
+            self.assertNotIn("qwen", dw.active())
+            endpunkte.speichern("llm", "http://192.168.178.171:30001/v1", key="sk-test-dw")
+            act = dw.active()
+        finally:
+            self.patches[-1].start()
+        self.assertEqual(act["qwen"], {"endpunkt": {"art": "llm", "host": "192.168.178.171"}})
+        self.assertNotIn("sk-test-dw", json.dumps(act), "no key in the list of parts")
+        self.assertNotEqual(dw._wo(act["qwen"]["endpunkt"]), "", "the endpoint is a device of its own")
+
+    def test_the_probe_asks_the_endpoint_through_its_own_look(self):
+        import endpunkte
+        endpunkte.speichern("llm", "http://192.168.178.171:30001/v1")
+        seen = []
+        with mock.patch.object(endpunkte, "_blick", lambda e, timeout=0: seen.append(e["url"]) or False):
+            self.assertFalse(asyncio.run(REAL_PROBE("qwen", "endpunkt", {"art": "llm"}, {})).ok)
+        self.assertEqual(seen, ["http://192.168.178.171:30001/v1"])
+        endpunkte._schreiben({})
+        self.assertFalse(asyncio.run(REAL_PROBE("qwen", "endpunkt", {"art": "llm"}, {})).ok, "gone: no look")
+
+    def test_a_wartungspause_ends_the_outage(self):
         import io
-        import steuer
+        import wartung
         from contextlib import redirect_stdout
-        acts = {"qwen": {"llm": {"url": "http://127.0.0.1:31006/v1/models"}}, "asr": {"own": {"name": "asr"}}}
+        acts = {"qwen": {"endpunkt": {"art": "llm"}}, "asr": {"endpunkt": {"art": "asr"}}}
         self.up.update(qwen=False, asr=False)
         t0 = local(21, 16)
         with mock.patch.object(dw, "active", lambda c=None, cfg=None: acts):
@@ -277,37 +297,17 @@ class Mischbetrieb(Base):
             told = len(self.sent)
             self.assertGreater(told, 0)
             out = io.StringIO()
-            with mock.patch.object(steuer, "mischbetrieb", lambda now=None: True), \
-                    mock.patch.object(steuer, "stimme_frei", lambda now=None: True), redirect_stdout(out):
+            with mock.patch.object(wartung, "_pause", lambda part: True), \
+                    mock.patch.object(dw, "_maintained", lambda sid: True), redirect_stdout(out):
                 t = self.rounds(t0 + 86400, 2)
-                self.assertEqual({k: v["st"] for k, v in dw._read()["svc"].items()}, {"qwen": "misch", "asr": "misch"})
+                self.assertEqual({k: v["st"] for k, v in dw._read()["svc"].items()}, {"qwen": "pause", "asr": "pause"})
                 self.assertEqual(dw.alerts(t), [])
                 svc, hints = dw.for_live(t)
-                self.assertEqual(svc["qwen"], {"st": "off", "word": "aus im Mischbetrieb", "ago": 0})
+                self.assertEqual(svc["qwen"]["st"], "pause")
                 self.assertEqual(hints, [])
-            self.assertIn("dienstwacht: qwen aus mit absicht misch", out.getvalue().splitlines())
-            self.assertIn("dienstwacht: asr aus mit absicht misch", out.getvalue().splitlines())
+            self.assertIn("dienstwacht: qwen aus mit absicht pause", out.getvalue().splitlines())
             self.assertEqual(len(self.sent), told, "no note: neither gone nor back")
             self.assertTrue(all(x["b"] for x in dw._read()["log"] if x["s"] in ("qwen", "asr")), "the outages ended")
-
-    def test_a_foreign_service_is_looked_at_and_never_off_on_purpose(self):
-        import llm
-        import steuer
-        fremd = {"id": "f1", "url": "http://192.168.178.171:30001/v1", "modell": "m"}
-        self.patches[-1].stop()            # the real active() for this look
-        try:
-            with mock.patch.object(llm, "fremd", lambda c: fremd):
-                act = dw.active()
-            self.assertEqual(act["qwen"], {"fremd": {"url": "http://192.168.178.171:30001/v1/models",
-                                                     "level": netguard.HOME, "verify": True}})
-        finally:
-            self.patches[-1].start()
-        acts = {"qwen": act["qwen"]}
-        self.up["qwen"] = False
-        with mock.patch.object(dw, "active", lambda c=None, cfg=None: acts), \
-                mock.patch.object(steuer, "mischbetrieb", lambda now=None: True):
-            self.rounds(local(10, 0), 5)
-        self.assertEqual(dw._read()["svc"]["qwen"]["st"], "down", "the service that answers now is gone: an outage")
 
     def test_chats_with_other_sparks_looks_at_its_own_name_in_the_home_network(self):
         import verbund

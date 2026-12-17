@@ -584,7 +584,7 @@ class Calls(unittest.TestCase):
         with mock.patch.object(telefon, "QUIET_END", 5), _quiet() as log:
             bye, call = self.run_with_pbx(body)
         self.assertEqual(bye.get("call-id"), "call7")
-        self.assertIn("Tschüss!", helpers.TTS_TEXT)
+        self.assertIn("Tschüss.", helpers.TTS_TEXT)   # "Tschüss!" as the panel prepares it (sprachweg.text, tts.calm)
         self.assertNotIn("Ich lege jetzt auf. Tschüss.", helpers.TTS_TEXT)
         self.assertEqual(call.questions, 0)               # the no never reached the chat
         self.assertIn("(verabschiedet)", log.text)

@@ -1,4 +1,4 @@
-"""Schwere Aufträge: one queue and one place on the model computer for the models that load on demand (plan
+"""Schwere Aufträge: one queue and one place for the models that load on demand (plan
 plaene/schwere-auftraege.md, Dominik 2026-10-18 „soll immer nur ein Model geladen sein, beide nicht gleichzeitig“,
 „ja wie Empfehlung“ = 1a 2a 3a 4a 5a 6a). Fixed rule like Vorrang für Sprache, no switch.
 
@@ -34,7 +34,7 @@ MEM_WAIT_S = 10 * 60    # Dominik 5a: a job waits this long for memory (or the o
 RETRY_S = 30
 WAIT_S = 30 * 60        # the longest a job may stand in the queue (the modules add it to their job time)
 SOON = ("memory", "belegt")   # reasons that are waited out
-# seconds before the first measurement of this panel: one job, and loading the model (bild_server/musik_server)
+# seconds before the first measurement of this panel: one job, and loading the model (on the picture or music endpoint)
 RUN_S = {"bild": 15, "musik": 60}
 LOAD_S = {"bild": 10, "musik": 20}
 

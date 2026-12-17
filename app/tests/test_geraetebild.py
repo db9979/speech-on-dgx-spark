@@ -44,7 +44,7 @@ def url(data, kind="jpeg"):
 
 class Zeichnung(unittest.TestCase):
     def test_the_device_name_only_picks_a_fixed_drawing(self):
-        for name, art in (("Dell Pro Max with GB10 FCM1253", "gb10"), ("NVIDIA DGX Spark", "gb10"),
+        for name, art in (("Dell Pro Max with GB10 FCM1253", "rechner"),
                           ("Raspberry Pi 5 Model B Rev 1.0", "pi"), ("Raspberry Pi 4 Model B", "pi"),
                           ("ThinkStation P3", "rechner"), ("", "rechner"), (None, "rechner"), (7, "rechner"),
                           ("../../etc/passwd", "rechner"), ("<img src=x onerror=alert(1)>", "rechner"),
@@ -117,13 +117,13 @@ class Foto(unittest.TestCase):
         self.assertEqual(geraetebild.eigen("panel"), (None, 0))
 
     def test_stored_small_and_without_the_files_extra_data(self):
-        self.assertEqual(self.admin.get("/api/admin/rechner/bild/modell").status_code, 404)
+        self.assertEqual(self.admin.get("/api/admin/rechner/bild/panel").status_code, 404)
         roh = foto()
         self.assertIn(b"Kamera Geheim", roh)
-        r, log = self.post("modell", url(roh))
+        r, log = self.post("panel", url(roh))
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertRegex(log, r"^rechner: bild gespeichert modell \| \d+ kB\n$")
-        g = self.admin.get("/api/admin/rechner/bild/modell")
+        self.assertRegex(log, r"^rechner: bild gespeichert panel \| \d+ kB\n$")
+        g = self.admin.get("/api/admin/rechner/bild/panel")
         self.assertEqual(g.status_code, 200)
         self.assertEqual(g.headers["content-type"], "image/jpeg")
         self.assertEqual(g.headers["x-content-type-options"], "nosniff")
@@ -132,18 +132,17 @@ class Foto(unittest.TestCase):
         im = Image.open(io.BytesIO(g.content))
         self.assertEqual((im.format, max(im.size)), ("JPEG", geraetebild.MAX_PX))
         self.assertFalse(im.getexif())
-        self.assertEqual(geraetebild.eigen("panel"), (None, 0))                 # the other computer keeps its drawing
         with open(os.path.join(common.STATE, "geraetebild.json")) as f:
-            self.assertEqual(list(json.load(f)), ["modell"])
+            self.assertEqual(list(json.load(f)), ["panel"])
         self.assertEqual(os.stat(os.path.join(common.STATE, "geraetebild.json")).st_mode & 0o077, 0)
         for fmt, kind in (("PNG", "png"), ("WEBP", "webp")):
             self.assertEqual(self.post("panel", url(foto((300, 200), fmt), kind))[0].status_code, 200, fmt)
         out = io.StringIO()
         with redirect_stdout(out):
-            self.assertEqual(self.admin.delete("/api/admin/rechner/bild/modell").json(), {"ok": True, "war": True})
-            self.assertEqual(self.admin.delete("/api/admin/rechner/bild/modell").json(), {"ok": True, "war": False})
-        self.assertEqual(out.getvalue(), "rechner: bild geloescht modell\nrechner: bild keins modell\n")
-        self.assertEqual(self.admin.get("/api/admin/rechner/bild/modell").status_code, 404)
+            self.assertEqual(self.admin.delete("/api/admin/rechner/bild/panel").json(), {"ok": True, "war": True})
+            self.assertEqual(self.admin.delete("/api/admin/rechner/bild/panel").json(), {"ok": True, "war": False})
+        self.assertEqual(out.getvalue(), "rechner: bild geloescht panel\nrechner: bild keins panel\n")
+        self.assertEqual(self.admin.get("/api/admin/rechner/bild/panel").status_code, 404)
 
     def test_anything_else_is_refused(self):
         svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'

@@ -59,18 +59,17 @@ def fake_speech():
 helpers._serve(fake_speech(), PORT)
 
 
-def url(art, path="", cfg=None):
-    return f"http://127.0.0.1:{PORT}{path}"
-
-
 class Rundlauf(unittest.TestCase):
     def setUp(self):
         helpers.keep_chat(self, "rundlauf", "rundlauf_min", "svc_watch")
         rundlauf.reset()
         self.addCleanup(rundlauf.reset)
-        old = (rundlauf.URL, rundlauf.STARTED)
-        rundlauf.URL, rundlauf.STARTED = url, 0
-        self.addCleanup(lambda: setattr(rundlauf, "URL", old[0]) or setattr(rundlauf, "STARTED", old[1]))
+        old = rundlauf.STARTED
+        rundlauf.STARTED = 0
+        self.addCleanup(lambda: setattr(rundlauf, "STARTED", old))
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, tts={"url": f"http://127.0.0.1:{PORT}/v1"},
+                                     asr={"url": f"http://127.0.0.1:{PORT}/v1"}))
+        self.addCleanup(helpers.write_endpunkte)
         SEEN.clear()
         HEARD[0] = health.LIVE_SENTENCE
         TTS_CODE[0] = 200
@@ -99,7 +98,7 @@ class Rundlauf(unittest.TestCase):
         res = self.run_once()
         self.assertTrue(res["ok"], res)
         self.assertEqual(set(res["ms"]), {"tts", "asr", "llm", "ganz"})
-        self.assertEqual(SEEN, [("tts", "0"), ("asr", "0")], "the stage hinten: people first")
+        self.assertEqual(SEEN, [("tts", ""), ("asr", "")], "the stage and its key never go to an endpoint in the network")
         self.assertEqual(helpers.LLM_CALLS[-1]["max_tokens"], rundlauf.LLM_TOKENS)
         self.assertEqual(helpers.LLM_CALLS[-1]["messages"], [{"role": "user", "content": rundlauf.LLM_QUESTION}])
         out = io.StringIO()
@@ -181,36 +180,13 @@ class Rundlauf(unittest.TestCase):
         self.assertIn("rundlauf: ausgelassen gespraech", out.getvalue().splitlines())
         self.assertIn("Gespräch läuft", rundlauf.for_live()[0]["sub"])
 
-    def test_mischbetrieb_leaves_out_what_is_off_on_purpose(self):
-        """Dominik 2026-12-01: Sprechen read „Rundlauf: antwortet nicht“ for days in Mischbetrieb „ganz“; a Störung of a
-        step that is off on purpose is not shown, the run waits, and the own language model is not asked."""
-        import steuer
-        from unittest import mock
+    def test_without_endpoint_the_step_fails_with_a_fixed_word(self):
+        """No Sprachausgabe endpoint (Einstellungen → Endpunkte): Sprechen „antwortet nicht“, nothing else is asked."""
         self.on()
-        bad = {"t": int(time.time()), "ok": False, "step": "tts", "why": "fehler", "ms": {"tts": 400}}
-        old = dienstwacht.warn
-        dienstwacht.warn = lambda *a, **k: None
-        self.addCleanup(lambda: setattr(dienstwacht, "warn", old))
-        with redirect_stdout(io.StringIO()):
-            rundlauf.record(dict(bad))
-            rundlauf.record(dict(bad))
-        self.assertEqual(len(rundlauf.alerts()), 1)
-        out = io.StringIO()
-        with mock.patch.object(steuer, "mischbetrieb", lambda now=None: True), \
-                mock.patch.object(steuer, "stimme_frei", lambda now=None: True), redirect_stdout(out):
-            self.assertEqual(rundlauf.alerts(), [])
-            box, hints = rundlauf.for_live()
-            self.assertEqual((hints, box["bad"]), ([], False))
-            self.assertIsNone(asyncio.run(rundlauf.tick(time.time() + 3600)))
-            self.assertIn("wartet: Mischbetrieb", rundlauf.for_live()[0]["sub"])
-        self.assertIn("rundlauf: ausgelassen misch", out.getvalue().splitlines())
+        helpers.write_endpunkte({"llm": helpers.ENDPUNKTE["llm"]})
+        res = self.run_once()
+        self.assertEqual((res["ok"], res["step"], res["why"]), (False, "tts", "fehler"))
         self.assertEqual(SEEN, [])
-        n = len(helpers.LLM_CALLS)
-        with mock.patch.object(steuer, "mischbetrieb", lambda now=None: True):   # plain Mischbetrieb: the small voices run
-            res = self.run_once()
-        self.assertTrue(res["ok"], res)
-        self.assertEqual(set(res["ms"]), {"tts", "asr", "ganz"})
-        self.assertEqual(len(helpers.LLM_CALLS), n, "the own language model is off: not asked")
 
     def test_pace_is_checked(self):
         for v, ok in ((2, True), (5, True), (15, True), (7, False), ("5", False), (True, False)):

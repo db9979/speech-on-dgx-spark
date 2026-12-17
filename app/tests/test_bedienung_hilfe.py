@@ -171,12 +171,14 @@ class PlainErrors(unittest.TestCase):
     def test_a_guest_sees_no_address_when_the_model_is_down(self):
         dead = f"http://127.0.0.1:{helpers._port()}/v1"
         c = load_config()["chat"]
-        old = {"llm_url": c["llm_url"], "public": c.get("public", False)}
-        helpers.set_config(llm_url=dead, public=True)
+        old = {"public": c.get("public", False)}
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, llm={"url": dead}))   # the language model's endpoint, gone
+        helpers.set_config(public=True)
         try:
             r = TestClient(panel.app).post("/api/chat", json={"messages": [{"role": "user", "content": "Hallo"}], "speak": False})
         finally:
             helpers.set_config(**old)
+            helpers.write_endpunkte()
         self.assertEqual(r.status_code, 200, r.text)
         errs = [e for e in helpers.events(r) if e["type"] == "error"]
         self.assertTrue(errs)
@@ -190,7 +192,7 @@ class QuestionMarks(unittest.TestCase):
     def test_the_rows_of_the_review_have_their_entry(self):
         import hilfe
         ids = set(hilfe.known_ids())
-        for k in ("bakfile", "bakpw", "vfile", "llmmodelsel", "tts.default_voice", "rptoken",
+        for k in ("bakfile", "bakpw", "rptoken",
                   "roomdetect", "roomping", "roomprobe", "roomsum", "roomtext", "roomtone"):
             self.assertIn("sw:" + k, ids, k)
         # fields inside a row's sentence (Von selbst: how long before, from whom, where) get no "?" at all

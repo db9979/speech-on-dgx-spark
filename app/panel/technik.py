@@ -61,15 +61,17 @@ GRUPPEN = {
     "betrieb": ("Betrieb", "Operation",
                 "Live-Übersicht, Logs, Wächter, Sicherung, Update, Hilfe und die Admin-Seiten.",
                 "Live overview, logs, watchers, backup, update, help and the admin pages."),
-    "sprache": ("Sprachdienste", "Speech services",
-                "Spracherkennung und Sprachausgabe als eigene Dienste, mit Vorrang vor allem anderen.",
-                "Speech recognition and speech output as their own services, ahead of everything else."),
+    "sprache": ("Sprache und Endpunkte", "Speech and endpoints",
+                "Der Weg zu den OpenAI-kompatiblen Endpunkten im Heimnetz (Sprachmodell, Hören, Sprechen, Bilder, Musik), "
+                "mit Vorrang für Sprache.",
+                "The way to the OpenAI-compatible endpoints in the home network (language model, hearing, speaking, "
+                "pictures, music), with priority for speech."),
     "fern": ("Fernzugang", "Remote access",
              "Shell, Dateien und Bildschirm eigener Server über ihren Anker, dazu die Spontanhilfe; nur für Admins.",
              "Shell, files and screen of own servers through their anchor, plus spontaneous help; admins only."),
-    "teilen": ("Spark teilen", "Spark split",
-               "Panel auf einem eigenen Rechner, Modelle auf dem DGX: Kopplung, TLS-Tor, Wärter und Umzug.",
-               "Panel on its own computer, models on the DGX: pairing, TLS-Tor, Wärter and the move."),
+    "teilen": ("Dieser Rechner", "This computer",
+               "Werte, Gehäuse und Anzeige dieses Rechners und der Notbetrieb auf ihm, wenn ein Endpunkt fehlt.",
+               "Values, case and display of this computer and the emergency mode on it when an endpoint is missing."),
 }
 
 # every module of app/panel and app/: name -> (group, German line). English comes from the module's docstring.
@@ -98,7 +100,11 @@ MODULE = {
     "netguard": ("zugang", "Wächter: wohin eine Verbindung nach außen darf"),
     # Gespräch
     "chat": ("gespraech", "Der Assistent: /api/chat, Runden mit dem Modell, Text und Ton als Strom"),
-    "llm": ("gespraech", "Der eine Weg zum Sprachmodell: Adresse, Schlüssel, Modellname, Aufruf"),
+    "llm": ("gespraech", "Der eine Weg zum Sprachmodell: Endpunkt, Schlüssel, Modellname, Aufruf"),
+    "endpunkte": ("sprache", "Endpunkte je Art: Adresse im Heimnetz, Schlüssel, Modell, Ersatz, angeheftetes Zertifikat, Blick"),
+    "endpunkteseite": ("sprache", "Einstellungen → Endpunkte: eintragen, Zertifikat anheften, mit festen Fragen prüfen, löschen"),
+    "sprachweg": ("sprache", "Der Weg zu Hören und Sprechen: OpenAI-Felder, Text vorbereiten, Ton-Strom lesen"),
+    "bildpruefung": ("sprache", "Bildprüfung und KI-Kennzeichen auf diesem Rechner für jedes Bild eines Endpunkts"),
     "chat_modell": ("gespraech", "Die Modellseite einer Antwort: fragt das Sprachmodell, ruft Werkzeuge, schreibt Sätze"),
     "chat_ton": ("gespraech", "Die Sprachausgabe einer Antwort: Satz für Satz an die Sprachausgabe, Ton als Strom"),
     "chat_turn": ("gespraech", "Bereitet eine Anfrage vor: Rechte, Sperren, Systemprompt, Werkzeuge"),
@@ -111,7 +117,7 @@ MODULE = {
     "echo": ("gespraech", "Der Assistent antwortet nicht auf seine eigene Stimme"),
     "zwischenruf": ("gespraech", "Ins Wort fallen: die Antwort hält an, feste Wörter entscheiden weiter, stopp oder neue Frage"),
     "stoppwort": ("gespraech", "Die eine Liste der Stoppwörter und Abschiede: ein ganzer Satz beendet das Gespräch ohne Modell"),
-    "systemone": ("gespraech", "Einordnung mit Wahrscheinlichkeit über das Sprachmodell (LLM-Tor)"),
+    "systemone": ("gespraech", "Einordnung mit Wahrscheinlichkeit: logprobs vom Sprachmodell-Endpunkt, das Panel entscheidet"),
     "saetze": ("gespraech", "Zeigt Sätze für Funktionen, die an sind und noch nie benutzt wurden"),
     "spickzettel": ("gespraech", "Spickzettel zum Ausdrucken: was das Profil sagen kann, aus den Regeln der Weiche erzeugt"),
     "stufe": ("gespraech", "Vorrang für Personen in der Warteschlange der Sprachausgabe"),
@@ -214,7 +220,7 @@ MODULE = {
     "dungeon_tiefe": ("dienste", "Dungeon-Master-Regeltiefe: welcher Spielteil am Spiel, an „voll“ oder an einem der sechs Schalter hängt"),
     "dungeon_pruefstand": ("dienste", "Dungeon-Master-Balance-Prüfstand: spielt Kämpfe mit den echten Regeln allein durch, nachts oder auf Knopf, ohne Modell"),
     "dungeon_gast": ("dienste", "Dungeon-Master-Gast-Konten: Code per Mail, Helden aufbewahren, Zug-Mail, nur Hash der Adresse"),
-    "dungeon_stimmen": ("dienste", "Dungeon-Master-Stimmen: Erzähler je Geschichte, eigene NSC-Stimmen aus festen Merkmalen"),
+    "dungeon_stimmen": ("dienste", "Dungeon-Master-Stimmen: NSC-Merkmale aus festen Listen, das Geschlecht wählt die feste Stimme"),
     "dungeon_auto": ("dienste", "Dungeon-Master im Auto: feste Befehle mit Rückfrage, Zusammenfassung, Runde wählen und neu, Stimmen der Runde"),
     "dungeon_vorlesen": ("dienste", "Dungeon-Master-Vorlesen: Stück für Stück, Rede in der Stimme der Figur, die Uhr wartet"),
     "dungeon_gold": ("dienste", "Dungeon-Master-Gold mit Zweck: Gasthaus, Schmied, Lehrstunde und Gerücht in Siedlungen zu festen Preisen"),
@@ -283,11 +289,8 @@ MODULE = {
     # Betrieb
     "admin": ("betrieb", "Admin-Seiten: Zustand, Einstellungen, Dienste, Stimmen"),
     "system": ("betrieb", "Sicherung, Echtprüfung der Dienste, Hinweise oben"),
-    "monitor": ("betrieb", "Messwerte: GPU, Speicher, CPU"),
-    "modellgenau": ("betrieb", "Zustand → Modell-Rechner genau: Anfragen ohne Inhalt, Warteschlangen, GPU, Speicher, Verlauf, Ereignisse"),
-    "steuer": ("teilen", "Einheiten der Modelle und GPU: hier oder über den Wärter des Modell-Rechners"),
-    "notbetrieb": ("teilen", "Notbetrieb mit Parakeet: feste Befehle ohne Sprachmodell, wenn der Modell-Rechner fehlt"),
-    "umziehen": ("teilen", "Spark teilen: Umzugs-Sicherung packen und einspielen, wenn das Panel den Rechner wechselt"),
+    "monitor": ("betrieb", "Messwerte: Speicher, CPU, Platte"),
+    "notbetrieb": ("teilen", "Notbetrieb mit Parakeet und Pi-Stimme: feste Sätze ohne Sprachmodell, wenn ein Endpunkt fehlt"),
     "health": ("betrieb", "Stabilität: Wächter für hängende Dienste, Echtprüfung"),
     "loopwacht": ("betrieb", "Hänge-Wächter: Logzeile mit der Stelle, wenn das Panel hängt; systemd startet es neu"),
     "live": ("betrieb", "Live-Übersicht: was der Spark gerade tut"),
@@ -295,7 +298,7 @@ MODULE = {
     "aktiv": ("betrieb", "Aktiv in den letzten 10 Minuten: Profile und Gäste als Zahl, nur im Speicher (OLED, Monitoring, Live)"),
     "logfilter": ("betrieb", "Diagnose-Filter und Hinweise für die Logs"),
     "latency": ("betrieb", "Wartezeit bis zum ersten Ton"),
-    "offline": ("betrieb", "Ohne Internet: Modelle, Uhren, Zeitserver und Namen im Heimnetz auf Knopfdruck geprüft"),
+    "offline": ("betrieb", "Ohne Internet: Endpunkte, Uhren, Zeitserver und Namen im Heimnetz auf Knopfdruck geprüft"),
     "faelle": ("betrieb", "Fälle: jedes Problem wird festgehalten"),
     "befund": ("betrieb", "Befund: die Ursache eines Falls"),
     "klartext": ("betrieb", "Klartext eines Falls: was, woher, warum, was hilft; Fehlercodes in Worten"),
@@ -315,69 +318,38 @@ MODULE = {
     "praxistest": ("betrieb", "Zustand → Praxistest: die Prüfpunkte aus praxistest.json, je Punkt klappt, Problem oder später (nur Admins)"),
     "weiche_abstimmen": ("weiche", "Weiche abstimmen: Wortvorschläge des Sprachmodells, mit festen Regeln an den Alltagssätzen gemessen"),
     "weiche_unklar": ("weiche", "Unklare Fragen anonym: feste Schwärzung (wie Probleme melden), Leck-Prüfung, versiegelt, 7 Tage, nur Admin"),
-    "werkstattseite": ("betrieb", "Zustand → Werkstatt: Aufträge anfragen, rote Tests noch mal, Ergebnisse mit nächsten Schritten, feste Nachtregel"),
     "entwickelnseite": ("betrieb", "Entwickeln auf dem Pi im Panel: Seite mit lokalen Änderungen, Einspielen, Zweigen an GitHub, Terminal im Browser"),
-    "modelleneu": ("betrieb", "Neu verfügbar: einmal am Tag neue Modelle fester Herausgeber, nach den Regeln der Suche geprüft"),
-    "fremdmodell": ("betrieb", "Fremde Modell-Dienste: Adresse im Heimnetz, Prüfung, Für alle oder Ersatz; liest llm.py"),
-    "fremdseite": ("betrieb", "Zustand → Modelle, Karte Fremde Modell-Dienste: eintragen, prüfen, nutzen, löschen"),
-    "probetag": ("betrieb", "Probetag nach dem Wechsel: Qualitätstest des neuen Sprachmodells, klar schlechter heißt zurück"),
-    "modellseite": ("betrieb", "Zustand → Modelle: Katalog, Speicher-Budget, Messen, Wechseln und Zurückholen, eigene Modelle hinzufügen und löschen"),
     "technik": ("betrieb", "Diese Seite: Zustand → Technik und die Architektur-Doku"),
     "technik_knoten": ("betrieb", "Knoten-Seiten: jeder Kasten ganz genau, mit Ablauf, Regeln, Zahlen und Code"),
     "technik_seiten": ("betrieb", "Knoten-Seiten: der Baustein S für einen Schritt"),
     "technik_seiten_zugang": ("betrieb", "Knoten-Seiten Wächter, Middleware und Zugang, Zahlen als Platzhalter aus dem Code"),
     "technik_seiten_anfrage": ("betrieb", "Knoten-Seiten Vorbereiten, Weiche, Antwort und Werkzeuge, Zahlen als Platzhalter aus dem Code"),
     "technik_seiten_kern": ("betrieb", "Knoten-Seiten Sprachmodell, eigenes Wissen und Betrieb, Zahlen als Platzhalter aus dem Code"),
-    "technik_seiten_netz": ("betrieb", "Knoten-Seiten Dienste außen, Internet, Spark teilen und Werkstatt, Zahlen als Platzhalter aus dem Code"),
+    "technik_seiten_netz": ("betrieb", "Knoten-Seiten Dienste außen, Internet, Endpunkte und Entwickeln, Zahlen als Platzhalter aus dem Code"),
     "technik_seiten_geraete": ("betrieb", "Knoten-Seiten Geräte, Apps, Kanäle, Lautsprecher und MCP, Zahlen als Platzhalter aus dem Code"),
     "technik_seiten_modelle": ("betrieb", "Knoten-Seiten Spracherkennung, Sprachausgabe und Bilder, Zahlen als Platzhalter aus dem Code"),
     "technik_seiten_daten": ("betrieb", "Knoten-Seiten Zustand, Nutzerdaten, Ablage und Logs, Zahlen als Platzhalter aus dem Code"),
     # Sprachdienste (app/)
-    "asr_proxy": ("sprache", "Spracherkennung: nimmt an und reicht an die Engine durch"),
-    "asr_server": ("sprache", "Spracherkennung als eigener kleiner Dienst"),
+    "asr_proxy": ("sprache", "Parakeet im Notbetrieb: Spracherkennung auf diesem Rechner, nur für das Panel"),
     "parakeet": ("sprache", "Zweite Spracherkennung (Parakeet) auf der CPU"),
     "smartturn": ("sprache", "Satzende am Tonfall: Smart Turn hört am Tonfall, ob ein Satz fertig klingt (nur messen)"),
-    "tts_proxy": ("sprache", "Sprachausgabe: nimmt an und reicht an die Engine durch"),
-    "tts_server": ("sprache", "Sprachausgabe als eigener kleiner Dienst"),
-    "tempo": ("sprache", "Sprechtempo für gestreamte Sprache"),
-    "stimmablage": ("sprache", "Stimmablage: prüft Name, WAV und Anzahl der Proben gestalteter Stimmen und legt sie ab"),
-    "kurzref": ("sprache", "Kürzere Referenz einer geklonten Stimme: schneidet an einer Pause, behält die Wörter des eigenen Textes"),
-    "bild_server": ("sprache", "Bild-Dienst: startet FLUX.2 klein bei Bedarf, prüft und kennzeichnet jedes Bild"),
-    "llmstart": ("sprache", "Was das eigene Sprachmodell beim Wechseln und Starten tut: feste Schritte, Zeiten, Phase der Engine, Satz für den Chat"),
-    "modelle": ("sprache", "Modell-Katalog (modelle.json): Regeln je Eintrag, Prüfung der Dateien, Messen, Regeln für Wechsel und eigene Modelle"),
-    "dockertor": ("sprache", "Docker-Tor: legt den Socket einer Engine in Docker (ohne Netz) auf 127.0.0.1, beim Messen und als Sprachmodell"),
-    "llm_tor": ("sprache", "LLM-Tor: Tür zum eigenen Sprachmodell mit Schlüssel, Feldgrenzen, System One, Einbetten, Nachsortieren und Lebensprobe"),
-    "tlstor": ("teilen", "TLS-Tor: Tür des Modell-Rechners für ein Panel auf einem anderen Rechner (TLS 1.3, nur vom Panel-Rechner)"),
-    "tarswart": ("teilen", "Wärter: feste Handgriffe auf dem Modell-Rechner (Zustand, Einheiten starten, GPU) für ein Panel anderswo"),
-    "mandanten": ("betrieb", "Spark-Clients: Schlüssel je Client mit Rechten, Vorrangklasse und Grenzen, nur aus dem Heimnetz; /v1/spark/faehigkeiten"),
-    "konsole": ("betrieb", "Spark-Konsole: das Panel als eigene Webseite des Modell-Rechners, nur https, nur Heimnetz, nur eigene Wege"),
-    "hardware": ("sprache", "Hardware-Profil: DGX Spark oder Station aus fester nvidia-smi-Abfrage, GiB des Katalogs als Anteil hier"),
-    "hftoken": ("sprache", "Hugging-Face-Token des Admins: nur auf dem Modell-Rechner, 0600, nur an huggingface.co"),
-    "pistimme": ("teilen", "Pi-Stimme: Piper-Stimme Thorsten auf dem Panel-Rechner, wenn die Sprachausgabe des Modell-Rechners fehlt"),
-    "mischbetrieb": ("betrieb", "Mischbetrieb: ein anderes Projekt bekommt die GPU, der Spark behält Hören und Sprechen (kleine Modelle)"),
-    "gputakt": ("betrieb", "GPU-Taktgrenze: feste Werte, startet die root-Einheit nur bei Änderung, Stand für die GPU-Anzeige"),
+    "modelle": ("sprache", "Kleiner Katalog der CPU-Modelle dieses Rechners (Parakeet, Einbetten, Nachsortieren) mit festen Ständen"),
+    "pistimme": ("teilen", "Pi-Stimme: Piper-Stimme Thorsten auf diesem Rechner, wenn der Sprachausgabe-Endpunkt fehlt"),
     "schwachstellen_stand": ("betrieb", "Schwachstellen, das gespeicherte Ergebnis: Zahlen für Live und den Hinweis oben, nie ein Paketname"),
-    "installiert": ("betrieb", "Was ein Rechner wirklich installiert hat: Pakete der venvs, Pakete in den Docker-Abbildern"),
+    "installiert": ("betrieb", "Was dieser Rechner wirklich installiert hat: Pakete der venvs"),
     "osv": ("betrieb", "OSV, die eine Stelle: Frage mit Namen und Versionen, Antwort nur Kennungen, Schweregrad (CVSS 3) und Version mit Fix"),
-    "sysupdate": ("betrieb", "System-Updates je Rechner: Wunsch prüfen, apt-Ausgabe der root-Einheit in Namen und Versionen, Lauf n von m"),
-    "modellblick": ("betrieb", "Blick auf den Modell-Rechner (Wärter oder Panel ohne Pi): Dienste, Warteschlangen, vLLM, GPU; nur 127.0.0.1"),
-    "rechner": ("teilen", "Werte eines Rechners: CPU (auch je Dienst), Speicher, Platte, Netz, Temperatur, Strom (für beide Rechner gleich)"),
+    "sysupdate": ("betrieb", "System-Updates dieses Rechners: Wunsch prüfen, apt-Ausgabe der root-Einheit in Namen und Versionen, Lauf n von m"),
+    "rechner": ("teilen", "Werte dieses Rechners: CPU (auch je Dienst), Speicher, Platte, Netz, Temperatur, Strom"),
     "fernanker": ("fern", "Fernzugang, Anker aktualisieren: eigener Ed25519-Schlüssel im Tresor, signierte neue Version, nie zurück"),
     "fernnotiz": ("fern", "Fernzugang, Notizen je System: versiegelt, 10 Fassungen, Tresor-Hinweis, Assistent liest nur mit Haken"),
     "fernwindows": ("fern", "Fernzugang, Windows: spark-anker-einrichten.cmd mit Einmal-Schlüssel, Python mit fester Prüfsumme"),
     "ferndateien": ("fern", "Fernzugang, Dateien: SFTP in derselben SSH-Verbindung, Liste, Einmal-Link zum Laden, Hochladen mit Größengrenze"),
     "steuerzentrale": ("teilen", "Textanzeige auf tty1: zeichnet die Steuerzentrale, Schrift nach Auflösung, dunkel nach Zeitplan"),
-    "rechnerblick": ("teilen", "Zustand → Überblick → Rechner: beide Rechner nebeneinander, Kurven, Hinweise nach festen Regeln"),
+    "rechnerblick": ("teilen", "Zustand → Überblick → Rechner: dieser Rechner mit Kurven und Hinweisen nach festen Regeln, die Endpunkte"),
     "geraetebild": ("teilen", "Bild auf den Rechner-Karten: eigene Zeichnung nach dem erkannten Gerät oder ein eigenes Foto des Admins"),
     "rechenteile": ("teilen", "Wer rechnet gerade: CPU je Teil des Panels aus seinen Threads und Hilfsprozessen"),
-    "bildmodell": ("sprache", "Bildmodelle: Varianten, Dateien mit festen Prüfsummen, Laden bei der Installation"),
-    "musik_server": ("sprache", "Musik-Dienst: startet ACE-Step 1.5 bei Bedarf, prüft und kennzeichnet jedes Lied"),
-    "musikmodell": ("sprache", "Musikmodelle: Varianten, Dateien mit festen Prüfsummen, Laden bei der Installation"),
-    "bedarf": ("sprache", "Engine nur bei Bedarf: Kindprozess starten, nach Ruhe beenden, nur eine zur Zeit (bedarf.lock)"),
-    "textnorm": ("sprache", "Text aufräumen vor der Sprachausgabe"),
-    "common": ("sprache", "Gemeinsame Helfer für die Dienste: Einstellungen, Zustand"),
-    "api_watchdog": ("sprache", "Wächter ohne Panel (Installationsart „api“)"),
-    "bench": ("sprache", "Leistung messen"),
+    "textnorm": ("sprache", "Text aufräumen vor der Sprachausgabe (sprachweg.text)"),
+    "common": ("sprache", "Gemeinsame Helfer: Einstellungen, Zustand, Tore mit Vorrang"),
     **steckbrief.module(),   # the functions with a Steckbrief (steckbrief.py)
 }
 NO_MODULE = {"selftest"}   # app/selftest.py runs the tests, it is not part of the Spark
@@ -430,27 +402,30 @@ KNOTEN = {
     "betrieb": (364, 350, "Logs und Live", "Logs and live", "tracelog · live", "betrieb",
                 "Anfrage-Verlauf, Live-Übersicht, Wächter, Sicherung. Nur feste Wörter und Zahlen.",
                 "Request history, live overview, watchers, backup. Only fixed words and numbers.", []),
-    "llm": (896, 344, "Sprachmodell", "Language model", ":31006 → :31016", "",
-            "Das eigene Modell (vLLM) hinter dem LLM-Tor (:31006 → :31016, Bildverständnis :31017 und Hilfsmodell :31018 bei Bedarf), eingeschaltet mit "
-            "sudo ./install.sh --llm. Ein Modell "
-            "in Docker (Qwen3.8 Flash Next) läuft vorerst nur zum Messen: festes Image, ohne Netz, Socket über das Docker-Tor.",
-            "The own model (vLLM) behind the LLM-Tor (:31006 → :31016, image understanding :31017 and helper model :31018 on demand), switched on with "
-            "sudo ./install.sh --llm. A model in "
-            "Docker (Qwen3.8 Flash Next) runs only to be measured for now: pinned image, no network, socket through the Docker-Tor.",
-            ["llm_tor.py", "einordnung.py", "modelle.py", "dockertor.py"]),
-    "asr": (896, 196, "Spracherkennung", "Speech recognition", ":31001 → :31011", "sprache",
-            "Proxy nimmt an, die Engine läuft nur lokal.", "The proxy accepts, the engine runs locally only.", []),
-    "tts": (896, 418, "Sprachausgabe", "Speech output", ":31002 → :31012", "",
-            "Qwen3-TTS mit eigenen Stimmen.", "Qwen3-TTS with own voices.", ["tts_proxy.py", "tts_server.py", "tempo.py", "kurzref.py", "textnorm.py", "stimmablage.py"]),
-    "bild": (896, 490, "Bilder und Musik", "Pictures and music", ":31005 → :31015\n:31004 → :31014", "",
-             "FLUX.2 klein (:31005 → :31015) und ACE-Step 1.5 (:31004 → :31014) auf dem Spark, nur lokal; jede Engine lädt "
-             "beim ersten Auftrag und entlädt nach Ruhe. Immer nur eine zur Zeit: eine Warteschlange im Panel, die Sperre "
-             "bedarf.lock auf dem Spark.",
-             "FLUX.2 klein (:31005 → :31015) and ACE-Step 1.5 (:31004 → :31014) on the Spark, local only; each engine loads "
-             "at the first job and unloads when idle. Only one at a time: one queue in the panel, the lock bedarf.lock on "
-             "the Spark.",
-             ["bilder.py", "bild_server.py", "bildmodell.py", "musik.py", "musik_server.py", "musikmodell.py", "bedarf.py",
-              "schwer.py"]),
+    "llm": (896, 344, "Sprachmodell", "Language model", "Endpunkt llm", "",
+            "Ein OpenAI-kompatibler Endpunkt im Heimnetz (Einstellungen → Endpunkte), dazu Hilfsmodell und Bildverständnis "
+            "(eigene Adresse oder die des Sprachmodells). llm.py ist der eine Weg dorthin; System One fragt ihn mit "
+            "logprobs, das Panel entscheidet mit festen Schwellen.",
+            "An OpenAI-compatible endpoint in the home network (Settings → Endpoints), plus helper model and image "
+            "understanding (own address or the language model's). llm.py is the one way there; System One asks it with "
+            "logprobs, the panel decides with fixed thresholds.",
+            ["llm.py", "systemone.py", "einordnung.py", "llmapi.py"]),
+    "asr": (896, 196, "Spracherkennung", "Speech recognition", "Endpunkt asr", "",
+            "POST /v1/audio/transcriptions an den Endpunkt; fehlt er, hört Parakeet auf diesem Rechner.",
+            "POST /v1/audio/transcriptions to the endpoint; if it is missing, Parakeet hears on this computer.", []),
+    "tts": (896, 418, "Sprachausgabe", "Speech output", "Endpunkt tts", "",
+            "POST /v1/audio/speech mit einem Stimmnamen des Endpunkts; das Panel bereitet den Text vor. Fehlt er, spricht "
+            "die Pi-Stimme.",
+            "POST /v1/audio/speech with a voice name of the endpoint; the panel prepares the text. If it is missing, the "
+            "Pi voice speaks.", ["sprachweg.py", "textnorm.py", "pistimme.py"]),
+    "bild": (896, 490, "Bilder und Musik", "Pictures and music", "bild · musik", "",
+             "Bilder über /v1/images (OpenAI) an den Bild-Endpunkt; jedes Bild prüft und kennzeichnet dieser Rechner "
+             "(bildpruefung.py). Musik über einen eigenen Musik-Endpunkt mit dem bisherigen Protokoll, der Dienst wird "
+             "nicht mitgeliefert. Immer nur ein schwerer Auftrag zur Zeit (schwer.py).",
+             "Pictures through /v1/images (OpenAI) to the picture endpoint; this computer checks and marks every picture "
+             "(bildpruefung.py). Music through an own music endpoint with the previous protocol, the service is not "
+             "shipped. Only one heavy job at a time (schwer.py).",
+             ["bilder.py", "../bildpruefung.py", "musik.py", "schwer.py"]),
     "aussen": (620, 706, "Dienste im Heimnetz", "Services at home", "HA, NAS, Kiwix …", "",
                "Home Assistant, NAS, Kiwix, SearXNG und MCP-Dienste im eigenen Netz. Über den Wächter mit Stufe Heimnetz; "
                "feste Dienste mit Grund in netguard.DIRECT_OK.",
@@ -461,31 +436,27 @@ KNOTEN = {
                  "Update-Prüfung. Über den Wächter oder feste Adressen; der Notaus schaltet sie ab.",
                  "Mail and calendars at the provider, pages from search, weather, Wikipedia, reMarkable, Telegram, "
                  "update check. Through the guard or fixed addresses; the kill switch turns them off.", []),
-    "teilen": (896, 270, "Spark teilen", "Spark split", "TLS-Tor · :31007", "teilen",
-               "Nur wenn das Panel auf einem eigenen Rechner läuft: jeder Weg zu den Modellen geht durch das TLS-Tor "
-               "(TLS 1.3, beim Koppeln angeheftetes Zertifikat), Befehle an den Wärter sind unterschrieben. Zustand → Überblick "
-               "zeigt dann beide Rechner nebeneinander.",
-               "Only when the panel runs on its own computer: every way to the models goes through the TLS-Tor "
-               "(TLS 1.3, certificate pinned at the pairing), commands to the Wärter are signed. Status → Summary "
-               "then shows both computers side by side.", ["tlstor.py", "tarswart.py", "teilen.py", "rechner.py"]),
+    "endpunkte": (896, 270, "Endpunkte", "Endpoints", "endpunkte.py", "sprache",
+                  "Je Art eine Adresse im Heimnetz mit Schlüssel und Modell, auf Wunsch ein angeheftetes Zertifikat und ein "
+                  "Ersatz. Der Wächter prüft jede Nutzung; ein Blick alle paar Sekunden sagt, ob einer fehlt.",
+                  "Per kind an address in the home network with key and model, on request a pinned certificate and a "
+                  "stand-in. The guard checks every use; a look every few seconds says whether one is missing.",
+                  ["endpunkte.py", "endpunkteseite.py", "static/js/endpunkte.js", "notbetrieb.py"]),
     "state": (194, 610, "state/", "state/", "global", "", "Globaler Zustand: Schlüssel, Statistik, Wächter.",
               "Global state: keys, statistics, watchers.", []),
     "users": (534, 610, "users/ID/", "users/ID/", "pro Profil", "", "Alles eines Profils; kein Profil sieht den Ordner eines anderen.",
               "Everything of one profile; no profile sees another one's folder.", []),
-    "ablage": (896, 610, "voices/, backups/", "voices/, backups/", "Stimmen, Backups", "",
-               "Geklonte Stimmen und Sicherungen.", "Cloned voices and backups.", []),
-    "werkstatt": (24, 476, "Werkstatt", "Workshop", "werkstatt.py", "",
-                  "Nur für Admins: Testlauf, Code-Messung, Diagnose und Reparatur in einer Sandbox auf dem DGX, ohne Daten und "
-                  "Internet; heraus kommen Zahlen und ein Patch zum Ansehen, eingespielt wird nichts. Dazu die Angriffsprobe "
-                  "im Panel: nur Zahlen, kein Werkzeug läuft. Dazu Entwickeln auf dem Pi: OpenCode im Terminal des "
-                  "Panel-Rechners (spark-dev), lokale Änderungen geprüft und im Sandkasten getestet, dann wie ein Update; bedient "
-                  "unter Zustand → Werkstatt → Entwickeln, mit Terminal im Browser.",
-                  "Admins only: test run, code measurement, diagnosis and repair in a sandbox on the DGX, without data and "
-                  "internet; numbers and a patch to look at come out, nothing is installed. Plus the attack probe in the "
-                  "panel: numbers only, no tool runs. And Develop on the Pi: OpenCode in the panel computer's terminal "
-                  "(spark-dev), local changes checked and tested in the sandbox, then installed like an update; used under "
-                  "Status → Workshop → Develop, with a terminal in the browser.",
-                  ["werkstatt.py", "werkstattseite.py", "angriffsprobe.py", "entwickeln.py", "entwickelnseite.py"]),
+    "ablage": (896, 610, "Rechner, Sicherung", "Computer, backup", "backups/ · Werte", "teilen",
+               "Werte, Gehäuse und Anzeige dieses Rechners, der Notbetrieb auf ihm und die Sicherungen unter backups/.",
+               "Values, case and display of this computer, the emergency mode on it and the backups under backups/.",
+               ["backup.py"]),
+    "entwickeln": (24, 476, "Entwickeln", "Develop", "entwickeln.py", "",
+                   "Nur für Admins: OpenCode im Terminal dieses Rechners als eigener Nutzer spark-dev, mit dem "
+                   "Sprachmodell über die eigene /v1 des Panels; lokale Änderungen werden geprüft und getestet, dann wie "
+                   "ein Update eingespielt.",
+                   "Admins only: OpenCode in this computer's terminal as its own user spark-dev, with the language "
+                   "model through the panel's own /v1; local changes are checked and tested, then installed like an "
+                   "update.", ["../entwickeln.py", "entwickelnseite.py"]),
     "post": (534, 476, "Post und Kontakte", "Mail and contacts", "/caldav · /carddav", "post",
              "Eigene Seiten E-Mail, Kalender, Kontakte; Abruf beim Anbieter über den Wächter, Vorrat versiegelt, "
              "Antwort mit Stand, Kalender- und Kontakte-Apps durch eine eigene Tür.",
@@ -512,7 +483,7 @@ KANTEN = [("geraet", "middleware"), ("apps", "middleware"), ("kanaele", "middlew
           ("vorbereiten", "weiche"), ("weiche", "antwort"), ("antwort", "llm"), ("antwort", "werkzeuge"),
           ("werkzeuge", "waechter"), ("waechter", "aussen"), ("waechter", "internet"), ("werkzeuge", "wissen"), ("antwort", "tts"), ("werkzeuge", "bild"),
           ("antwort", "geraet"), ("antwort", "betrieb"), ("betrieb", "state"), ("betrieb", "journal"),
-          ("wissen", "users"), ("zugang", "users"), ("zugang", "state"), ("tts", "ablage"), ("zugang", "werkstatt"),
+          ("wissen", "users"), ("zugang", "users"), ("zugang", "state"), ("zugang", "entwickeln"),
           ("werkzeuge", "post"), ("post", "waechter"), ("post", "users"),
           ("zugang", "fernzugang"), ("fernserver", "fernzugang")]
 # the picture's size and one box (the browser draws from these, test_technik checks every box and line inside)
@@ -522,10 +493,10 @@ KASTEN = (156, 52)
 # English, x, y, width, height, x of the label (left of it a line passes)
 ZONEN = {
     "geraete": ("geraet", "Geräte · im Heimnetz oder unterwegs", "Devices · at home or on the way", 8, 8, 864, 100, 20),
-    "spark": ("spark", "DGX Spark · intern", "DGX Spark · inside", 8, 154, 1068, 524, 560),
-    "panel": ("panel", "Panel :31080 / :31443 · bei Spark teilen auf eigenem Rechner",
-              "Panel :31080 / :31443 · with the Spark split on its own computer", 16, 178, 860, 382, 200),
-    "modelle": ("modelle", "Modelle · auf dem DGX", "Models · on the DGX", 888, 178, 180, 382, 900),
+    "spark": ("spark", "Spark · intern", "Spark · inside", 8, 154, 1068, 524, 560),
+    "panel": ("panel", "Panel :31080 / :31443 · dieser Rechner", "Panel :31080 / :31443 · this computer",
+              16, 178, 860, 382, 200),
+    "modelle": ("modelle", "Endpunkte · Heimnetz", "Endpoints · home network", 888, 178, 180, 382, 900),
     "speicher": ("speicher", "Speicher", "Storage", 16, 588, 1052, 82, 28),
     "heimnetz": ("lan", "Heimnetz · geht raus", "Home network · going out", 8, 686, 1068, 80, 20),
     "internet": ("net", "Internet · geht raus", "Internet · going out", 8, 774, 1068, 80, 20),
@@ -541,18 +512,18 @@ FARBEN = {"geraet": ("Geräte", "Devices"), "zugang": ("Zugang und Schutz", "Acc
 FARBE = {**dict.fromkeys(("geraet", "apps", "kanaele", "lautsprecher", "mcpc"), "geraet"),
          **dict.fromkeys(("middleware", "zugang", "sicherheit", "waechter"), "zugang"),
          **dict.fromkeys(("vorbereiten", "weiche", "antwort", "werkzeuge"), "gespraech"),
-         "wissen": "wissen", "post": "post", "fernzugang": "zugang", "fernserver": "aussen", "betrieb": "betrieb", "werkstatt": "betrieb",
-         **dict.fromkeys(("llm", "asr", "tts", "bild", "teilen"), "modell"),
+         "wissen": "wissen", "post": "post", "fernzugang": "zugang", "fernserver": "aussen", "betrieb": "betrieb", "entwickeln": "betrieb",
+         **dict.fromkeys(("llm", "asr", "tts", "bild", "endpunkte"), "modell"),
          **dict.fromkeys(("state", "users", "ablage", "journal"), "speicher"), "aussen": "aussen", "internet": "aussen"}
 # the symbol of a box: a line icon of static/js/icons.js by its name (Klar 6, Redesign Stufe 6: no emoji in the picture)
 SYMBOL = {"geraet": "dev", "apps": "mobile", "kanaele": "chats", "lautsprecher": "spk", "mcpc": "box", "middleware": "route",
           "zugang": "key", "sicherheit": "lock", "waechter": "shield", "vorbereiten": "doc", "weiche": "sync", "antwort": "chat",
-          "werkzeuge": "wrench", "wissen": "book", "post": "mail", "betrieb": "chart", "werkstatt": "checks", "llm": "llm",
-          "asr": "mic", "tts": "vol", "bild": "image", "teilen": "share", "state": "db", "users": "user", "ablage": "arch",
+          "werkzeuge": "wrench", "wissen": "book", "post": "mail", "betrieb": "chart", "entwickeln": "checks", "llm": "llm",
+          "asr": "mic", "tts": "vol", "bild": "image", "endpunkte": "share", "state": "db", "users": "user", "ablage": "arch",
           "journal": "logs", "aussen": "home", "internet": "globe",
           "fernzugang": "fern", "fernserver": "cpu"}
 LEGENDE = (892, 18)            # x, y of the legend's first row (14 apart)
-NUR_BEI = {"teilen": ("nur bei Spark teilen", "only with Spark split")}
+NUR_BEI = {}
 # the two doors where the devices' way enters the Spark: kind, German, English, x, y (on the edge of the zone spark)
 TUEREN = [("lan", "Heimnetz: direkt", "Home network: directly", 112, 154),
           ("net", "Unterwegs: über den Reverse-Proxy", "On the way: through the reverse proxy", 290, 154)]
@@ -578,8 +549,7 @@ LINIEN = {
     "wissen>users": [(534, 394), (527, 394), (527, 598), (560, 598), (560, 610)],
     "werkzeuge>post": [(720, 402), (720, 440), (650, 440), (650, 476)], "post>waechter": [(690, 502), (704, 502)],
     "post>users": [(612, 528), (612, 610)],
-    "tts>ablage": [(1052, 444), (1060, 444), (1060, 636), (1052, 636)],
-    "zugang>werkstatt": [(350, 266), (357, 266), (357, 440), (187, 440), (187, 502), (180, 502)],
+    "zugang>entwickeln": [(350, 266), (357, 266), (357, 440), (187, 440), (187, 502), (180, 502)],
     "zugang>fernzugang": [(272, 274), (272, 350)],
     "fernserver>fernzugang": [(172, 794), (172, 560), (272, 560), (272, 402)],
 }
@@ -635,9 +605,8 @@ SYSTEM = [
     ("/etc/speech-spark/panel.env, mode, connection.txt", ("Start-Passwort, Installationsart, API-Zugang", "Start password, install mode, API access"), "nein", ("", "")),
     ("/etc/speech-spark/tls/", ("HTTPS-Zertifikat des Panels", "Panel HTTPS certificate"), "nein", ("", "")),
     ("/opt/speech-spark/", ("Code, venvs, installierte Version", "Code, venvs, installed version"), "nein", ("", "")),
-    ("/var/lib/speech-spark/hf/", ("Modell-Cache (HuggingFace)", "Model cache (HuggingFace)"), "nein", ("", "")),
+    ("/var/lib/speech-spark/hf/", ("Modelle für den Prozessor (Parakeet, Einbetten, Nachsortieren)", "Models for the processor (Parakeet, embedding, reranking)"), "nein", ("", "")),
     ("/var/lib/speech-spark/firmware/", ("ESP32-Firmware", "ESP32 firmware"), "nein", ("signiert", "signed")),
-    ("/var/lib/speech-spark/voices/", ("Geklonte Stimmen (WAV und Text), in kurz/ gekürzte Referenzen", "Cloned voices (WAV and text), shortened references in kurz/"), "ja", ("", "")),
     ("/var/lib/speech-spark/backups/", ("Sicherungen: 7 neueste plus 5 Ereignis-Sicherungen", "Backups: newest 7 plus 5 event backups"), "–", ("", "")),
     ("journald (Namespace speech-spark)", ("Logs aller Dienste, Dauer und Größe nach Einstellung", "Logs of all services, time and size as set"), "nein", ("", "")),
 ]

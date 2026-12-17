@@ -90,19 +90,19 @@ class AudioRate(unittest.TestCase):
     def test_asr_service_refuses_a_made_up_rate_before_the_engine(self):
         import asr_proxy
 
-        async def ready(role="main"):
-            return "ready", ""
-        real = asr_proxy.engine_status
-        asr_proxy.engine_status = ready
+        class Never:
+            status, error = "ready", None
+
+            def transcribe_file(self, path):
+                raise AssertionError("the recording must not reach the recognizer")
+        real, asr_proxy.local = asr_proxy.local, Never()
         try:
             c = TestClient(asr_proxy.app, client=("127.0.0.1", 1))
-            key = common.load_config().get("api", {}).get("key", "")
-            r = c.post("/v1/audio/transcriptions", files={"file": ("a.wav", wav(1, 2000), "audio/wav")},
-                       headers={"Authorization": f"Bearer {key}"} if key else {})
+            r = c.post("/v1/audio/transcriptions", files={"file": ("a.wav", wav(1, 2000), "audio/wav")})
             self.assertEqual(r.status_code, 415)
             self.assertIn("sample rate", r.text)
         finally:
-            asr_proxy.engine_status = real
+            asr_proxy.local = real
 
     def test_wyoming_takes_only_microphone_formats_and_bounded_events(self):
         import wyoming

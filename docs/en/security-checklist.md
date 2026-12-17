@@ -31,7 +31,7 @@ Go through before every commit. In the answer to Dominik briefly name which poin
 
 ## Outside text (prompt injection)
 - [ ] Counts as outside: web, pages, mail, calendar, contacts, parcels, documents, HA states and attributes, Telegram, things overheard in the room as well as old answers built from them.
-- [ ] Outside text is wrapped as data for the model (`chat.wrap_outside`, `mail._wrap`), and delimiters inside it are defused, the model's own markers too (`<|im_start|>`, `<tool_call>`: `textnorm.defuse`; the LLM-Tor takes them out of every message).
+- [ ] Outside text is wrapped as data for the model (`chat.wrap_outside`, `mail._wrap`), and delimiters inside it are defused, the model's own markers too (`<|im_start|>`, `<tool_call>`: `textnorm.defuse`).
 - [ ] A new way in for outside text and a new tool with an effect stand in `app/panel/angriffe.json` (a case, `gleicher_weg` or `anderswo` with a reason); `test_angriffe` attacks them with an obeying model. (attack self-test 2026-10-21)
 - [ ] After mail nothing goes to the internet that takes the model's words along (web search, Wikipedia, weather): a new internet tool goes into `notaus.INTERNET_TOOLS`. (Until 2026-10-21 only the web search was blocked.)
 - [ ] When the panel itself searches the web while it reads own data („Look locally first“ for „both“), it takes only the question's own words (`lokal.own_words`) and starts the search before anything of the own data is read; mail or attachment hits in the quick look lock the answer like a read mail (`LOCKED_AFTER_MAIL`). Never with the kill switch or after an answer from mail. (V01.1.330, 🧪 test_quellen.Look, test_quellen.Turn)
@@ -87,10 +87,11 @@ Go through before every commit. In the answer to Dominik briefly name which poin
 - [ ] A shell as another user (terminal in the browser): only through a sudo line on a fixed root program without arguments (`""`), which checks the switches itself and starts in a sealed unit; WebSocket with a one-time ticket after a fresh code, Origin, admin browser, emergency stop, session and time limits; keys and output never in the log.
 - [ ] A tool that has code changed (code order): typed only, admins only, locked after outside text; the goal as data with a maximum length and a fence; only a wish with fixed fields, root checks it; the result only as text and as a proposal on its own branch, installed only with a fresh code; logs without goal and change.
 
-## Connection between two computers (Spark split)
-- [ ] Everything between panel computer and model computer goes through the TLS-Tor (`common.model_url`, TLS 1.3, pinned certificate), never in plain text and never with "accept anything".
-- [ ] New commands to the model computer only as fixed Wärter commands (`tarswart.COMMANDS`), signed, with a time stamp and a one-time number; values checked, never a version or a path from the panel.
-- [ ] A pairing or moving step changes a computer's role only after a signed result from the other side and deletes nothing.
+## Endpoints (model services in the home network)
+- [ ] Every call to a model goes through `endpunkte.url`/`endpunkte.headers` or `llm.py`/`sprachweg.py`, never through an address of its own; the address is an IP in the home network or on this computer, never a name, and netguard HOME checks it at every use (🧪 test_notbetrieb).
+- [ ] Endpoint keys live only in `STATE/endpunkte.json` (0600), never in the configuration, on a page, in the log or in the backup; a page sees only whether one is set.
+- [ ] With https and an own certificate, after the SHA-256 fingerprint is confirmed only exactly this certificate counts; saving, checking and deleting an endpoint need the code.
+- [ ] What an endpoint answers is data: the panel checks text, pictures and sound like any other model output (picture check, size limit), and the answer never decides on a tool.
 
 ## Before the commit
 - [ ] If the change alters or adds a protection rule, the node page "Security" (Status → Architecture) is updated in the same commit.
@@ -136,7 +137,7 @@ Every change is checked not only against the traps above, but also against wheth
 
 **Supply chain and operation**
 - [ ] New packages with version and hash in the lock; new actions pinned by SHA, in their Node 24 version (🧪 test_workflows); adopt Dependabot alerts promptly.
-- [ ] The nightly check "Pakete prüfen" asks OSV about every pinned package, also vLLM and vllm-omni from `install.sh`, and names every Docker image of a model whose digest is older than 90 days (`seit` in `modelle.DOCKER`; 🧪 test_pakete_pruefen). Every hole gets its weight (CVSS 3 or GitHub's rating) and the version that closes it. A new engine version goes into `install.sh` as `*_VERSION=`, a new image with `seit`.
+- [ ] The nightly check "Pakete prüfen" asks OSV about every pinned package (🧪 test_pakete_pruefen). Every hole gets its weight (CVSS 3 or GitHub's rating) and the version that closes it. A new engine version goes into `install.sh` as `*_VERSION=`, a new image with `seit`.
 - [ ] Secrets never in the repo (secret scanning with push protection is on).
 - [ ] Known vulnerabilities in dependencies are checked before a version with new packages is shipped: `tools/vorpush.py` asks OSV about every new or changed package version in the lock files and among the engines in `install.sh` and stops when it brings a hole the old version did not have (🧪 test_pakete_pruefen).
 - [ ] A panel package with a hole and a fix is raised by the run "Lücke schließen" without Claude (Weg 1, only with the repository variable `LUECKEN_SCHLIESSEN` = `an`): first on the branch `luecke/auto`, after a green "Tests" there on main, only when the lock file is exactly the tested one and main is not red (🧪 test_pakete_pruefen, test_workflows).
@@ -149,8 +150,8 @@ Every change is checked not only against the traps above, but also against wheth
 - ASI01 Agent goal hijack: outside text is data, afterwards changing and leaking tools are locked (🧪 test_angriffe, test_ausleiten).
 - ASI02 Tool misuse: only offered tools run, each is in exactly one lock list, the emergency stop locks at once (🧪 test_notaus, test_kontext_trennung).
 - ASI03 Identity and privilege: the panel sets rights per profile, device and voice, never the model; guests without tools; endpoints with a code after `stufen.LIST` (🧪 test_gaeste, test_stufen).
-- ASI04 Supply chain: models by revision, packages by hash, actions by SHA, nightly OSV check including vLLM and the age of Docker images; `--trust-remote-code` only for Qwen's own speech models in `engine.sh` (🧪 test_pakete_pruefen, test_workflows, test_modelle).
-- ASI05 Unexpected code execution: no `shell=True`, `eval` or pickle on outside data; code only in the Werkstatt sandbox (🧪 test_werkstatt).
+- ASI04 Supply chain: packages by hash, actions by SHA, nightly OSV check; models only through endpoints in the home network, with a pinned certificate if wanted (🧪 test_pakete_pruefen, test_workflows).
+- ASI05 Unexpected code execution: no `shell=True`, `eval` or pickle on outside data; code from the Pi only after the quick test in the sandbox (🧪 test_entwickeln).
 - ASI06 Memory poisoning: nothing is ever learned from outside text, the "outside" mark holds in the next turn too (🧪 test_gedaechtnis, test_kontext_trennung).
 - ASI07 Agent to agent: MCP with its own token per program and profile, questions from there count as outside text, MCP 2026-07-28 with header checks (🧪 test_mcpserver, test_meinmcp).
 - ASI08 Cascading failures: limits for tool calls, searches, jobs and budgets per answer (🧪 test_agent).
@@ -162,6 +163,4 @@ Every change is checked not only against the traps above, but also against wheth
 - The spoken code word for Home Assistant is stored with 3000 PBKDF2 rounds (`homeassistant._hash`), far below the standard: the comparison tries many spellings of speech recognition, each costs one derivation, and the panel holds nothing up for speech. The protection here is not the number of rounds but the sealed storage (`vault`) and the file rights. Another derivation only together with a faster comparison.
 - Done on 11.11.2026: the check of the Python packages against the OSV database now also runs on GitHub, every night in the run "Pakete prüfen" (`tools/pakete_pruefen.py`, issue "Pakete mit bekannter Lücke"; 🧪 test_pakete_pruefen). Deliberately not a step of "Tests": a hole published tonight would turn main red without any push, and the Spark installs only versions with a green run. The phone PIN now has 600 000 PBKDF2 rounds like password and profile PIN (`telefon_ich.ROUNDS`; an older PIN keeps working and is stored anew at its next right entry; 🧪 test_telefon, test_tempo).
 - Signed device updates are built, but off without a key (`UPDATE_SIGNING_KEY` is still missing; needs Dominik).
-- On the model computer torch, `qwen-asr` and `qwen-tts` in the environments of the fallback without vLLM (`--asr-backend transformers`, `--tts-backend transformers`) still come without a fixed version (`install.sh make_venv`). The normal way (vLLM, vllm-omni) is pinned. To be done the next time it is touched, with a lock per environment.
-- Done on 12.11.2026: vLLM and vllm-omni 0.30.0 → 0.32.0 (0.32 closes GHSA-4hhp-h66f-j5j7 chat templates, GHSA-q97c-p368-75c4 tokenizer, GHSA-frvg-qw88-hww9 P2P).
 - `style-src 'unsafe-inline'` remains because of older Safari versions in the iPhone app.

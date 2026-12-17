@@ -66,19 +66,10 @@ def heard(client, text):
 class Echo(unittest.TestCase):
     def setUp(self):
         echo.clear()
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            self.port = json.load(f)["asr"]["port"]
 
     def tearDown(self):
         echo.clear()
         helpers.set_config(no_self_echo=False, self_echo_mode="pause")
-        self.asr_port(self.port)
-
-    def asr_port(self, port):
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        c["asr"]["port"] = port
-        helpers.write_config(c)
 
     def test_off_by_default_and_only_for_profiles(self):
         with open(os.path.join(os.path.dirname(__file__), "..", "config.default.json")) as f:
@@ -167,7 +158,7 @@ class Echo(unittest.TestCase):
 
     def test_recording_of_the_spark_counts_as_silence(self):
         """A spoken answer through /api/chat, then another browser of the profile records it."""
-        self.asr_port(ASR_PORT)
+        helpers.endpunkt_an(self, "asr", f"http://127.0.0.1:{ASR_PORT}")
         a = profile("Eva")
         b = profile("Eva")
         r = a.post("/api/chat", json={"messages": [{"role": "user", "content": "SAY |x| " + ANSWER}]})

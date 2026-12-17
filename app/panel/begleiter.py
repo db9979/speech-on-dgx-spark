@@ -82,7 +82,7 @@ import verbrauch
 import profiles
 import schreib
 import signatur
-from common import STATE, edit_distance, load_config, model_url, no_think, write_json
+from common import STATE, edit_distance, load_config, no_think, write_json
 from textnorm import plain_markdown
 from core import assistant, auth, browser_profile, confirm_code, json_body
 
@@ -1799,22 +1799,20 @@ async def speak(uid, text):
     """The text as WAV in the profile's voice and speed (the same TTS service and settings as its chat)."""
     cfg = load_config()
     pset = profiles.effective(uid, cfg.get("chat", {}))
-    body = {"input": text, "response_format": "pcm"}
-    if pset.get("voice"):
-        body["voice"] = pset["voice"]
-    if pset.get("speed") not in (None, 1.0):
-        body["speed"] = pset["speed"]
+    import sprachweg
+    body = sprachweg.tts_body(text, voice=pset.get("voice", ""), speed=pset.get("speed"))
+    if not body["input"]:
+        raise HTTPException(400, "Kein Text zum Vorlesen.")
     out = bytearray()
     with _step("tts", "Vorlesen"):
         return await _speak(cfg, body, uid, out)
 
 
 async def _speak(cfg, body, uid, out):
-    from core import api_headers
+    import sprachweg
     import stufe
     async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5)) as c:
-        async with c.stream("POST", model_url("tts", "/v1/audio/speech", cfg), json=body,
-                            headers=dict(api_headers(), **stufe.headers(stufe.level(uid)))) as r:
+        async with c.stream("POST", sprachweg.tts_url(), json=body, headers=sprachweg.tts_kopf(stufe.level(uid))) as r:
             if r.status_code != 200:
                 raise HTTPException(502, "Die Sprachausgabe hat nicht geantwortet.")
             async for part in r.aiter_bytes():

@@ -1,5 +1,4 @@
-"""Satzende am Tonfall: messen (satzende.py on the panel, smartturn.py and POST /v1/turn on the model computer; admin
-chat.turn_tone, off by default). Smart Turn only measures: a pause snapshot gets an id, the page reports later what the
+"""Satzende am Tonfall: messen (satzende.py and smartturn.py in the panel; admin chat.turn_tone, off by default). Smart Turn only measures: a pause snapshot gets an id, the page reports later what the
 word list said and whether the voice went on, and only these numbers are kept and logged. Never words, never a
 profile, never guests; nothing is decided with it. The model file is checked against its SHA-256 before it loads.
 Nothing here depends on the clock (the times are given).
@@ -51,14 +50,15 @@ def fake_asr():
     async def tr(req: Request):
         await req.body()
         return {"text": "Wie wird das Wetter in Leipzig", "duration": 2.0}
-
-    @app.post("/v1/turn")
-    async def turn(req: Request):
-        body = await req.body()
-        smartturn.pcm(body)   # the panel sends what the model computer takes: 16 kHz mono WAV, at most 8 s
-        TURN.append(len(body))
-        return TURN[0]
     return app
+
+
+def fake_predict(audio):
+    """Smart Turn without its model file: records how much it heard, answers TURN[0] (no "p": it failed)."""
+    TURN.append(len(audio))
+    if "p" not in TURN[0]:
+        raise FileNotFoundError("turn model not installed")
+    return TURN[0]["p"], TURN[0]["ms"]
 
 
 ADMIN = TestClient(panel.app)
@@ -77,11 +77,10 @@ def profile(name, pin="1234"):
 
 class Measure(unittest.TestCase):
     def setUp(self):
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        self.port = c["asr"]["port"]
-        c["asr"]["port"] = ASR_PORT
-        helpers.write_config(c)
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, asr={"url": f"http://127.0.0.1:{ASR_PORT}/v1"}))
+        old = smartturn.present, smartturn.predict
+        smartturn.present, smartturn.predict = (lambda: True), fake_predict
+        self.addCleanup(lambda: setattr(smartturn, "present", old[0]) or setattr(smartturn, "predict", old[1]))
         self.client = profile("Satzender")
         satzende._pending.clear()
         if os.path.exists(satzende.FILE):
@@ -93,10 +92,7 @@ class Measure(unittest.TestCase):
         satzende._pending.clear()
         if os.path.exists(satzende.FILE):
             os.remove(satzende.FILE)
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        c["asr"]["port"] = self.port
-        helpers.write_config(c)
+        helpers.write_endpunkte()
 
     def heard(self, client, **data):
         out = io.StringIO()
@@ -120,7 +116,7 @@ class Measure(unittest.TestCase):
         key = got["turn"]
         self.assertRegex(key, r"^[A-Za-z0-9_-]{12}$")
         self.assertEqual(got["text"], "Wie wird das Wetter in Leipzig")   # the recognition itself is unchanged
-        self.assertLessEqual(TURN[-1], 44 + 2 * SR * smartturn.SECONDS)    # only the end of the recording goes out
+        self.assertLessEqual(TURN[-1], SR * smartturn.SECONDS)    # Smart Turn hears only the end of the recording
         _, log = self.heard(self.client, turns=f"{key}:neutral:0")
         self.assertIn("hoeren: satzende p=0.90 regel=neutral weiter=nein ms=12", log)
         with open(satzende.FILE) as f:
@@ -263,21 +259,20 @@ class Model(unittest.TestCase):
             with self.assertRaises(ValueError):
                 smartturn.pcm(bad)
 
-    def test_the_service_answers_only_with_a_model(self):
-        import asr_proxy
-        key = asr_proxy.load_config().get("api", {}).get("key") or ""
-        c = TestClient(asr_proxy.app)
-        h = {"Authorization": "Bearer " + key}
+    def test_without_the_model_file_no_number(self):
+        """The panel asks Smart Turn itself: without the file (install.sh fetches it) nothing is loaded or guessed."""
+        import asyncio
         old = smartturn.present, smartturn.predict
         try:
             smartturn.present = lambda: False
-            self.assertEqual(c.post("/v1/turn", content=wav(1.0), headers=h).status_code, 503)
+            smartturn.predict = lambda audio: self.fail("never loaded without its file")
+            entry = {"p": None, "ms": None}
+            asyncio.run(satzende._ask(entry, wav(1.0), {}))
+            self.assertEqual(entry, {"p": None, "ms": None})
             smartturn.present = lambda: True
             smartturn.predict = lambda audio: (0.77, 5)
-            r = c.post("/v1/turn", content=wav(1.0), headers=h)
-            self.assertEqual(r.json(), {"p": 0.77, "ms": 5})
-            self.assertEqual(c.post("/v1/turn", content=b"no wav", headers=h).status_code, 415)
-            self.assertEqual(c.post("/v1/turn", content=b"x" * (smartturn.MAX_BYTES + 1), headers=h).status_code, 413)
+            asyncio.run(satzende._ask(entry, wav(1.0), {}))
+            self.assertEqual(entry, {"p": 0.77, "ms": 5})
         finally:
             smartturn.present, smartturn.predict = old
 

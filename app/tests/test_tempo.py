@@ -438,13 +438,7 @@ class SilentModel(unittest.TestCase):
                     return
                 threading.Thread(target=one, args=(conn,), daemon=True).start()
         threading.Thread(target=serve, daemon=True).start()
-        path = helpers.os.environ["SPEECH_SPARK_CONFIG"]
-        with open(path) as f:
-            c = json.load(f)
-        old = dict(c["chat"])
-        c["chat"].update(llm_url=f"http://127.0.0.1:{srv.getsockname()[1]}/v1")
-        with open(path, "w") as f:
-            json.dump(c, f)
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, llm={"url": f"http://127.0.0.1:{srv.getsockname()[1]}/v1"}))
         try:
             with mock.patch.object(chat, "FIRST_WAIT", 0.5):
                 t0 = time.time()
@@ -453,11 +447,7 @@ class SilentModel(unittest.TestCase):
         finally:
             stop.set()
             srv.close()
-            with open(path) as f:
-                c = json.load(f)
-            c["chat"] = old
-            with open(path, "w") as f:
-                json.dump(c, f)
+            helpers.write_endpunkte()
         self.assertIn("llm_slow", [e.get("code") for e in evs if e["type"] == "error"])
         self.assertLess(took, 4.5)
 

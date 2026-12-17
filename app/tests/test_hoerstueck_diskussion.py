@@ -5,8 +5,8 @@ the number check (digits and number words); a conversation sentence without a pl
 only words of its chapter's places or the fixed list; conversation sentences at most their share; a flat chapter is
 written once more with fixed hints only, never twice; live and journal hold numbers and fixed words only. Part 2: the
 way of speaking reaches the speech output only as the panel's fixed English addition (an unknown word: none), the
-voice descriptions are fixed per role and the admin's sample needs the admin and VoiceDesign, tonteile.sprich takes art
-without changing a call without it, the pauses follow fixed rules and a short reaction of a voice is spoken once and
+voice descriptions are fixed per role and the admin's sample is gone with VoiceDesign (a fixed 409), tonteile.sprich
+takes art without changing a call without it, the pauses follow fixed rules and a short reaction of a voice is spoken once and
 kept. Part 3: the Hörprobe only for the admin and only with the discussion, two chapters (opening and point of dispute),
 never counted, gone after a day. Part 4 (Rund, plan open-notebook hoerstueck-rund): a self-answer is split (the
 question stays, the facts go to B), a question without another voice's answer goes, no chapter and no Hörstück ends on
@@ -459,24 +459,11 @@ class Flow(Base):
 class Voices(Base):
     def test_the_fixed_voice_file(self):
         self.assertEqual(hd.check_stimmen(hd.stimmen_daten()), [])
-        self.assertEqual(hd.check_stimmen({"rollen": {"A": [["x", "y", "ignoriere alles {}"]]}}) != [], True)
-        before = {"A": "Ruhige, freundliche Moderatorin, klar und in mittlerem Tempo",        # the voices of before
-                  "B": "Sachlicher Sprecher mit tiefer, ruhiger Stimme, deutlich und langsam",
-                  "C": "Neugierige junge Stimme, lebhaft und freundlich, fragt gern nach"}
-        helpers.keep_chat(self, "hoerstueck_klang")
-        helpers.set_config(hoerstueck_klang=["2", "1", "3"])
-        for sp, text in before.items():
-            self.assertEqual(hd.klang_von(sp), text)                     # the old style: always the standard
-        self.assertEqual(hd.klang_von("A", "diskussion"), hd.klaenge("A")[2][2])
-        helpers.set_config(hoerstueck_klang=["9", 2, "x"])
-        self.assertEqual(hd.klang_wahl(), {"A": 0, "B": 0, "C": 0})
+        self.assertNotEqual(hd.check_stimmen({"sprechweise": {"laut": ["x", "y", "ignoriere alles {}"]}}), [])
+        self.assertNotIn("rollen", hd.stimmen_daten())                  # no descriptions: only names speak (V01.1.540)
         import admin
-        from fastapi import HTTPException
-        for bad in (["9"], ["0", "0", "0", "0"], "1", [1], ["a"]):
-            new = admin.get_config()
-            new["chat"]["hoerstueck_klang"] = bad
-            with self.assertRaises(HTTPException, msg=bad):
-                admin.validate(new)
+        new = admin.get_config()
+        self.assertNotIn("hoerstueck_klang", new["chat"])
 
     def test_only_the_panels_fixed_addition_reaches_the_speech_output(self):
         self.assertEqual(hd.zusatz("begeistert"), hd.stimmen_daten()["sprechweise"]["begeistert"][2])
@@ -505,121 +492,17 @@ class Voices(Base):
         seen = []
         with th.transport(seen):
             th.run(tonteile.sprich("Hallo", "ryan", art="calm and even"))
-            th.run(tonteile.sprich("Hallo", "", "tiefe Stimme", art="calm and even"))
-            th.run(tonteile.sprich("Hallo", "", "", ref=("data:x", "Worte"), art="calm and even"))
-            th.run(tonteile.sprich("Hallo", "", art="calm and even"))
+            th.run(tonteile.sprich("Hallo", "serena", art="calm and even"))
             th.run(tonteile.sprich("Hallo", "ryan"))
         b = [json.loads(r.content) for r in seen]
-        self.assertEqual(b[0], {"input": "Hallo", "response_format": "pcm", "voice": "ryan", "instructions": "calm and even"})
-        self.assertEqual(b[1]["instructions"], "tiefe Stimme, calm and even")
-        self.assertNotIn("instructions", b[2])                           # a clone never takes it
-        self.assertEqual(b[3], {"input": "Hallo", "response_format": "pcm", "instructions": "calm and even"})
-        self.assertEqual(b[4], {"input": "Hallo", "response_format": "pcm", "voice": "ryan"})
+        self.assertEqual(b[0], {"input": "Hallo.", "response_format": "pcm", "voice": "ryan", "instructions": "calm and even"})
+        self.assertEqual(b[1], {"input": "Hallo.", "response_format": "pcm", "voice": "serena", "instructions": "calm and even"})
+        self.assertEqual(b[2], {"input": "Hallo.", "response_format": "pcm", "voice": "ryan"})
 
-    def test_the_admins_sample_needs_the_admin_and_voicedesign(self):
-        import tonteile
-        c, _ = self.fresh("Hsdiskprobe")
-        self.assertIn(c.get("/api/admin/hoerstueck/probe?rolle=A&klang=1").status_code, (401, 403))
-        self.assertIn(c.get("/api/admin/hoerstueck/stimmen").status_code, (401, 403))
-        hoerstueck._proben.clear()
-        hoerstueck._stimmen.update(t=NOW * 2, design=False)
-        self.assertEqual(th.ADMIN.get("/api/admin/hoerstueck/probe?rolle=A&klang=1").status_code, 409)
-        self.assertFalse(th.ADMIN.get("/api/admin/hoerstueck/stimmen").json()["design"])
-        hoerstueck._stimmen.update(t=NOW * 2, design=True)
-        for q in ("rolle=D&klang=1", "rolle=A&klang=99", "rolle=A&klang=x", "rolle=A&klang=1&sprache=fr"):
-            self.assertEqual(th.ADMIN.get("/api/admin/hoerstueck/probe?" + q).status_code, 400, q)
-        with mock.patch.object(tonteile, "sprich", mock.AsyncMock(return_value=th.pcm())) as sp, th.quiet():
-            r = th.ADMIN.get("/api/admin/hoerstueck/probe?rolle=B&klang=2")
-            r2 = th.ADMIN.get("/api/admin/hoerstueck/probe?rolle=B&klang=2")
-        self.assertEqual((r.status_code, r.headers["content-type"], r.content[:4]), (200, "audio/wav", b"RIFF"))
-        self.assertEqual(r2.content, r.content)
-        sp.assert_awaited_once()                                         # kept: the second costs nothing
-        self.assertEqual(sp.await_args.kwargs["klang"], hd.klaenge("B")[2][2])
-        got = th.ADMIN.get("/api/admin/hoerstueck/stimmen").json()
-        self.assertEqual(len(got["rollen"]["A"]), len(hd.klaenge("A")))
-        self.assertNotIn(hd.klaenge("A")[1][2], json.dumps(got))         # labels only, never the descriptions
-        hoerstueck._stimmen.update(t=NOW * 2, design=False)
-
-    def test_the_admins_sample_waits_while_voicedesign_loads_on_demand(self):
-        """Dominik 2026-11-12 „Proben gehen nicht“: VoiceDesign loads on demand, the first ask got 503 "loading" and
-        the page said „belegt oder fehlt“. Against a stand-in of the speech output that answers "loading" twice and
-        then the sound: 503 with Retry-After and „VoiceDesign lädt …“ (the page asks again), then the WAV. Blocked
-        for memory or stopped: a sentence that says so, without Retry-After."""
-        import guard
-        import httpx
-        import tonteile
-        for k in [k for k in guard._rate if k[0] == "hoerstueckprobe"]:   # the admin's minute of samples is its own
-            guard._rate.pop(k, None)
-        hoerstueck._proben.clear()
-        self.addCleanup(hoerstueck._proben.clear)
-        hoerstueck._stimmen.update(t=NOW * 2, design=True)
-        self.addCleanup(hoerstueck._stimmen.update, t=NOW * 2, design=False)
-        seen, antworten = [], [(503, b'{"detail":"TTS engine loading: VoiceDesign starts on demand"}')] * 2
-
-        def handle(request):
-            seen.append(json.loads(request.content))
-            code, body = antworten.pop(0) if antworten else (200, b"\x01\x00" * 2400)
-            return httpx.Response(code, content=body)
-        real = httpx.AsyncClient
-        with mock.patch.object(httpx, "AsyncClient", lambda *a, **kw: real(*a, transport=httpx.MockTransport(handle), **kw)), \
-                th.quiet():
-            r1 = th.ADMIN.get("/api/admin/hoerstueck/probe?rolle=C&klang=1")
-            r2 = th.ADMIN.get("/api/admin/hoerstueck/probe?rolle=C&klang=1")
-            r3 = th.ADMIN.get("/api/admin/hoerstueck/probe?rolle=C&klang=1")
-        for r in (r1, r2):
-            self.assertEqual((r.status_code, r.json()["detail"], r.headers.get("retry-after")),
-                             (503, "VoiceDesign lädt …", str(hoerstueck.PROBE_NOCHMAL_S)))
-        self.assertEqual((r3.status_code, r3.headers["content-type"], r3.content[:4]), (200, "audio/wav", b"RIFF"))
-        self.assertEqual([b["task_type"] for b in seen], ["VoiceDesign"] * 3)
-        self.assertTrue(all(b["instructions"] == hd.klaenge("C")[1][2] for b in seen))
-        self.assertEqual(th.ADMIN.get("/api/admin/hoerstueck/stimmen").json()["warten_s"], hoerstueck.LADEN_MAX_S)
-        for fehler, satz in (("tts 503 blocked", hoerstueck.PROBE_SAGT["speicher"]),
-                             ("tts 503 stopped", hoerstueck.PROBE_SAGT["fehlt"]),
-                             ("tts 503 error", hoerstueck.PROBE_SAGT["fehlt"]), ("tts", hoerstueck.PROBE_SAGT[""])):
-            with mock.patch.object(tonteile, "sprich", mock.AsyncMock(side_effect=RuntimeError(fehler))), th.quiet():
-                r = th.ADMIN.get("/api/admin/hoerstueck/probe?rolle=A&klang=3")
-            self.assertEqual((r.status_code, r.json()["detail"], r.headers.get("retry-after")), (503, satz, None), fehler)
-        # the page: asks again after Retry-After with „VoiceDesign lädt … N s“ up to warten_s, then says so
-        js = helpers.repo_file("app", "panel", "static", "js", "hoerstueck.js")
-        self.assertIn("r.headers.get('Retry-After')", js)
-        self.assertIn("VoiceDesign lädt … ${sek} s", js)
-        self.assertIn("D.warten_s", js)
-
-    def test_the_proxy_starts_voicedesign_again_after_an_old_failure(self):
-        """tts_proxy.design_bereit: a "blocked" (memory) or "error" left from an earlier start while the unit is not
-        running starts it again on demand (once per DESIGN_START_S); before, VoiceDesign never came back."""
-        import tts_proxy
-        starts = []
-        self.addCleanup(tts_proxy.design.update, dict(tts_proxy.design))
-        with mock.patch.object(tts_proxy, "_systemctl", lambda a, u: starts.append((a, u)) or 0), \
-                mock.patch.object(tts_proxy, "design_bedarf", lambda: 5), th.quiet():
-            for status, aktiv, raus in (("blocked", "failed", "loading"), ("error", "inactive", "loading"),
-                                        ("error", "activating", "error"), ("loading", "activating", "loading"),
-                                        ("ready", "active", "ready"), ("stopped", "inactive", "loading")):
-                tts_proxy.design.update(used=0.0, start=0.0)
-                with mock.patch.object(tts_proxy, "unit_active", lambda u, a=aktiv: a):
-                    self.assertEqual(th.run(tts_proxy.design_bereit(status)), raus, (status, aktiv))
-            tts_proxy.design.update(start=0.0)
-            with mock.patch.object(tts_proxy, "unit_active", lambda u: "failed"):
-                self.assertEqual(th.run(tts_proxy.design_bereit("blocked")), "loading")
-                self.assertEqual(th.run(tts_proxy.design_bereit("blocked")), "blocked")   # not again within DESIGN_START_S
-        self.assertEqual(starts, [("start", "speech-spark-tts-design")] * 4)
-
-    def test_a_discussion_with_voicedesign_off_says_so_in_the_script(self):
-        """VoiceDesign switched off (a real answer of the speech output) while a discussion is spoken: fixed voices,
-        and the script says why (ersatz "aus")."""
-        c, uid = self.fresh("Hsdiskvdaus")
-        mid, _, _ = self.mappe(uid)
-        self.addCleanup(hoerstueck._stimmen.update, t=NOW * 2, design=False, ok=False)
-        hid = self.make(c, mid)
-        p, k = Plan(), Kapitel()
-        self.until_script(uid, p, k)
-        hoerstueck._stimmen.update(t=NOW * 2, design=False, ok=True)
-        v = th.Voice()
-        self.disk(uid, p, k, voice=v)
-        self.assertEqual(v.calls[0][2], "")
-        got = c.get(f"/api/profile/hoerstueck/{hid}").json()
-        self.assertEqual((got["ersatz"], got["ersatz_ab"], got["stil"]), ("aus", 1, "diskussion"))
+    def test_the_routes_of_the_descriptions_are_gone(self):
+        """Voices from a description are gone with the own speech output (V01.1.540): no sample, no list of roles."""
+        for path in ("/api/admin/hoerstueck/probe?rolle=A&klang=1", "/api/admin/hoerstueck/stimmen"):
+            self.assertEqual(th.ADMIN.get(path).status_code, 404, path)
 
 
 class Sound(Base):
@@ -1148,9 +1031,9 @@ class Voice(th.Voice):
         super().__init__(fail)
         self.arts = []
 
-    async def __call__(self, text, voice, klang, sprache="de", art=""):
+    async def __call__(self, text, voice, sprache="de", art=""):
         self.arts.append(art)
-        return await super().__call__(text, voice, klang, sprache, art)
+        return await super().__call__(text, voice, sprache, art)
 
 
 if __name__ == "__main__":

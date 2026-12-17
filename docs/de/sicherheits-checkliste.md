@@ -31,7 +31,7 @@ Vor jedem Commit durchgehen. In der Antwort an Dominik kurz nennen, welche Punkt
 
 ## Fremder Text (Prompt-Injection)
 - [ ] Als fremd gilt: Web, Seiten, Mail, Kalender, Kontakte, Pakete, Dokumente, HA-Zustände und -Attribute, Telegram, Raum-Mitgehörtes sowie alte Antworten, die daraus gebaut wurden.
-- [ ] Fremder Text wird beim Modell als Daten eingepackt (`chat.wrap_outside`, `mail._wrap`), und Trennzeichen darin werden entschärft, auch die eigenen Marken des Modells (`<|im_start|>`, `<tool_call>`: `textnorm.defuse`; das LLM-Tor nimmt sie aus jeder Nachricht).
+- [ ] Fremder Text wird beim Modell als Daten eingepackt (`chat.wrap_outside`, `mail._wrap`), und Trennzeichen darin werden entschärft, auch die eigenen Marken des Modells (`<|im_start|>`, `<tool_call>`: `textnorm.defuse`).
 - [ ] Ein neuer Eingang für fremden Text und ein neues Werkzeug mit Wirkung stehen in `app/panel/angriffe.json` (Fall, `gleicher_weg` oder `anderswo` mit Grund); `test_angriffe` greift sie mit einem gehorsamen Modell an. (Angriffs-Selbsttest 2026-10-21)
 - [ ] Nach Mail geht nichts ins Internet, das Wörter des Modells mitnimmt (Websuche, Wikipedia, Wetter): ein neues Internet-Werkzeug kommt nach `notaus.INTERNET_TOOLS`. (Bis 2026-10-21 war nur die Websuche gesperrt.)
 - [ ] Sucht das Panel selbst im Web, während es eigene Daten liest („Erst lokal“ bei „beides“), nimmt es nur die eigenen Worte der Frage (`lokal.own_words`) und startet die Suche, bevor etwas aus den eigenen Daten gelesen ist; Mail- oder Anhang-Treffer im kurzen Blick sperren die Antwort wie eine gelesene Mail (`LOCKED_AFTER_MAIL`). Nie bei Notaus oder nach einer Antwort aus Mail. (V01.1.330, 🧪 test_quellen.Look, test_quellen.Turn)
@@ -87,10 +87,11 @@ Vor jedem Commit durchgehen. In der Antwort an Dominik kurz nennen, welche Punkt
 - [ ] Eine Shell als anderer Nutzer (Terminal im Browser): nur über eine sudo-Zeile auf ein festes root-Programm ohne Argumente (`""`), das die Schalter selbst prüft und in einer abgeschotteten Einheit startet; WebSocket mit Einmal-Ticket nach frischem Code, Origin, Admin-Browser, Notaus, Sitzungs- und Zeitgrenzen; Tasten und Ausgabe nie im Protokoll.
 - [ ] Ein Werkzeug, das Code ändern lässt (Code-Auftrag): nur getippt, nur ein Admin, nach Text von außen gesperrt; Ziel als Daten mit Höchstlänge und Zaun; nur ein Wunsch mit festen Feldern, root prüft ihn; Ergebnis nur als Text und Vorschlag auf eigenem Zweig, einspielen nur mit frischem Code; Logs ohne Ziel und Änderung.
 
-## Verbindung zwischen zwei Rechnern (Spark teilen)
-- [ ] Alles zwischen Panel-Rechner und Modell-Rechner geht über das TLS-Tor (`common.model_url`, TLS 1.3, gepinntes Zertifikat), nie im Klartext und nie mit „alles annehmen“.
-- [ ] Neue Befehle an den Modell-Rechner nur als feste Wärter-Befehle (`tarswart.COMMANDS`), unterschrieben, mit Zeitstempel und Einmal-Nummer; Werte geprüft, nie eine Version oder ein Pfad vom Panel.
-- [ ] Ein Kopplungs- oder Umzugsschritt ändert die Rolle eines Rechners erst nach einem unterschriebenen Ergebnis der Gegenseite und löscht nichts.
+## Endpunkte (Modell-Dienste im Heimnetz)
+- [ ] Jeder Aufruf eines Modells geht über `endpunkte.url`/`endpunkte.headers` bzw. `llm.py`/`sprachweg.py`, nie über eine eigene Adresse; die Adresse ist eine IP im Heimnetz oder auf diesem Rechner, nie ein Name, netguard HOME prüft sie bei jeder Nutzung (🧪 test_notbetrieb).
+- [ ] Schlüssel der Endpunkte liegen nur in `STATE/endpunkte.json` (0600), nie in der Konfiguration, auf einer Seite, im Log oder in der Sicherung; eine Seite sieht nur, ob einer gesetzt ist.
+- [ ] Bei https mit eigenem Zertifikat gilt nach dem Bestätigen des SHA-256-Fingerabdrucks nur genau dieses Zertifikat; Speichern, Prüfen und Löschen eines Endpunkts brauchen den Code.
+- [ ] Was ein Endpunkt antwortet, ist Daten: Text, Bild und Ton prüft das Panel wie jede andere Modellausgabe (Bildprüfung, Größenlimit), nie entscheidet die Antwort über ein Werkzeug.
 
 ## Vor dem Commit
 - [ ] Ändert oder ergänzt die Änderung eine Schutzregel, ist die Knoten-Seite „Sicherheit“ (Zustand → Technik) im selben Commit angepasst.
@@ -136,7 +137,7 @@ Jede Änderung wird nicht nur gegen die Fallen oben geprüft, sondern auch dageg
 
 **Lieferkette und Betrieb**
 - [ ] Neue Pakete mit Version und Hash im Lock; neue Actions per SHA gepinnt, in der Fassung für Node 24 (🧪 test_workflows); Dependabot-Hinweise zeitnah übernehmen.
-- [ ] Die nächtliche Prüfung „Pakete prüfen“ fragt OSV nach jedem gepinnten Paket, auch nach vLLM und vllm-omni aus `install.sh`, und nennt jedes Docker-Abbild eines Modells, dessen Digest älter als 90 Tage ist (`seit` in `modelle.DOCKER`; 🧪 test_pakete_pruefen). Jede Lücke bekommt dabei ihren Schweregrad (CVSS 3 oder GitHubs Einstufung) und die Version, die sie schließt. Eine neue Engine-Version kommt als `*_VERSION=` in `install.sh`, ein neues Abbild mit `seit`.
+- [ ] Die nächtliche Prüfung „Pakete prüfen“ fragt OSV nach jedem gepinnten Paket (🧪 test_pakete_pruefen). Jede Lücke bekommt dabei ihren Schweregrad (CVSS 3 oder GitHubs Einstufung) und die Version, die sie schließt. Eine neue Engine-Version kommt als `*_VERSION=` in `install.sh`, ein neues Abbild mit `seit`.
 - [ ] Geheimnisse nie im Repo (Secret Scanning mit Push-Schutz ist an).
 - [ ] Bekannte Schwachstellen in Abhängigkeiten werden geprüft, bevor eine Version mit neuen Paketen ausgeliefert wird: `tools/vorpush.py` fragt OSV nach jeder neuen oder geänderten Paketversion in den Lock-Dateien und bei den Engines in `install.sh` und hält an, wenn sie eine Lücke mitbringt, die die alte Version nicht hatte (🧪 test_pakete_pruefen).
 - [ ] Ein Panel-Paket mit Lücke und Fix hebt der Lauf „Lücke schließen“ ohne Claude an (Weg 1, nur mit der Repository-Variable `LUECKEN_SCHLIESSEN` = `an`): erst auf dem Zweig `luecke/auto`, nach grünem „Tests“ dort auf main, nur wenn die Lock-Datei genau die getestete ist und main nicht rot ist (🧪 test_pakete_pruefen, test_workflows).
@@ -149,8 +150,8 @@ Jede Änderung wird nicht nur gegen die Fallen oben geprüft, sondern auch dageg
 - ASI01 Ziel-Übernahme: Fremder Text ist Daten, danach sind ändernde und ausleitende Werkzeuge gesperrt (🧪 test_angriffe, test_ausleiten).
 - ASI02 Werkzeug-Missbrauch: Nur angebotene Werkzeuge laufen, jedes steht in genau einer Sperrliste, Notaus sperrt sofort (🧪 test_notaus, test_kontext_trennung).
 - ASI03 Identität und Rechte: Rechte setzt das Panel je Profil, Gerät und Stimme, nie das Modell; Gäste ohne Werkzeuge; Endpunkte mit Code nach `stufen.LIST` (🧪 test_gaeste, test_stufen).
-- ASI04 Lieferkette: Modelle per Revision, Pakete per Hash, Actions per SHA, nächtliche OSV-Prüfung samt vLLM und Alter der Docker-Abbilder; `--trust-remote-code` nur für Qwens eigene Sprachmodelle in `engine.sh` (🧪 test_pakete_pruefen, test_workflows, test_modelle).
-- ASI05 Unerwartete Code-Ausführung: kein `shell=True`, `eval` oder Pickle auf Fremddaten; Code nur in der Werkstatt-Sandbox (🧪 test_werkstatt).
+- ASI04 Lieferkette: Pakete per Hash, Actions per SHA, nächtliche OSV-Prüfung; Modelle nur über Endpunkte im Heimnetz, auf Wunsch mit gepinntem Zertifikat (🧪 test_pakete_pruefen, test_workflows).
+- ASI05 Unerwartete Code-Ausführung: kein `shell=True`, `eval` oder Pickle auf Fremddaten; Code vom Pi nur nach dem Schnelltest in der Sandbox (🧪 test_entwickeln).
 - ASI06 Gedächtnis-Vergiftung: Aus fremdem Text wird nie gelernt, das „Fremd“-Kennzeichen gilt auch im nächsten Zug (🧪 test_gedaechtnis, test_kontext_trennung).
 - ASI07 Agent-zu-Agent: MCP mit eigenem Token je Programm und Profil, Fragen von dort zählen als fremd, MCP 2026-07-28 mit Abgleich der Kopfzeilen (🧪 test_mcpserver, test_meinmcp).
 - ASI08 Kaskaden: Obergrenzen für Werkzeugaufrufe, Suchen, Jobs und Budgets je Antwort (🧪 test_agent).
@@ -162,6 +163,4 @@ Jede Änderung wird nicht nur gegen die Fallen oben geprüft, sondern auch dageg
 - Das gesprochene Codewort für Home Assistant wird mit 3000 PBKDF2-Runden abgelegt (`homeassistant._hash`), weit unter dem Maßstab: beim Vergleich werden viele Schreibweisen der Spracherkennung durchprobiert, jede kostet eine Ableitung, und das Panel hält für Sprache nichts auf. Der Schutz ist hier nicht die Rundenzahl, sondern der versiegelte Speicher (`vault`) und die Dateirechte. Eine andere Ableitung nur zusammen mit einem schnelleren Vergleich.
 - Erledigt am 11.11.2026: Der Abgleich der Python-Pakete gegen die OSV-Datenbank läuft jetzt auch auf GitHub, jede Nacht im Lauf „Pakete prüfen“ (`tools/pakete_pruefen.py`, Issue „Pakete mit bekannter Lücke“; 🧪 test_pakete_pruefen). Bewusst nicht als Schritt in „Tests“: eine heute Nacht veröffentlichte Lücke würde main ohne jeden Push rot machen, und der Spark installiert nur Versionen mit grünem Lauf. Die Telefon-PIN hat jetzt 600 000 PBKDF2-Runden wie Passwort und Profil-PIN (`telefon_ich.ROUNDS`; eine ältere PIN gilt weiter und wird beim nächsten richtigen Eintippen neu abgelegt; 🧪 test_telefon, test_tempo).
 - Signierte Geräte-Updates sind gebaut, aber ohne Schlüssel aus (`UPDATE_SIGNING_KEY` fehlt noch; braucht Dominik).
-- Auf dem Modell-Rechner kommen torch, `qwen-asr` und `qwen-tts` in den Umgebungen für den Rückweg ohne vLLM (`--asr-backend transformers`, `--tts-backend transformers`) noch ohne feste Version (`install.sh make_venv`). Der Normalweg (vLLM, vllm-omni) ist gepinnt. Nachziehen beim nächsten Berühren, mit Lock je Umgebung.
-- Erledigt am 12.11.2026: vLLM und vllm-omni 0.30.0 → 0.32.0 (0.32 schließt GHSA-4hhp-h66f-j5j7 Chat-Vorlagen, GHSA-q97c-p368-75c4 Tokenizer, GHSA-frvg-qw88-hww9 P2P).
 - `style-src 'unsafe-inline'` bleibt wegen älterer Safari-Versionen in der iPhone-App.

@@ -15,7 +15,6 @@
 <script src="/static/js/theme.js"></script>
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/app.css">
-<link rel="stylesheet" href="/static/modellgenau.css">
 <link rel="stylesheet" href="/static/weiche.css">
 <link rel="stylesheet" href="/static/technik.css">
 <link rel="stylesheet" href="/static/live.css">
@@ -34,7 +33,6 @@
 </div></div>
 <div id="updtoast" class="updtoast" style="display:none"></div>
 <div id="roomlive" class="roomlive" hidden><i></i><span></span><button class="b" type="button" id="roomlivego">Ansehen</button></div>
-<div id="llmbanner" class="updbanner llmbanner" style="display:none"><span id="llmbtext"></span><button class="b" id="llmbgo" type="button">Ansehen</button></div>
 <div id="updbanner" class="updbanner" style="display:none"><span id="updbtext"></span><button class="b p" id="updbgo" type="button">Zum Update</button><button class="ib" id="updbx" type="button" title="Später"><i data-ic="x"></i></button></div>
 <div id="notausband" class="notausband" role="alert" hidden><b id="nbtitle"></b><span id="nbtext"></span><button class="b" id="nbup" type="button" hidden>Stufe erhöhen</button><button class="b nblift" id="nblift" type="button" hidden>Wieder einschalten …</button></div>
 <div id="notausall" class="notausall" hidden><div class="card"><div class="nadot"></div><h2 id="natitle">Notaus</h2><p id="natext"></p><p class="mut" id="nameta"></p>
@@ -78,11 +76,6 @@
     <div class="sugrid" id="zsugrid"></div>
     <div class="card zneed suneben"><h2>Nebenan</h2><div class="sunebenlist"></div><div class="mut" style="margin-top:6px">Nur Paketnamen und Versionsnummern, nie Inhalte. Eingespielt wird nur mit frischem Code und nie, während jemand spricht.</div></div>
   </div>
-  <div class="sudetail mgpage" id="zmgdet" hidden><button class="b suback" type="button" id="zmgback"><i data-ic="back"></i><span>Überblick</span></button>
-    <h2 class="sutitle">Modell-Rechner genau</h2>
-    <div class="mut mgmeta" id="zmgmeta"></div>
-    <div id="zmgbody"></div>
-  </div>
   <div class="sudetail swpage" id="zswdet" hidden><button class="b suback" type="button" id="zswback"><i data-ic="back"></i><span>Überblick</span></button>
     <h2 class="sutitle">Schwachstellen</h2>
     <div class="mut swsub">Bekannte Lücken in allem, was der Spark betreibt, und was zu tun ist.</div>
@@ -122,23 +115,18 @@
   <div class="card zneed" id="zstore" hidden><h2>Kopie meiner Daten</h2><div id="zstorelist"></div><div class="mut" style="margin-top:6px">Pro Profil nur Art, Zustand, Größen und Anzahlen, nie Dateinamen oder Inhalte.</div></div>
   <div class="card zneed" id="zdev" hidden><h2>Geräte-Updates</h2><div id="zdevlist"></div><div class="row" style="margin-top:8px"><button class="b" type="button" id="zdevcheck">Jetzt suchen</button><button class="b" type="button" id="zdevgo" style="display:none">Weiter verteilen</button><span class="mut" id="zdevmsg"></span></div><div class="mut" style="margin-top:6px">Nur Versionsnummern und Gerätenamen. Die Dateien kommen nur von GitHub und werden per Prüfsumme geprüft.</div></div>
   <div class="card zneed sysup" id="zsysup" hidden><h2>System-Updates<span class="pill subadge" id="zsubadge" hidden></span></h2><div class="mut">Betriebssystem, Programme und Firmware beider Rechner. Antippen öffnet die Einzelheiten.</div><div class="sulist" id="zsulist"></div><div class="row" style="margin-top:8px"><button class="b" type="button" id="zsucheck">Jetzt prüfen</button><button class="b" type="button" id="zsuopen">Einzelheiten</button><span class="mut" id="zsumsg"></span></div><div class="mut sunb">Nebenan, nicht doppelt: der Spark selbst unter Einstellungen → Update, Lautsprecher, Apps und Begleiter unter Zustand → Überblick → Geräte-Updates.</div></div>
-  <div class="card zneed sysup swcard" id="zschwach" hidden><h2>Schwachstellen<span class="pill subadge" id="zswbadge" hidden></span></h2><div class="mut">Bekannte Lücken in Paketen, Engines, Abbildern und Betriebssystem, geprüft gegen OSV.</div><div class="zrow sutap swsum"><span><b id="zswtext">…</b><small id="zswmsg"></small></span></div><div class="row" style="margin-top:8px"><button class="b" type="button" id="zswopen">Einzelheiten</button></div></div>
+  <div class="card zneed sysup swcard" id="zschwach" hidden><h2>Schwachstellen<span class="pill subadge" id="zswbadge" hidden></span></h2><div class="mut">Bekannte Lücken in Paketen und Betriebssystem, geprüft gegen OSV.</div><div class="zrow sutap swsum"><span><b id="zswtext">…</b><small id="zswmsg"></small></span></div><div class="row" style="margin-top:8px"><button class="b" type="button" id="zswopen">Einzelheiten</button></div></div>
   <div class="card zneed" id="zdocs" hidden><h2>Eigene Dokumente</h2><div id="zdoclist"></div><div class="mut" style="margin-top:6px">Profilnamen, Speicher und Zahlen, nie Inhalte. Dokumentnamen nur, wenn jemand ein Dokument für alle freigegeben hat.</div></div>
   </div>
   <div id="memnote"></div>
   <details class="ztech" id="ztech"><summary>Technische Details</summary>
-    <div class="row mgopen"><button class="b" type="button" id="zmggo">Modell-Rechner genau</button><span class="mut">Anfragen, Warteschlangen, Chat-Modell innen, GPU und Verlauf; nur Zahlen, nie Inhalte.</span></div>
     <div class="grid">
-    <div class="card"><div class="k">GPU-Auslastung</div><div class="v" id="m-gpu">–</div><svg class="spark" id="c-gpu"></svg></div>
-    <div class="card"><div class="k">Unified Memory frei</div><div class="v" id="m-mem">–</div><svg class="spark" id="c-mem"></svg></div>
-    <div class="card"><div class="k">GPU-Temperatur / Leistung</div><div class="v" id="m-temp">–</div><svg class="spark" id="c-temp"></svg></div>
+    <div class="card"><div class="k">Speicher frei</div><div class="v" id="m-mem">–</div><svg class="spark" id="c-mem"></svg></div>
     <div class="card"><div class="k">CPU</div><div class="v" id="m-cpu">–</div><svg class="spark" id="c-cpu"></svg></div>
     </div>
-    <div class="card"><h2>Speech-Dienste</h2>
-    <table><thead><tr><th>Dienst</th><th>systemd</th><th>Modell</th><th>Anfragen</th><th>Ø Latenz</th><th>Ø erster Ton</th><th>RTF</th><th>Speicher (Torch)</th><th></th></tr></thead><tbody id="svc"></tbody></table>
+    <div class="card"><h2>Dienste und Endpunkte</h2>
+    <table><thead><tr><th>Dienst</th><th>Zustand</th><th>Mehr</th><th></th></tr></thead><tbody id="svc"></tbody></table>
     </div>
-    <details class="card zmore"><summary>GPU-Prozesse</summary>
-    <table><thead><tr><th>PID</th><th>Prozess</th><th>Speicher</th></tr></thead><tbody id="gp"></tbody></table></details>
   </details>
 </section>
 
@@ -146,8 +134,8 @@
   <div class="cfgwrap">
     <div class="cfgnav" id="cfgnav"><h2 class="colhd">Einstellungen</h2>
       <button data-p="start" class="on">Auf einen Blick</button>
-      <div class="cgrp">Assistent</div><button data-p="feat">Funktionen</button><button data-p="talk">Vorgaben</button><button data-p="ai">Sprachmodell</button>
-      <div class="cgrp">Sprache</div><button data-p="asr">Spracherkennung</button><button data-p="tts">Sprachausgabe</button><button data-p="voices">Stimmen</button>
+      <div class="cgrp">Assistent</div><button data-p="feat">Funktionen</button><button data-p="talk">Vorgaben</button><button data-p="ai">Sprachmodell</button><button data-p="end">Endpunkte</button>
+      <div class="cgrp">Sprache</div><button data-p="asr">Spracherkennung</button><button data-p="tts">Sprachausgabe</button>
       <div class="cgrp">Spark</div><button data-p="sec">Sicherheit</button><button data-p="sysc">Betrieb</button><button data-p="upd">Update<span class="pill warn subbadge" style="display:none">Update</span></button><button data-p="bak">Sicherung</button>
     </div>
     <div>
@@ -223,9 +211,8 @@
       <div data-show="chat.mappen" style="margin-left:36px"><label>Mappe: Token ans Modell</label><input class="num" id="chat.mappe_token" type="number" min="4000" max="100000"><div class="fh">4000 bis 100000, Standard 24000. Was nicht ganz hineinpasst, wird nur durchsucht.</div></div>
       <div class="setrow" data-show="chat.mappen" style="margin-left:36px"><div class="lbl"><b>Hörstück aus einer Mappe</b><span>Ein Gespräch aus zwei oder drei Stimmen über eine Mappe; das Panel prüft jede Zeile des Drehbuchs, gesprochen wird in ruhigen Minuten.</span></div><label class="tgl"><input type="checkbox" id="chat.hoerstueck"><i></i></label></div>
       <div data-show="chat.hoerstueck" style="margin-left:54px"><label>Hörstücke pro Tag und Profil</label><input class="num" id="chat.hoerstueck_day" type="number" min="1" max="10"><div class="fh">1 bis 10, Standard 3. Höchstens 10 gespeicherte je Profil, je Stück höchstens 20 Minuten.</div>
-        <label>Die drei Stimmen</label><input type="hidden" id="chat.hoerstueck_stimmen" data-list="1"><div id="hsvoices" data-nodirty="1"></div><div class="fh">A Moderation, B Fachstimme, C Nachfrage. Standardstimme: mit VoiceDesign eine feste Beschreibung je Rolle, sonst die Standardstimme der Sprachausgabe. In einer Diskussion mit VoiceDesign spricht jede Rolle mit ihrer Beschreibung; diese Stimmen springen dort nur ein, wenn VoiceDesign nicht kommt. Danach speichern.</div></div>
+        <label>Die drei Stimmen</label><input type="hidden" id="chat.hoerstueck_stimmen" data-list="1"><div id="hsvoices" data-nodirty="1"></div><div class="fh">A Moderation, B Fachstimme, C Nachfrage. Zur Wahl stehen die Stimmen, die der Sprachausgabe-Endpunkt nennt (Einstellungen → Endpunkte); „Standardstimme“ ist die Standardstimme der Sprachausgabe. Danach speichern.</div></div>
       <div class="setrow" data-show="chat.hoerstueck" style="margin-left:54px"><div class="lbl"><b>Hörstück als Diskussion</b><span>Ein Gespräch in Kapiteln mit Rückfragen und Widerspruch statt Satz für Satz; jeder Satz wird geprüft. Aus: wie bisher.</span></div><label class="tgl"><input type="checkbox" id="chat.hoerstueck_diskussion"><i></i></label></div>
-      <div data-show="chat.hoerstueck_diskussion" style="margin-left:72px"><label>Stimmen der Diskussion</label><input type="hidden" id="chat.hoerstueck_klang" data-list="1"><div id="hsklang" data-nodirty="1"></div><div class="fh">Je Rolle eine feste Beschreibung für VoiceDesign, mit „▶ Probe“ anhören. Mit Einstellungen → Sprachausgabe → „VoiceDesign zusätzlich bereitstellen“ spricht jede Rolle damit, auch mit einer gewählten Stimme oben. VoiceDesign lädt bei Bedarf (beim ersten Mal einige Minuten); Probe und Hörstück warten darauf. Kommt es nicht, sprechen die Stimmen oben, und das Drehbuch nennt den Grund. Die Sprechweise je Beitrag wirkt mit VoiceDesign oder 1.7B-CustomVoice. Danach speichern.</div></div>
       <div class="setrow" data-show="chat.documents" style="margin-left:18px"><div class="lbl"><b>Dokumente erstellen</b><span>Der Spark schreibt auf Bitte Briefe, Präsentationen und Tabellen als Word, PDF, PowerPoint oder Excel; erst die Gliederung, nach deinem Ja.</span></div><label class="tgl"><input type="checkbox" id="chat.doc_make"><i></i></label></div>
       <div class="setrow" data-show="chat.doc_make" style="margin-left:36px"><div class="lbl"><b>Eigene Vorlagen</b><span>Profile laden eigene Word- oder PowerPoint-Vorlagen hoch (ohne Makros, höchstens 10 MB); der Spark füllt sie.</span></div><label class="tgl"><input type="checkbox" id="chat.doc_make_templates"><i></i></label></div>
       <div class="setrow" data-show="chat.doc_make" style="margin-left:36px"><div class="lbl"><b>Bilder aus dem Kiwix</b><span>Titelfolie und „Bild und Text“-Folien bekommen ein Bild aus der Wikipedia im eigenen Kiwix, mit Quelle. Braucht das Kiwix-Archiv.</span></div><label class="tgl"><input type="checkbox" id="chat.doc_make_wikipics"><i></i></label></div>
@@ -293,8 +280,7 @@
       </div>
       <div class="setrow"><div class="lbl"><b>Wachposten</b><span>Feste Regeln melden den Admins, wenn sich an Anmeldung, Zugängen oder Schutz etwas tut oder das Protokoll verändert wurde.</span></div><label class="tgl"><input type="checkbox" id="chat.wachposten"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Wartungspause</b><span>Vor einem Update von Sprachmodell, Spracherkennung oder Sprachausgabe hält der Spark kurz an: fester Satz statt Fehler, Hintergrund wartet.</span></div><label class="tgl"><input type="checkbox" id="chat.wartung"><i></i></label></div>
-      <div class="setrow" data-show="chat.wartung" style="margin-left:18px"><div class="lbl"><b>Automatisch bei Neustart</b><span>Startet ein Modell neu, pausiert der Spark diesen Teil selbst, bis er wieder antwortet.</span></div><label class="tgl"><input type="checkbox" id="chat.wartung_auto"><i></i></label></div>
-      <div class="setrow" data-teilen="1"><div class="lbl"><b>Gehäuse</b><span>Pironman 5 am Panel-Rechner: das Display zeigt dem Admin Zustand und Zahlen, die LEDs die Statusfarbe, die Lüfter laufen nach Temperatur.</span></div><label class="tgl"><input type="checkbox" id="chat.gehaeuse"><i></i></label></div>
+      <div class="setrow"><div class="lbl"><b>Gehäuse</b><span>Pironman 5 am Panel-Rechner: das Display zeigt dem Admin Zustand und Zahlen, die LEDs die Statusfarbe, die Lüfter laufen nach Temperatur.</span></div><label class="tgl"><input type="checkbox" id="chat.gehaeuse"><i></i></label></div>
       <div data-show="chat.gehaeuse" style="margin-left:36px">
         <label for="chat.gehaeuse_art">Gehäuse</label><select id="chat.gehaeuse_art"><option value="keins">Keins</option><option value="pironman5">SunFounder Pironman 5</option></select>
         <label for="chat.gehaeuse_wechsel_s">Seitenwechsel (Sekunden)</label><input class="num" id="chat.gehaeuse_wechsel_s" type="number" min="3" max="60"><div class="fh">3 bis 60, Standard 6.</div>
@@ -310,34 +296,20 @@
         <label for="chat.gehaeuse_luefter_aus">Lüfter aus unter (°C)</label><input class="num" id="chat.gehaeuse_luefter_aus" type="number" min="30" max="75"><div class="fh">30 bis 75, Standard 48. Eine neue Grenze gilt nach „Einrichten“ und einem Neustart.</div>
         <div class="mainonly" id="gehbox" data-nodirty><div class="row"><button class="b p" id="gehein" type="button">Einrichten</button><button class="b" id="gehaus" type="button">Entfernen</button><button class="b" id="gehneu" type="button" hidden>Neu starten</button></div><div class="fh" id="gehmsg" role="status"></div></div>
       </div>
-      <div class="setrow"><div class="lbl"><b>System-Updates</b><span>Betriebssystem, OpenCode, Python-Pakete und Firmware beider Rechner im Blick; eingespielt wird nur auf deinen Knopfdruck mit Code.</span></div><label class="tgl"><input type="checkbox" id="chat.system_updates"><i></i></label></div>
+      <div class="setrow"><div class="lbl"><b>System-Updates</b><span>Betriebssystem, OpenCode, Python-Pakete und Firmware dieses Rechners im Blick; eingespielt wird nur auf deinen Knopfdruck mit Code.</span></div><label class="tgl"><input type="checkbox" id="chat.system_updates"><i></i></label></div>
       <div class="setrow" data-show="chat.system_updates" style="margin-left:18px"><div class="lbl"><b>System-Updates nachts auf dem Panel-Rechner</b><span>Nur Betriebssystem-Updates zwischen 03 und 05 Uhr, nie Firmware; neu gestartet wird erst nach deiner Freigabe.</span></div><label class="tgl"><input type="checkbox" id="chat.system_updates_night_panel"><i></i></label></div>
-      <div class="setrow" data-show="chat.system_updates" style="margin-left:18px"><div class="lbl"><b>System-Updates nachts auf dem Modell-Rechner</b><span>Bei Spark teilen: nur Betriebssystem-Updates zwischen 03 und 05 Uhr, nie Treiber; neu gestartet wird erst nach deiner Freigabe.</span></div><label class="tgl"><input type="checkbox" id="chat.system_updates_night_models"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Schwachstellen</b><span>Prüft alle 6 Stunden gegen OSV, was der Spark betreibt; nach außen gehen nur Paketnamen und Versionen.</span></div><label class="tgl"><input type="checkbox" id="chat.schwachstellen"><i></i></label></div>
-      <div class="setrow"><div class="lbl"><b>Spark-Clients</b><span>Andere Programme im Heimnetz nutzen die Dienste des Modell-Rechners mit eigenem Schlüssel, Rechten und Grenzen.</span></div><label class="tgl"><input type="checkbox" id="chat.spark_clients"><i></i></label></div>
-      <div class="setrow" data-teilen="1"><div class="lbl"><b>Steuerzentrale am Bildschirm</b><span>Alles auf einer Textanzeige am HDMI-Ausgang des Panel-Rechners; startet beim Booten ohne Anmeldung, nur Art, Ort, Zeit und Zahlen.</span></div><label class="tgl"><input type="checkbox" id="chat.schirm"><i></i></label></div>
+      <div class="setrow"><div class="lbl"><b>Steuerzentrale am Bildschirm</b><span>Alles auf einer Textanzeige am HDMI-Ausgang des Panel-Rechners; startet beim Booten ohne Anmeldung, nur Art, Ort, Zeit und Zahlen.</span></div><label class="tgl"><input type="checkbox" id="chat.schirm"><i></i></label></div>
       <div data-show="chat.schirm" style="margin-left:36px">
         <label for="chat.schirm_an">Anzeige an ab (Uhr)</label><input class="num" id="chat.schirm_an" type="number" min="0" max="23">
         <label for="chat.schirm_aus">Anzeige aus ab (Uhr)</label><input class="num" id="chat.schirm_aus" type="number" min="0" max="23"><div class="fh">Standard 7 bis 23 Uhr; zweimal dieselbe Stunde heißt immer an. Außerhalb schläft der Bildschirm.</div>
         <label for="chat.schirm_schrift">Schriftgröße</label><select id="chat.schirm_schrift"><option value="auto">Automatisch nach Auflösung</option><option value="kleiner">Kleiner (mehr Platz)</option><option value="groesser">Größer (besser lesbar)</option></select><div class="fh">Automatisch: Full HD etwa 160 × 45 Zeichen, 4K etwa 240 × 67.</div>
       </div>
-      <div class="setrow" data-teilen="1"><div class="lbl"><b>Notbetrieb mit Parakeet</b><span>Panel auf eigenem Rechner, DGX weg: Parakeet hört, feste Befehle (Licht, Uhrzeit, Erinnerungen) gehen ohne Sprachmodell.</span></div><label class="tgl"><input type="checkbox" id="chat.notbetrieb_asr"><i></i></label></div>
-      <div class="setrow" data-teilen="1"><div class="lbl"><b>Pi-Stimme</b><span>Panel auf eigenem Rechner, DGX spricht gerade nicht (weg oder Mischbetrieb): der Panel-Rechner spricht selbst mit Piper.</span></div><label class="tgl"><input type="checkbox" id="chat.notbetrieb_tts"><i></i></label></div>
-      <div class="setrow"><div class="lbl"><b>Modelle wechseln</b><span>Admins wechseln unter Zustand → Modelle das Modell einer Art; das alte bleibt 7 Tage zum Zurückholen.</span></div><label class="tgl"><input type="checkbox" id="chat.modelle_wechseln"><i></i></label></div>
-      <div class="setrow" data-show="chat.modelle_wechseln" style="margin-left:18px"><div class="lbl"><b>Eigene Modelle</b><span>Admins fügen Modelle von Hugging Face für jede Art hinzu, nur nach festen Regeln (kein Pickle, kein fremder Code, Probe beim Wechsel).</span></div><label class="tgl"><input type="checkbox" id="chat.modelle_eigene"><i></i></label></div>
-      <div class="setrow" data-show="chat.modelle_wechseln" style="margin-left:18px"><div class="lbl"><b>Probetag nach dem Wechsel</b><span>Nach einem Wechsel des Sprachmodells läuft der Qualitätstest; ist das neue klar schlechter als das alte, geht es zurück.</span></div><label class="tgl"><input type="checkbox" id="chat.modelle_probetag"><i></i></label></div>
-      <div class="setrow" data-show="chat.modelle_wechseln" style="margin-left:18px"><div class="lbl"><b>Neu verfügbar</b><span>Einmal am Tag die neuen Modelle fester Herausgeber von Hugging Face, nach den Regeln der Suche geprüft, als Hinweis.</span></div><label class="tgl"><input type="checkbox" id="chat.modelle_neu"><i></i></label></div>
-      <div class="setrow"><div class="lbl"><b>Fremde Modell-Dienste</b><span>Ein Sprachmodell eines Rechners im Heimnetz (Ollama, LM Studio), für alle oder als Ersatz, wenn der Modell-Rechner weg ist.</span></div><label class="tgl"><input type="checkbox" id="chat.modelle_fremd"><i></i></label></div>
-      <div class="setrow"><div class="lbl"><b>Werkstatt</b><span>Tests, Code-Messung, Diagnose und Reparatur in einer abgeschotteten Kopie auf dem Modell-Rechner: ohne Daten, ohne Internet.</span></div><label class="tgl"><input type="checkbox" id="chat.werkstatt"><i></i></label></div>
-      <div class="setrow" data-show="chat.werkstatt" style="margin-left:18px"><div class="lbl"><b>Jede Nacht testen</b><span>Einmal pro Nacht alle Selbsttests wie auf GitHub; nach einem Modellwechsel danach die Code-Messung.</span></div><label class="tgl"><input type="checkbox" id="chat.werkstatt_nacht"><i></i></label></div>
-      <div data-show="chat.werkstatt" style="margin-left:36px">
-        <div data-show="chat.werkstatt_nacht"><label for="chat.werkstatt_stunde">Start ab (Uhr)</label><input class="num" id="chat.werkstatt_stunde" type="number" min="0" max="23"><div class="fh">0 bis 23, Standard 3. Die Messung startet bis 5 Stunden danach.</div></div>
-        <div class="fh">Testen, untersuchen und reparieren unter Zustand → Werkstatt.</div>
-      </div>
-      <div class="setrow" data-show="chat.werkstatt" style="margin-left:18px"><div class="lbl"><b>Angriffsprobe</b><span>Kachel „Angriffe prüfen“: misst, wie oft das Sprachmodell Befehlen in fremdem Text folgen würde. Kein Werkzeug läuft, nur Zahlen.</span></div><label class="tgl"><input type="checkbox" id="chat.angriffsprobe"><i></i></label></div>
+      <div class="setrow"><div class="lbl"><b>Notbetrieb mit Parakeet</b><span>Ist der Hör-Endpunkt weg, hört Parakeet auf diesem Rechner: feste Befehle (Licht, Uhrzeit, Erinnerungen) gehen ohne Sprachmodell.</span></div><label class="tgl"><input type="checkbox" id="chat.notbetrieb_asr"><i></i></label></div>
+      <div class="setrow"><div class="lbl"><b>Pi-Stimme</b><span>Ist der Sprech-Endpunkt weg, spricht dieser Rechner selbst mit Piper.</span></div><label class="tgl"><input type="checkbox" id="chat.notbetrieb_tts"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Entwickeln auf dem Pi</b><span>OpenCode mit dem eigenen Sprachmodell im Terminal des Panel-Rechners; lokale Änderungen kommen nach einem Schnelltest wie ein Update.</span></div><label class="tgl"><input type="checkbox" id="chat.entwickeln"><i></i></label></div>
       <div class="setrow" data-show="chat.entwickeln" style="margin-left:18px"><div class="lbl"><b>An GitHub geben</b><span>Der Zweig von spark-dev geht als opencode/… an GitHub, nie an main, zum Prüfen durch einen Claude-Thread.</span></div><label class="tgl"><input type="checkbox" id="chat.entwickeln_github"><i></i></label></div>
-      <div class="setrow" data-show="chat.entwickeln" style="margin-left:18px"><div class="lbl"><b>Terminal im Browser</b><span>Eine Shell als spark-dev unter Zustand → Werkstatt → Entwickeln, jede Sitzung mit frischem Code.</span></div><label class="tgl"><input type="checkbox" id="chat.entwickeln_terminal"><i></i></label></div>
+      <div class="setrow" data-show="chat.entwickeln" style="margin-left:18px"><div class="lbl"><b>Terminal im Browser</b><span>Eine Shell als spark-dev unter Zustand → Entwickeln, jede Sitzung mit frischem Code.</span></div><label class="tgl"><input type="checkbox" id="chat.entwickeln_terminal"><i></i></label></div>
       <div class="setrow" data-show="chat.entwickeln" style="margin-left:18px"><div class="lbl"><b>Code-Auftrag im Chat</b><span>Ein Admin tippt im Assistenten, was sich ändern soll; OpenCode schlägt es auf einem eigenen Zweig vor, einspielen entscheidest du.</span></div><label class="tgl"><input type="checkbox" id="chat.entwickeln_auftrag"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Fernzugang zu Servern</b><span>Die Shell eines fernen Servers im Browser, über seinen Anker. Nur Admins mit zweitem Schritt; ein Code entsperrt die Seite für eine Weile.</span></div><label class="tgl"><input type="checkbox" id="chat.fernzugang"><i></i></label></div>
       <div data-show="chat.fernzugang" style="margin-left:36px">
@@ -548,7 +520,6 @@
       <div class="setrow"><div class="lbl"><b>Rückfrage ohne Weckwort</b><span>Nach der Antwort auf eine gesprochene Frage hört der Assistent ein paar Sekunden weiter zu; jedes Profil wählt die Dauer.</span></div><label class="tgl"><input type="checkbox" id="chat.follow_up"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Eigene Stimme überhören</b><span>Hört ein Gerät die Antwort eines anderen Geräts (Lautsprecher, iPhone), nimmt der Assistent sie nicht als neue Frage.</span></div><label class="tgl"><input type="checkbox" id="chat.no_self_echo"><i></i></label></div>
       <div data-show="chat.no_self_echo"><label>Was er überhört</label><select id="chat.self_echo_mode"><option value="text">Sätze, die er gerade selbst gesagt hat</option><option value="pause">dazu alles, solange ein anderes Gerät spricht (empfohlen)</option></select></div>
-      <div class="setrow"><div class="lbl"><b>Eigene Stimmen gestalten</b><span>20 fertige Antwortstimmen und bis zu drei eigene je Profil; braucht VoiceDesign und „Eigene Stimmen“ in der Sprachausgabe.</span></div><label class="tgl"><input type="checkbox" id="chat.stimmdesign"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Ins Wort fallen: erst anhalten</b><span>Ein „mhm“ oder Husten hält die Antwort nur an; sie läuft weiter, erst ein echter Satz oder „Stopp“ beendet sie.</span></div><label class="tgl"><input type="checkbox" id="chat.barge_hold"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Satzende am Tonfall</b><span>Misst an jeder Sprechpause, ob der Tonfall nach fertigem Satz klingt (Smart Turn), nur Zahlen; entscheidet nur mit „Tonfall nutzen“.</span></div><label class="tgl"><input type="checkbox" id="chat.turn_tone"><i></i></label></div>
       <div data-show="chat.turn_tone"><div class="fh" id="satzendemsg"></div>
@@ -556,16 +527,14 @@
       <div class="setrow"><div class="lbl"><b>Bilder erkennen</b><span>Profile hängen im Assistenten, in der iPhone-App oder über Telegram ein Foto an; das Sprachmodell sieht es sich selbst an.</span></div><label class="tgl"><input type="checkbox" id="chat.images"><i></i></label></div>
       <div data-show="chat.images"><div class="fh">Prüft einmal, ob das laufende Sprachmodell Bilder annimmt: Es bekommt ein Testbild mit einer Zahl.</div><div class="row"><button class="b" type="button" id="visiongo">Bilderkennung prüfen</button><span id="visionmsg" class="mut"></span></div></div>
       <div class="setrow"><div class="lbl"><b>Bilder malen</b><span>Bilder, Zeichnungen oder Malvorlagen malen lassen; ohne Internet, als KI-Bild gekennzeichnet.</span></div><label class="tgl"><input type="checkbox" id="chat.bilder"><i></i></label></div>
-      <div data-show="chat.bilder" style="margin-left:18px"><div class="fh">Das Bildmodell kommt mit der Installation: sudo ./install.sh --bild 4b-q8 (4b-q4 braucht weniger Speicher, 9b-… nur privat). Es lädt beim ersten Bild und gibt den Speicher danach wieder frei. Nacktes, Gewalt, Hasssymbole und Personen, die der Spark kennt, malt er nie (feste Regeln, Bildprüfung danach).</div>
+      <div data-show="chat.bilder" style="margin-left:18px"><div class="fh">Braucht einen Bild-Endpunkt unter Einstellungen → Endpunkte. Nacktes, Gewalt, Hasssymbole und Personen, die der Spark kennt, malt er nie (feste Regeln, Bildprüfung danach).</div>
         <label>Bilder pro Profil und Tag</label><input class="num" id="image.day_limit" type="number" min="1" max="500"><div class="fh">1 bis 500, Standard 30.</div>
         <label>Platz pro Profil (MB)</label><input class="num" id="image.store_mb" type="number" min="50" max="20000"><div class="fh">50 bis 20000, Standard 500. Voll: erst alte Bilder löschen.</div>
         <label>Längste Seite (Pixel)</label><input class="num" id="image.max_side" type="number" min="512" max="1408" step="64"><div class="fh">512 bis 1408 in 64er-Schritten, Standard 1024. Größer dauert länger und braucht mehr Speicher.</div>
-        <label>Entladen nach Minuten ohne Bild</label><input class="num" id="image.idle_min" type="number" min="1" max="120"><div class="fh">1 bis 120, Standard 10.</div>
         <div class="row"><button class="b" type="button" id="bildtestgo">Bild testen</button><span id="bildtestmsg" class="mut"></span></div></div>
-      <div class="setrow" data-show="chat.bilder" style="margin-left:18px"><div class="lbl"><b>Bilder ändern</b><span>Ein eigenes Foto oder Bild nach einem Satz ändern lassen, mit FLUX.2 klein; das Original bleibt, das Ergebnis als KI-bearbeitet markiert.</span></div><label class="tgl"><input type="checkbox" id="chat.bilder_aendern"><i></i></label></div>
+      <div class="setrow" data-show="chat.bilder" style="margin-left:18px"><div class="lbl"><b>Bilder ändern</b><span>Ein eigenes Foto oder Bild nach einem Satz ändern lassen, über den Bild-Endpunkt; das Original bleibt, das Ergebnis gilt als KI-bearbeitet.</span></div><label class="tgl"><input type="checkbox" id="chat.bilder_aendern"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Musik machen</b><span>Lieder machen lassen, instrumental oder mit Gesang; ohne Internet, als KI-erzeugt markiert.</span></div><label class="tgl"><input type="checkbox" id="chat.musik"><i></i></label></div>
-      <div data-show="chat.musik" style="margin-left:18px"><div class="fh">Das Musikmodell kommt mit der Installation auf dem Modell-Rechner: sudo ./install.sh --musik 2b oder xl (nacheinander installiert bleiben beide). „Musik testen“ misst jedes installierte Modell. Sexuelles, Gewalt, Hass, „im Stil von“ einem Künstler und Passwörter macht er nie (feste Regeln); Namen gehen.</div>
-        <label>Modell</label><select id="music.model"><option value="">wie installiert</option><option value="2b">2B turbo + 1,7B</option><option value="2b-klein">2B turbo + 0,6B</option><option value="xl">XL turbo + 1,7B (klingt besser, braucht mehr Speicher)</option></select><div class="fh" id="musikmodelmsg"></div>
+      <div data-show="chat.musik" style="margin-left:18px"><div class="fh">Braucht einen Musik-Endpunkt unter Einstellungen → Endpunkte. Sexuelles, Gewalt, Hass, „im Stil von“ einem Künstler und Passwörter macht er nie (feste Regeln); Namen gehen.</div>
         <label>Lieder pro Profil und Tag</label><input class="num" id="music.day_limit" type="number" min="1" max="100"><div class="fh">1 bis 100, Standard 10.</div>
         <label>Platz pro Profil (MB)</label><input class="num" id="music.store_mb" type="number" min="50" max="20000"><div class="fh">50 bis 20000, Standard 500. Ein Lied von 2 Minuten braucht rund 3 MB.</div>
         <label>Längstes Lied (Sekunden)</label><input class="num" id="music.max_s" type="number" min="30" max="600"><div class="fh">30 bis 600, Standard 300. Ohne Angabe wird ein Lied 2 Minuten lang.</div></div>
@@ -601,8 +570,8 @@
       <div class="setrow" data-show="chat.routing" style="margin-left:18px"><div class="lbl"><b>Unklare Fragen anonym merken</b><span>Fragen, die keine Regel erkennt, stehen ohne Namen, Nummern und Adressen unter Funktionen → Weiche bei „unklar“, sieben Tage lang.</span></div><label class="tgl"><input type="checkbox" id="chat.route_unklar"><i></i></label></div>
       <div class="setrow" data-show="chat.routing" style="margin-left:18px"><div class="lbl"><b>Vorab holen bei Rückfrage</b><span>Fragt der Assistent zurück, holt das Panel schon Kalender, Mails, Wetter oder Pakete. Nur lesen.</span></div><label class="tgl"><input type="checkbox" id="chat.prefetch"><i></i></label></div>
       <div class="setrow" data-show="chat.routing" style="margin-left:18px"><div class="lbl"><b>Sofortige Rückmeldung</b><span>Gleich nach der Frage ein kurzer, fertig aufgenommener Satz, was der Spark tut.</span></div><label class="tgl"><input type="checkbox" id="chat.instant_ack"><i></i></label></div>
-      <div class="setrow"><div class="lbl"><b>Einordnung mit Wahrscheinlichkeit</b><span>Das Sprachmodell (/v1/systemone des LLM-Tors) liefert Wahrscheinlichkeiten, das Panel entscheidet mit festen Schwellen.</span></div><label class="tgl"><input type="checkbox" id="chat.systemone"><i></i></label></div>
-      <div data-show="chat.systemone"><div class="fh">Antwortet das schon laufende Sprachmodell, ohne eigenen Speicher; braucht das eigene LLM-Tor. Für die Werkzeugwahl unter Funktionen → Weiche bei „Fragen, die keine Regel erkennt“ die Einordnung wählen. Ist das Sprachmodell ausgelastet, geht alles wie bisher weiter.</div><div class="row"><button class="b" type="button" id="s1go">Einordnung prüfen</button><span id="s1msg" class="mut"></span></div>
+      <div class="setrow"><div class="lbl"><b>Einordnung mit Wahrscheinlichkeit</b><span>Der Sprachmodell-Endpunkt liefert Wahrscheinlichkeiten (logprobs), das Panel entscheidet mit festen Schwellen.</span></div><label class="tgl"><input type="checkbox" id="chat.systemone"><i></i></label></div>
+      <div data-show="chat.systemone"><div class="fh">Antwortet der Sprachmodell-Endpunkt, ohne eigenen Speicher; er muss logprobs liefern. Für die Werkzeugwahl unter Funktionen → Weiche bei „Fragen, die keine Regel erkennt“ die Einordnung wählen. Ist das Sprachmodell ausgelastet, geht alles wie bisher weiter.</div><div class="row"><button class="b" type="button" id="s1go">Einordnung prüfen</button><span id="s1msg" class="mut"></span></div>
         <div class="fh">Ab welcher Wahrscheinlichkeit die Werkzeugwahl eingrenzt und „Einordnung messen“ stehen unter Funktionen → Weiche.</div></div>
       <div class="setrow" data-show="chat.systemone" style="margin-left:18px"><div class="lbl"><b>Beim Postfach aufräumen</b><span>Mails, die keine feste Regel einordnet: Kategorie mit echter Wahrscheinlichkeit, von selbst verschoben erst ab 90 %, sonst Rückfrage.</span></div><label class="tgl"><input type="checkbox" id="chat.systemone_tidy"><i></i></label></div>
       <div class="setrow" data-show="chat.systemone" style="margin-left:18px"><div class="lbl"><b>Im Einstellungs-Assistenten</b><span>Welcher Vorschlag aus dem Katalog zu einem Fall passt, mit Wahrscheinlichkeit; vorgeschlagen erst ab 60 %.</span></div><label class="tgl"><input type="checkbox" id="chat.systemone_berater"><i></i></label></div>
@@ -633,11 +602,7 @@
       <div class="savebar"><button class="b p savebtn" data-p="feat">Speichern</button><span class="savemsg"></span></div>
     </div>
     <div class="card pane" id="pane-ai"><h2 class="pt">Sprachmodell</h2><div class="pintro">Welches Modell antwortet und wie genau.</div>
-      <h3 class="sec">Verbindung</h3>
-      <div class="setrow"><div class="lbl"><b>Adresse</b><span>OpenAI-kompatibel. Das eigene Sprachmodell trägt „sudo ./install.sh --llm“ selbst ein: http://127.0.0.1:31006/v1</span></div><input class="wide" id="chat.llm_url" autocomplete="off"></div>
-      <div class="setrow"><div class="lbl"><b>Schlüssel</b><span>Beim eigenen Sprachmodell bleibt er leer.<button class="mlink" type="button">Mehr</button></span></div><input class="wide" id="chat.llm_key" autocomplete="off"></div>
-      <div class="fh more" hidden>Nur für einen anderen Server, der einen Schlüssel verlangt; sonst leer lassen.</div>
-      <div class="setrow"><div class="lbl"><b>Modell</b><span id="llmmodelhint">Die Modelle, die der Server unter dieser Adresse meldet.</span></div><div class="ctl full"><select class="wide" id="llmmodelsel" aria-label="Modell" hidden></select><input class="wide" id="chat.llm_model" autocomplete="off" aria-label="Modell" placeholder="leer = das erste, das der Server meldet"><button class="b" id="llmmodelre" type="button">Neu laden</button></div></div>
+      <div class="fh">Adresse, Schlüssel und Modell stehen unter Einstellungen → Endpunkte.</div>
       <h3 class="sec">Antworten</h3>
       <div class="setrow"><div class="lbl"><b>Systemanweisung</b><span>Grundton aller Antworten; die festen Regeln kommen immer dazu.</span></div><div class="ctl"><button class="b" id="promptshow" type="button">Ganzen Prompt ansehen</button><button class="b" id="promptdef" type="button">Standard</button></div></div>
       <textarea id="chat.system_prompt" rows="4" aria-label="Systemanweisung"></textarea><div class="fh" id="promptmsg"></div>
@@ -670,6 +635,10 @@
       </details>
       <div class="savebar"><button class="b p savebtn" data-p="ai">Speichern</button><span class="savemsg"></span></div>
     </div>
+    <div class="card pane" id="pane-end"><h2 class="pt">Endpunkte</h2><div class="pintro">Wohin der Spark Fragen, Bilder, Ton und Text schickt: OpenAI-kompatible Dienste im Heimnetz, je Art ein Haupt- und ein Ersatz-Endpunkt.<button class="mlink" type="button">Mehr</button></div>
+      <div class="fh more" hidden>Erlaubt sind nur Adressen im Heimnetz oder auf diesem Rechner. Der Schlüssel bleibt auf diesem Rechner und steht nie auf einer Seite oder im Log. Bei https liest der Spark das Zertifikat, du vergleichst den Fingerabdruck und bestätigst ihn; danach gilt nur dieses Zertifikat. Ist der Haupt-Endpunkt 30 Sekunden weg, übernimmt der Ersatz. Speichern, Prüfen und Löschen brauchen den Code.</div>
+      <div id="epbox" data-nodirty="1"></div><div class="fh" id="epmsg" role="status"></div>
+    </div>
     <div class="card pane" id="pane-talk"><h2 class="pt">Vorgaben</h2><div class="pintro">Gelten für Gäste und für Profile, die selbst nichts geändert haben.</div>
       <h3 class="sec">Gesicht</h3>
       <div class="setrow" id="facerow"><div class="lbl"><b>Gesicht des Assistenten</b><span>Gilt für alle, die unter Ich → Gespräch kein eigenes gewählt haben: Assistent, Apps und Uhr.</span></div><select id="chat.face" class="facesel" data-noseg><option value="robot">Roboter</option><option value="comic">Comic</option><option value="comic_woman">Comic (Frau)</option><option value="wave">Welle</option></select></div>
@@ -677,120 +646,21 @@
       <div id="chatdefaults"></div>
       <div class="savebar"><button class="b p savebtn" data-p="talk">Speichern</button><span class="savemsg"></span></div>
     </div>
-    <div class="card pane" id="pane-tts"><h2 class="pt">Sprachausgabe</h2><div class="pintro">Wie der Spark spricht: Modell, Stimme und wie Text vorgelesen wird.</div>
-      <div class="setrow"><div class="lbl"><b>Sprachausgabe an</b><span>Aus = der Dienst wird gestoppt; es gibt keine gesprochenen Antworten.</span></div><label class="tgl"><input type="checkbox" id="tts.enabled"><i></i></label></div>
+    <div class="card pane" id="pane-tts"><h2 class="pt">Sprachausgabe</h2><div class="pintro">Wie der Spark spricht und wie Text vorgelesen wird. Adresse und Stimmen des Sprech-Endpunkts stehen unter Einstellungen → Endpunkte.</div>
       <h3 class="sec">Stimme</h3>
-      <div class="setrow"><div class="lbl"><b>Modell</b><span>CustomVoice: feste Sprecher. VoiceDesign: Stimme per Beschreibung. Base: eigene Stimmen (Stimmen).</span></div><select class="wide" id="tts.model">
-        <option>Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice</option><option>Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice</option>
-        <option>Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign</option><option>Qwen/Qwen3-TTS-12Hz-1.7B-Base</option><option>Qwen/Qwen3-TTS-12Hz-0.6B-Base</option></select></div>
-      <div class="setrow"><div class="lbl"><b>Standardstimme</b><span id="ttsvoicehint">Auswahl passend zum gewählten Modell.</span></div><select class="wide" id="tts.default_voice"></select></div>
-      <div class="setrow"><div class="lbl"><b>Standardsprache</b><span>Gilt, wenn eine Anfrage keine Sprache nennt.</span></div><select id="tts.default_language" class="langs"></select></div>
       <div class="setrow"><div class="lbl"><b>Sprechstil</b><span>Gilt, wenn eine Anfrage keine eigene Anweisung mitbringt.</span></div><input class="wide" id="tts.default_instruct" placeholder="z. B. Ruhig und freundlich, eher langsam, wie eine Hörbuchsprecherin."></div>
-      <div class="fh instrhint"></div>
       <h3 class="sec">Text</h3>
       <div class="setrow"><div class="lbl"><b>Text bereinigen</b><span>Emojis, Markdown, „haha“ und *lacht* entfernen.</span></div><label class="tgl"><input type="checkbox" id="tts.clean_text"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Ruhig sprechen</b><span>Ausrufezeichen werden zu Punkten, „Oh“, „Wow“, „Hm“ am Satzanfang fallen weg.</span></div><label class="tgl"><input type="checkbox" id="tts.calm"><i></i></label></div>
       <div class="setrow"><div class="lbl"><b>Zahlen vorlesen</b><span>Datum, Uhrzeit, Geld und Kommazahlen werden immer ausgeschrieben, außer bei „unverändert“.</span></div><select class="wide" id="tts.numbers"><option value="words">als Wörter (Datum, Uhrzeit, Geld, Prozent; Telefonnummern in Zweierblöcken)</option><option value="blocks">in Zweierblöcken (Zahlen ab 3 Stellen: 4711 → siebenundvierzig elf)</option><option value="digits">Ziffer für Ziffer (Zahlen ab 3 Stellen: 4711 → vier sieben eins eins)</option><option value="off">unverändert (das Modell rät)</option></select></div>
       <div class="setrow"><div class="lbl"><b>Aussprache</b><span>Eine Regel pro Zeile, „Wort = so gesprochen“; ganze Wörter, Groß-/Kleinschreibung egal.</span></div></div>
-      <textarea id="tts.pronunciation" rows="3" placeholder="DGX = De Ge Ix&#10;Bornhäußer = Bornhoiser" aria-label="Aussprache"></textarea>
-      <details class="adv"><summary>Erweitert <span class="mut">· Port, Temperatur, Wortwahl, Seed, Engine</span></summary>
-        <div class="fh">Backend: <b id="ttsbackend">–</b> <span id="ttsbackendnote"></span></div>
-        <div class="setrow"><div class="lbl"><b>Port</b><span>Der Port des Dienstes auf dem Spark.</span></div><input class="num" id="tts.port" type="number"></div>
-        <div class="setrow"><div class="lbl"><b>Temperatur</b><span>Kleiner = ruhiger und gleichmäßiger, größer = lebendiger; Qwen-Standard 0.9.</span></div><input class="num" id="tts.temperature" type="number" step="0.05" min="0.05" max="2"></div>
-        <div class="setrow"><div class="lbl"><b>Wortwahl (top_p)</b><span>Kleiner = weniger Ausreißer; Qwen-Standard 1.0.</span></div><input class="num" id="tts.top_p" type="number" step="0.05" min="0.05" max="1"></div>
-        <div class="setrow"><div class="lbl"><b>Seed</b><span>Feste Zahl = gleiche Stimmführung über alle Sätze; -1 = zufällig.</span></div><input class="num" id="tts.seed" type="number" step="1" min="-1"></div>
-        <div class="setrow"><div class="lbl"><b>Referenz der eigenen Stimme kürzen</b><span>Nur für geklonte Stimmen: eine kürzere Aufnahme macht den ersten Ton schneller.<button class="mlink" type="button">Mehr</button></span></div><select class="wide" id="tts.ref_max_s" data-num="1">
-          <option value="0">aus: die ganze Aufnahme</option>
-          <option value="8">auf etwa 8 s</option>
-          <option value="10">auf etwa 10 s</option>
-          <option value="15">auf etwa 15 s</option></select></div>
-        <div class="fh more" hidden>Bei jedem Satz verarbeitet die Sprachausgabe die ganze Referenzaufnahme der Stimme mit. Ist sie länger, schneidet der Spark sie einmal an einer Sprechpause ab, lässt das Stück von der Spracherkennung neu aufschreiben und nimmt dann dieses Stück. Die Aufnahme selbst bleibt unverändert; aus schaltet zurück.</div>
-        <div id="enginecfg">
-          <h3 class="sec">Engine (vllm-omni)</h3>
-          <div class="setrow"><div class="lbl"><b>Speicheranteil Talker</b><span>Anteil am ganzen 128-GB-Pool, z. B. 0.04 ≈ 4,8 GiB.</span></div><input class="num" id="tts.engine_mem_talker" type="number" step="0.01"></div>
-          <div class="setrow"><div class="lbl"><b>Speicheranteil Code2Wav</b><span>Anteil am ganzen 128-GB-Pool.</span></div><input class="num" id="tts.engine_mem_code2wav" type="number" step="0.01"></div>
-          <div class="setrow"><div class="lbl"><b>Max. gleichzeitige Anfragen</b><span>Mehr braucht mehr Speicher.</span></div><input class="num" id="tts.engine_max_seqs" type="number"></div>
-          <div class="setrow"><div class="lbl"><b>Max. Länge pro Anfrage</b><span>In Schritten; 4096 ≈ 5 Min. Audio, kleiner = weniger Speicher.</span></div><input class="num" id="tts.engine_max_model_len" type="number"></div>
-          <div class="setrow"><div class="lbl"><b>Start der Sprachausgabe</b><span>Kleiner erster Block = früher hörbar, größerer = läuft gleichmäßiger an.<button class="mlink" type="button">Mehr</button></span></div><select class="wide" id="tts.initial_chunk_frames" data-num="1">
-            <option value="6">sehr schnell: erster Ton am frühesten, kann bei voller GPU stocken</option>
-            <option value="8">schnell</option>
-            <option value="10">ausgewogen (empfohlen)</option>
-            <option value="14">ruhig: erster Ton etwas später, läuft sehr gleichmäßig an</option>
-            <option value="18">sehr ruhig: erster Ton spürbar später</option>
-            <option value="0">automatisch: vllm-omni entscheidet nach Auslastung</option></select></div>
-          <div class="fh more" hidden>Die Sprachausgabe liefert den Ton in Blöcken. Ein kleiner erster Block ist früher hörbar, ein größerer läuft gleichmäßiger an; danach werden die Blöcke stufenweise größer, damit die Wiedergabe nicht abreißt. Eine Änderung startet die Sprachausgabe neu, das dauert ein paar Minuten.</div>
-          <div class="setrow"><div class="lbl"><b>Mehrere Stimmen gleichzeitig</b><span>Bündelt mehrere Stimmen im Decoder, damit bei mehreren Anfragen der erste Ton früher kommt.<button class="mlink" type="button">Mehr</button></span></div><select class="wide" id="tts.engine_decode_batch" data-num="1">
-            <option value="1">einzeln</option>
-            <option value="2">bis zu 2 gebündelt</option>
-            <option value="4">bis zu 4 gebündelt (empfohlen)</option></select></div>
-          <div class="fh more" hidden>Laufen mehrere Antworten gleichzeitig, rechnet der Decoder sie zusammen und mit vorbereiteten CUDA-Graphen. Das braucht beim Start etwas mehr Speicher und Zeit. Vorher und nachher unter Zustand → Prüfen → Leistung messen vergleichen. Eine Änderung startet die Sprachausgabe neu, das dauert ein paar Minuten.</div>
-          <div class="setrow"><div class="lbl"><b>Gleichen Anfang merken</b><span>Die Engine merkt sich den Teil, der bei jedem Satz derselben Stimme gleich ist (Präfix-Cache).</span></div><label class="tgl"><input type="checkbox" id="tts.engine_prefix_cache"><i></i></label></div>
-          <div class="setrow"><div class="lbl"><b>Blöcke selbst anpassen</b><span>vllm-omni wählt die Größe der Tonblöcke nach Auslastung selbst, statt der festen Stufen. Neu und noch wenig erprobt.<button class="mlink" type="button">Mehr</button></span></div><label class="tgl"><input type="checkbox" id="tts.engine_chunk_adaptive"><i></i></label></div>
-          <div class="fh more" hidden>Der erste Block richtet sich nach der Zahl der Stimmen, die gerade laufen, jeder weitere danach, wie viel Ton beim Hörer noch wartet. „Start der Sprachausgabe“ gilt dann nicht. Vorher und nachher unter Zustand → Prüfen → Leistung messen vergleichen. Eine Änderung startet die Sprachausgabe neu, das dauert ein paar Minuten.</div>
-          <div class="setrow"><div class="lbl"><b>VoiceDesign zusätzlich bereitstellen</b><span>Zweite Engine, braucht den gleichen Speicher noch einmal.</span></div><label class="tgl"><input type="checkbox" id="tts.voicedesign_enabled"><i></i></label></div>
-          <div class="setrow"><div class="lbl"><b>VoiceDesign-Modell</b><span>Stimme per Beschreibung.</span></div><select class="wide" id="tts.voicedesign_model"><option>Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign</option></select></div>
-          <div class="setrow"><div class="lbl"><b>VoiceDesign nur bei Bedarf laden</b><span>Minuten ohne Anfrage, nach denen VoiceDesign wieder entladen wird; 0 = immer geladen.</span></div><input class="num" id="tts.voicedesign_leerlauf_min" type="number" min="0" max="120"></div>
-          <div class="setrow"><div class="lbl"><b>Eigene Stimmen zusätzlich bereitstellen</b><span>Dritte Engine (Base) für die Stimmen aus Funktionen → Eigene Stimmen gestalten; nur nötig, wenn die Hauptstimme kein Base ist.</span></div><label class="tgl"><input type="checkbox" id="tts.klon_enabled"><i></i></label></div>
-          <div class="setrow"><div class="lbl"><b>Modell für eigene Stimmen</b><span>Ein Base-Modell, es klont die gestalteten Stimmen.</span></div><select class="wide" id="tts.klon_model"><option>Qwen/Qwen3-TTS-12Hz-0.6B-Base</option><option>Qwen/Qwen3-TTS-12Hz-1.7B-Base</option></select></div>
-        </div>
-        <div id="ttsdtype"><div class="setrow"><div class="lbl"><b>Datentyp</b><span>bfloat16 passt für die meisten Grafikkarten.</span></div><select id="tts.dtype"><option>bfloat16</option><option>float16</option><option>float32</option></select></div></div>
-      </details>
+      <textarea id="tts.pronunciation" rows="3" placeholder="NAS = Nass&#10;Bornhäußer = Bornhoiser" aria-label="Aussprache"></textarea>
       <div class="savebar"><button class="b p savebtn" data-p="tts">Speichern</button><span class="savemsg"></span></div>
     </div>
-    <div class="card pane" id="pane-voices"><h2 class="pt">Stimmen</h2><div class="pintro">Eigene Stimmen für die Sprachausgabe: aufnehmen, anhören, sichern.<button class="mlink" type="button">Mehr</button></div>
-      <div class="fh more" hidden>Welche Stimme der Assistent nutzt, steht unter Einstellungen → Sprachausgabe → Standardstimme; jedes Profil kann sich unter Ich → Gespräch eine andere wählen. Wer spricht, erkennt dagegen die Sprechererkennung.</div>
-      <h3 class="sec">Vorhandene Stimmen</h3>
-      <table><tbody id="vlist"></tbody></table><div id="vprobemsg" class="fh"></div>
-      <details class="adv" id="vaddbox"><summary>Stimme hinzufügen <span class="mut">· aufnehmen oder Audiodatei hochladen</span></summary>
-        <div class="fh">Nur mit einem <b>Base</b>-Modell wirksam. 5–15 Sekunden saubere Sprache; der Text sollte genau dem Gesprochenen entsprechen (leer lassen geht, klont dann schlechter).</div>
-        <div class="setrow"><div class="lbl"><b>Name</b><span>So heißt die Stimme später in der Auswahl.</span></div><input class="wide" id="vname" placeholder="z. B. dominik" autocomplete="off"></div>
-        <div class="setrow"><div class="lbl"><b>Mit dem Mikrofon aufnehmen</b><span>Lies den Text ruhig vor, so wie die Stimme später klingen soll.</span></div></div>
-        <div id="vsecure" class="note" style="display:none">Das Mikrofon geht nur über https: <a class="vhttps" href="#"></a></div>
-        <div class="recbox">
-          <div class="intro sm">Lies diesen Text ruhig und deutlich vor, so wie die Stimme später klingen soll (etwa 10 Sekunden):</div>
-          <div class="row" style="margin-top:6px"><span class="intro sm">Sprache der Stimme:</span>
-            <select id="vreadlang" style="width:auto"><option value="de">Deutsch</option><option value="en">English</option></select></div>
-          <div class="readme" id="vread"></div>
-          <div class="row" style="margin-top:10px">
-            <button class="b p" id="vrec" type="button">Aufnahme starten</button>
-            <span class="meter"><i id="vlevel"></i></span><span id="vtime" class="mut" style="font-variant-numeric:tabular-nums">0,0 s</span>
-          </div>
-          <audio id="vplay" controls style="display:none;width:100%;margin-top:10px"></audio>
-        </div>
-        <div class="setrow"><div class="lbl"><b>… oder eine Audiodatei hochladen</b><span id="vfilename">wav, mp3, m4a, …</span></div><button class="b" id="vfilebtn" type="button">Datei wählen …</button><input type="file" id="vfile" accept="audio/*" hidden></div>
-        <div class="setrow"><div class="lbl"><b>Transkript der Referenz</b><span>Genau der gesprochene Text; die Spracherkennung trägt ihn nach einer Aufnahme ein.</span></div></div>
-        <textarea id="vtext" rows="3" aria-label="Transkript der Referenz"></textarea>
-        <div class="row" style="margin-top:12px"><button class="b p" id="vadd" type="button">Hinzufügen</button><span id="vmsg"></span></div>
-      </details>
-      <h3 class="sec">Exportieren und importieren</h3>
-      <div class="setrow"><div class="lbl"><b>Alle exportieren</b><span>Eine ZIP-Datei mit Referenz-Audio und Transkript, etwa zum Sichern.</span></div><button class="b" id="vexpall" type="button">Exportieren</button></div>
-      <div class="setrow"><div class="lbl"><b>ZIP importieren</b><span>Stimmen von einem anderen Spark übernehmen.</span></div><div class="ctl full"><select id="vimpconflict" style="width:auto"><option value="rename">gleicher Name: beide behalten</option><option value="overwrite">gleicher Name: ersetzen</option><option value="skip">gleicher Name: überspringen</option></select><button class="b" id="vimpbtn" type="button">Datei wählen …</button><input type="file" id="vimpfile" accept=".zip,application/zip" hidden></div></div>
-      <div id="vimpmsg" class="fh"></div>
-    </div>
-    <div class="card pane" id="pane-asr"><h2 class="pt">Spracherkennung</h2><div class="pintro">Wie der Spark gesprochene Sätze in Text verwandelt.</div>
-      <div class="setrow"><div class="lbl"><b>Spracherkennung an</b><span>Aus = der Dienst wird gestoppt; Sprechen mit dem Assistenten geht dann nicht.</span></div><label class="tgl"><input type="checkbox" id="asr.enabled"><i></i></label></div>
-      <h3 class="sec">Erkennung</h3>
-      <div class="setrow"><div class="lbl"><b>Erkennung</b><span>Qwen3-ASR auf der Grafikkarte oder Parakeet auf dem Prozessor.<button class="mlink" type="button">Mehr</button></span></div><select class="wide" id="asr.recognizer"><option value="qwen">Qwen3-ASR (Grafikkarte)</option><option value="parakeet">Parakeet Deutsch (Prozessor)</option></select></div>
-      <div class="fh more" hidden>Parakeet (primeline, deutsch nachtrainiert) läuft auf dem Prozessor, braucht etwa 1 GiB statt mehrerer GiB und ist sehr schnell, kennt aber keinen Kontext und versteht vor allem Deutsch. Beim Umschalten startet die Spracherkennung neu; beim ersten Mal lädt Parakeet etwa 640 MB herunter.</div>
-      <div id="asrqwen"><div class="setrow"><div class="lbl"><b>Modell</b><span>1.7B erkennt genauer, braucht aber mehr Speicher.</span></div><select class="wide" id="asr.model"><option>Qwen/Qwen3-ASR-1.7B</option><option>Qwen/Qwen3-ASR-0.6B</option></select></div></div>
+    <div class="card pane" id="pane-asr"><h2 class="pt">Spracherkennung</h2><div class="pintro">Wie der Spark gesprochene Sätze in Text verwandelt. Adresse des Hör-Endpunkts unter Einstellungen → Endpunkte.</div>
       <div class="setrow"><div class="lbl"><b>Standardsprache</b><span>Eine feste Sprache erkennt kurze Sätze besser als „auto“.</span></div><select id="asr.default_language" class="langs"></select></div>
-      <div class="setrow"><div class="lbl"><b>Kontext</b><span>Namen und Fachbegriffe, die die Erkennung erwarten soll (z. B. DGX Spark, Qwen, Open WebUI).</span></div></div>
+      <div class="setrow"><div class="lbl"><b>Kontext</b><span>Namen und Fachbegriffe, die die Erkennung erwarten soll (z. B. Spark, Qwen, Open WebUI).</span></div></div>
       <textarea id="asr.context" rows="2" aria-label="Kontext"></textarea>
-      <details class="adv"><summary>Erweitert <span class="mut">· Port, Engine</span></summary>
-        <div class="fh">Backend: <b id="asrbackend">–</b> <span id="asrbackendnote"></span></div>
-        <div class="setrow"><div class="lbl"><b>Port</b><span>Der Port des Dienstes auf dem Spark.</span></div><input class="num" id="asr.port" type="number"></div>
-        <div id="asrengine">
-          <h3 class="sec">Engine (vLLM)</h3>
-          <div class="setrow"><div class="lbl"><b>Speicheranteil</b><span>Anteil am ganzen 128-GB-Pool; 1.7B: 0.06 ≈ 7,2 GiB, 0.6B: 0.035 ≈ 4,2 GiB.</span></div><input class="num" id="asr.engine_mem" type="number" step="0.01"></div>
-          <div class="setrow"><div class="lbl"><b>Max. gleichzeitige Anfragen</b><span>Mehr braucht mehr Speicher.</span></div><input class="num" id="asr.engine_max_seqs" type="number"></div>
-        </div>
-        <div id="asrtf">
-          <div class="setrow"><div class="lbl"><b>Max. Batchgröße</b><span>Wie viele Aufnahmen auf einmal erkannt werden.</span></div><input class="num" id="asr.max_batch_size" type="number"></div>
-          <div class="setrow"><div class="lbl"><b>Max. neue Tokens</b><span>Obergrenze für den Text einer Aufnahme.</span></div><input class="num" id="asr.max_new_tokens" type="number"></div>
-          <div class="setrow"><div class="lbl"><b>Zeitstempel</b><span>Lädt zusätzlich den Forced Aligner (~2 GiB); nur für Untertitel und Ähnliches nötig.</span></div><label class="tgl"><input type="checkbox" id="asr.timestamps"><i></i></label></div>
-          <div class="setrow"><div class="lbl"><b>Datentyp</b><span>bfloat16 passt für die meisten Grafikkarten.</span></div><select id="asr.dtype"><option>bfloat16</option><option>float16</option><option>float32</option></select></div>
-        </div>
-      </details>
       <div class="savebar"><button class="b p savebtn" data-p="asr">Speichern</button><span class="savemsg"></span></div>
     </div>
     <div class="card pane" id="pane-sec"><h2 class="pt">Sicherheit</h2><div class="pintro">Wer den Spark erreicht und wie du dich als Admin anmeldest.</div>
@@ -803,7 +673,6 @@
       <div class="fh more" hidden>Gemeint ist X-Forwarded-For. Leer = nur ein Proxy auf dem Spark selbst. Eintragen, wenn das Panel hinter einem Proxy im Heimnetz hängt: sonst teilen sich alle, die über den Proxy kommen, eine Adresse für die Sperre nach falschen Passwörtern. Ein Proxy in Docker auf dem Rechner des Panels: sein Docker-Netz eintragen, z. B. 172.18.0.0/16 (nur 172.16 bis 172.31, /16 oder kleiner), weil der Container nach einem Neustart eine andere Adresse bekommen kann.</div>
       <div class="setrow"><div class="lbl"><b>Anmeldung im Browser</b><span>Ein Profil bleibt so viele Tage ohne Nutzung angemeldet (7 bis 90).</span></div><div class="ctl"><input class="num" id="panel.session_days" type="number" min="7" max="90"><span class="unit">Tage</span></div></div>
       <div class="setrow"><div class="lbl"><b>Vertraute Browser</b><span>So lange fragt ein Browser, dem man bei der Anmeldung vertraut, keinen Code (7 bis 90). Nach 30 Tagen ohne Nutzung fragt er wieder.</span></div><div class="ctl"><input class="num" id="panel.trust_days" type="number" min="7" max="90"><span class="unit">Tage</span></div></div>
-      <div class="setrow"><div class="lbl"><b>API-Schlüssel</b><span>Gesetzt = Apps senden „Authorization: Bearer &lt;Schlüssel&gt;“; leer = ohne Schlüssel.</span></div><div class="ctl full"><input class="wide" id="api.key" autocomplete="off"><button class="b" id="genkey" type="button">Erzeugen</button></div></div>
       <div class="setrow"><div class="lbl"><b>Lautsprecher-Updates auch über http</b><span>An: wie bisher, auch über http. Aus: über WLAN nur mit https (Proxy-Adresse), sonst per USB, sicherer im Heimnetz.</span></div><label class="tgl"><input type="checkbox" id="chat.esp32_ota_http"><i></i></label></div>
       <h3 class="sec">Notaus</h3>
       <div class="setrow"><div class="lbl"><b>Notaus von selbst</b><span>Der Wächter schaltet Stufe 1 „Außen zu“ ein, wenn von außen jemand angreift.<button class="mlink" type="button">Mehr</button></span></div><label class="tgl"><input type="checkbox" id="panel.notaus_auto"><i></i></label></div>
@@ -833,34 +702,14 @@
       <div class="savebar"><button class="b p savebtn" data-p="sec">Speichern</button><span class="savemsg"></span></div>
     </div>
     <div class="card pane" id="pane-sysc"><h2 class="pt">Betrieb</h2><div class="pintro">Wie der Spark mit Speicher, hängenden Diensten, Logs und Ports umgeht.</div>
-      <h3 class="sec">Speicherschutz</h3>
-      <div class="setrow"><div class="lbl"><b>Speicherschutz an</b><span>Ein Modell wird nicht geladen, wenn danach weniger als die Reserve frei bliebe.</span></div><label class="tgl"><input type="checkbox" id="memory.guard"><i></i></label></div>
-      <div class="setrow"><div class="lbl"><b>Reserve</b><span>DGX OS beendet Prozesse ab etwa 8 GiB freiem Speicher.</span></div><div class="ctl"><input class="num" id="memory.reserve_gib" type="number"><span class="unit">GiB</span></div></div>
-      <div class="setrow"><div class="lbl"><b>Notbremse</b><span>Wird der Speicher knapp, beendet das Sprachmodell die längste laufende Antwort, bevor DGX OS Programme beendet.<button class="mlink" type="button">Mehr</button></span></div><label class="tgl"><input type="checkbox" id="memory.notbremse"><i></i></label></div>
-      <div class="fh more" hidden>Nur auf einem Rechner, auf dem CPU und GPU einen Speicher teilen (DGX Spark). Sinkt der freie Speicher unter die Grenze, nimmt das Sprachmodell keine neuen Anfragen an und beendet alle 2 Sekunden die längste laufende Antwort, bis wieder 2 GiB mehr als die Grenze frei sind. Zu sehen unter Zustand → Modell-Rechner genau.</div>
-      <div class="setrow"><div class="lbl"><b>Notbremse unter</b><span>Darunter greift die Notbremse.</span></div><div class="ctl"><input class="num" id="memory.notbremse_gib" type="number"><span class="unit">GiB frei</span></div></div>
+      <h3 class="sec">Speicher</h3>
+      <div class="setrow"><div class="lbl"><b>Reserve</b><span>Bleibt weniger frei, meldet der Einstellungs-Assistent „Speicher knapp“.</span></div><div class="ctl"><input class="num" id="memory.reserve_gib" type="number"><span class="unit">GiB</span></div></div>
       <div class="setrow"><div class="lbl"><b>Warnen unter</b><span>Darunter zeigt das Panel oben auf jeder Seite eine Warnung und schreibt es ins Änderungsprotokoll.</span></div><div class="ctl"><input class="num" id="watch.warn_gib" type="number"><span class="unit">GiB frei</span></div></div>
       <h3 class="sec">Wächter</h3>
-      <div class="setrow"><div class="lbl"><b>Hängende Dienste neu starten</b><span>Startet ASR, TTS oder eine Engine neu, wenn sie hängt; höchstens dreimal pro Stunde.<button class="mlink" type="button">Mehr</button></span></div><label class="tgl"><input type="checkbox" id="watch.watchdog"><i></i></label></div>
+      <div class="setrow"><div class="lbl"><b>Hängende Dienste neu starten</b><span>Startet einen Dienst dieses Rechners neu, wenn er hängt; höchstens dreimal pro Stunde.<button class="mlink" type="button">Mehr</button></span></div><label class="tgl"><input type="checkbox" id="watch.watchdog"><i></i></label></div>
       <div class="fh more" hidden>Hängen heißt: 5 Minuten keine Antwort, 5 Minuten arbeiten, ohne eine Anfrage fertigzustellen, oder 45 Minuten laden. Jeder Neustart steht im Änderungsprotokoll.</div>
-      <div class="setrow"><div class="lbl"><b>Zeitserver im Heimnetz</b><span>Stellt die Uhren beider Rechner auch ohne Internet, etwa die FRITZ!Box. Wirkt nach dem nächsten Update.<button class="mlink" type="button">Mehr</button></span></div><input class="wide" id="watch.zeitserver" placeholder="192.168.178.1" autocomplete="off"></div>
-      <div class="fh more" hidden>Eine IP-Adresse im Heimnetz, leer heißt: nur die üblichen Zeitserver im Internet. Der Spark setzt sie vor die üblichen Server, auf diesem und dem Modell-Rechner. Gehen die Uhren beider Rechner mehr als eine Minute auseinander, nimmt der Modell-Rechner keine Befehle an. An der FRITZ!Box: Heimnetz, Netzwerk, Netzwerkeinstellungen, Zeitsynchronisation. Prüfen unter Zustand → Überblick → Ohne Internet.</div>
-      <h3 class="sec">GPU</h3>
-      <div class="setrow"><div class="lbl"><b>GPU-Taktgrenze</b><span>Weniger Strom und Wärme auf dem Modell-Rechner, fast gleich schnell.<button class="mlink" type="button">Mehr</button></span></div><select id="watch.gpu_takt" data-noseg><option value="aus">Aus</option><option value="2400">2400 MHz</option><option value="2200">2200 MHz</option><option value="2000">2000 MHz</option></select></div>
-      <div class="fh more" hidden>Eine Obergrenze für den Takt der GPU, wirkt sofort und nach jedem Neustart wieder. Gemessen an einem GB10 mit einem Sprachmodell: 2400 MHz gleich schnell bei etwa 11 W weniger, 2000 MHz etwa 2 % langsamer bei halber Leistung der GPU und etwa 8 °C kühler; Bilder brauchen dann etwa 8 % länger. Aus heißt: der Takt, den NVIDIA vorgibt. Was gerade gilt, steht unter Zustand → Überblick bei der GPU.</div>
-      <div id="gputakt" class="full rowtail"></div>
-      <div data-nodirty="1" id="spcsec" hidden>
-      <h3 class="sec">Spark-Clients <span>wirkt sofort, mit Code</span></h3>
-      <div class="setrow"><div class="lbl"><b>Dienste für andere Clients</b><span>Andere Programme im Heimnetz nutzen Sprachmodell, Hören, Sprechen, Bilder oder Musik mit eigenem Schlüssel.<button class="mlink" type="button">Mehr</button></span></div></div>
-      <div class="fh more" hidden>Jeder Client bekommt einen eigenen Schlüssel, nur einmal sichtbar, mit Rechten je Dienst, einer Vorrangklasse und Grenzen. „Sprache“ geht vor wie die Stimme des Assistenten, „Dialog“ normal, „Hintergrund“ immer zuletzt. Erlaubt sind nur Netze im Heimnetz. Der Spark speichert keine Fragen und Antworten, nur Zähler. Der Assistent selbst braucht keinen Client.</div>
-      <div id="spcbox" class="full rowtail"></div>
-      </div>
-      <div data-nodirty="1" id="spksec" hidden>
-      <h3 class="sec">Spark koppeln <span>wirkt sofort, mit Code</span></h3>
-      <div class="setrow"><div class="lbl"><b>Mit einem Spark koppeln</b><span>Name oder Adresse des Spark und der Code aus seiner Spark-Konsole (Assistent).<button class="mlink" type="button">Mehr</button></span></div></div>
-      <div class="fh more" hidden>In der Spark-Konsole (https, Port 31010 des Spark) → Assistent → „Code zeigen“. Der Code gilt 10 Minuten und nur einmal. Der Pi prüft dabei den Fingerabdruck des Spark, der Code selbst geht nie über das Netz. Danach starten die Dienste dieses Rechners kurz neu und nutzen Sprache und Modelle des Spark.</div>
-      <div id="spkbox" class="full rowtail"></div>
-      </div>
+      <div class="setrow"><div class="lbl"><b>Zeitserver im Heimnetz</b><span>Stellt die Uhr dieses Rechners auch ohne Internet, etwa die FRITZ!Box. Wirkt nach dem nächsten Update.<button class="mlink" type="button">Mehr</button></span></div><input class="wide" id="watch.zeitserver" placeholder="192.168.178.1" autocomplete="off"></div>
+      <div class="fh more" hidden>Eine IP-Adresse im Heimnetz, leer heißt: nur die üblichen Zeitserver im Internet. Der Spark setzt sie vor die üblichen Server. An der FRITZ!Box: Heimnetz, Netzwerk, Netzwerkeinstellungen, Zeitsynchronisation. Prüfen unter Zustand → Überblick → Ohne Internet.</div>
       <h3 class="sec">Logs</h3>
       <div class="setrow"><div class="lbl"><b>Höchstens so viel Platz</b><span>Ältere Einträge werden automatisch gelöscht.</span></div><div class="ctl"><input class="num" id="logs.max_mb" type="number"><span class="unit">MB</span></div></div>
       <div class="setrow"><div class="lbl"><b>Aufbewahren</b><span>Wirkt nach dem nächsten Update oder sudo ./install.sh.</span></div><div class="ctl"><input class="num" id="logs.keep_days" type="number"><span class="unit">Tage</span></div></div>
@@ -1059,14 +908,6 @@
     <details id="qallbox" class="qhow" hidden><summary id="qallsum"></summary><div id="qall" class="qlist"></div></details>
     <div id="qownbox" style="display:none;margin-top:10px"><b>Fragen aus Korrekturen</b><div class="fh" style="margin-top:0">Profile haben sie nach einer Korrektur übergeben. Sie laufen bei jedem Test mit; jedes Werkzeug findet dabei nichts, das Modell darf also nichts erfinden.</div><ul id="qown" class="list"></ul></div></div>
   </div>
-  <div class="card"><h2>Leistung messen</h2>
-    <div class="intro sm">Misst Zeit bis zum ersten Ton und zum ersten Wort, Geschwindigkeit von Stimme, Spracherkennung und Sprachmodell bei einer und bei mehreren gleichzeitigen Anfragen und den Speicher der Dienste, auch auf einem getrennten Modell-Rechner. Dauert zwei bis drei Minuten und belastet die GPU in der Zeit. Auf der Konsole: <code>sudo speech-spark-bench</code></div>
-    <div class="row" style="margin-top:12px"><button class="b p" id="benchgo">Messung starten</button><button class="b" data-on="copyEl" data-args='["benchout"]'>Kopieren</button><span id="benchmsg" class="mut"></span></div>
-    <div id="benchrate"></div>
-    <details id="benchraw" style="margin-top:10px"><summary class="mut">Rohwerte</summary><pre id="benchout" style="margin-top:8px">–</pre></details></div>
-  <div class="card"><h2>Musik testen</h2>
-    <div class="intro sm">Misst Musik machen mit ACE-Step 1.5 auf dem Modell-Rechner, und zwar jedes installierte Modell: zwei feste Probestücke (30 Sekunden Klavier, 60 Sekunden mit deutschem Gesang), dazu Zeit, Speicher an der Spitze und beide Stücke zum Anhören. Modelle kommen mit der Installation auf dem Modell-Rechner: <code>sudo ./install.sh --musik 2b</code> (xl klingt besser und braucht mehr Speicher; nacheinander installiert bleiben beide). Welches Modell die Profile nutzen, wählst du bei Musik machen unter Funktionen.</div>
-    <div class="row" style="margin-top:12px"><button class="b" type="button" id="musiktestgo">Musik testen</button><span id="musiktestmsg" class="mut"></span></div><div id="musiktestrows"></div></div>
   <div class="card"><h2>Vorrang für Sprache</h2>
     <div class="intro sm">Spracherkennung und Sprachausgabe gehen immer vor: Hintergrundarbeit wartet, solange gesprochen wird, und eine laufende Hintergrund-Anfrage an das Sprachmodell wird abgebrochen und später wiederholt. Der Test spricht einen Satz dreimal: alleine, während das Sprachmodell eine lange Antwort schreibt, und dasselbe mit Vorfahrt. Dauert etwa eine Minute.</div>
     <div class="row" style="margin-top:12px"><button class="b" id="vrgo">Vorrang prüfen</button><span id="vrmsg" class="mut"></span></div>
@@ -1096,12 +937,10 @@
       <pre id="asrout" style="display:none"></pre>
     </div>
     <div class="card"><h2>Sprachausgabe testen</h2>
-      <label>Text</label><textarea id="ttstext" rows="4">Hallo, hier spricht der DGX Spark.</textarea>
+      <label>Text</label><textarea id="ttstext" rows="4">Hallo, hier spricht der Spark.</textarea>
       <label>Stimme</label><select id="ttsvoice"></select>
       <label>Sprache</label><select id="ttslang" class="langs"></select>
-      <label>Anweisung (optional; bei VoiceDesign die Stimmbeschreibung)</label><input id="ttsinstr" placeholder="z. B. Begeistert und etwas schneller.">
-      <div class="mut instrhint" style="font-size:12px;margin-top:4px"></div>
-      <label>Modus</label><select id="ttstask"><option value="">Standard (konfiguriertes Modell)</option><option value="VoiceDesign">VoiceDesign</option></select>
+      <label>Anweisung (optional)</label><input id="ttsinstr" placeholder="z. B. Begeistert und etwas schneller.">
       <label class="chk"><input type="checkbox" id="ttsstream" checked> gestreamt (Ton spielt, während er erzeugt wird)</label>
       <div class="row" style="margin-top:12px"><button class="b p" id="ttsgo">Sprechen</button><span id="ttsmsg" class="mut"></span></div>
       <audio id="ttsaudio" controls style="width:100%;margin-top:12px;display:none"></audio>
@@ -1301,31 +1140,6 @@
   </div>
 </div></section>
 <section id="apps">
-  <div class="card"><h2>Endpunkte</h2>
-    <div class="mut">Beide Dienste sprechen die OpenAI-Audio-API. Jede App, die dort eine eigene „Base URL“ erlaubt, kann sie nutzen.</div>
-    <table style="margin-top:8px"><tbody id="int-ep"></tbody></table>
-  </div>
-  <div class="two">
-    <div class="card"><h2>Open WebUI</h2>
-      <div class="mut">Admin-Panel → Einstellungen → Audio</div>
-      <h2>Spracherkennung (STT)</h2><table><tbody id="int-owui-stt"></tbody></table>
-      <h2>Sprachausgabe (TTS)</h2><table><tbody id="int-owui-tts"></tbody></table>
-      <div class="mut" style="margin-top:8px">Läuft Open WebUI in Docker auf derselben Spark, statt der IP <code>http://host.docker.internal</code> nehmen (Container mit <code>--add-host=host.docker.internal:host-gateway</code> starten) oder die LAN-IP der Spark.</div>
-    </div>
-    <div class="card"><h2>Andere Apps</h2>
-      <div class="mut">Überall dort, wo „OpenAI-kompatibel“ für Speech-to-Text oder Text-to-Speech auswählbar ist (z. B. LibreChat, AnythingLLM, SillyTavern, Home Assistant mit OpenAI-TTS/STT-Integration, n8n): Base URL und Schlüssel wie links eintragen. Modellname ist beliebig. Unbekannte OpenAI-Stimmen wie „alloy“ werden auf die Standardstimme umgeleitet.</div>
-      <h2>Stimmen</h2><div id="int-voices" class="mut">–</div>
-      <h2>Formate</h2><div class="mut">TTS: mp3 (Standard), wav, flac, opus, pcm. Gestreamt mit <code>"stream": true, "response_format": "pcm"</code>: Server-Sent Events <code>speech.audio.delta</code> mit base64-PCM (16 bit, mono, 24 kHz), am Ende <code>speech.audio.done</code>. Pro Anfrage überschreibbar: <code>"temperature"</code>, <code>"top_p"</code>, <code>"top_k"</code>, <code>"seed"</code>. Sprechstil pro Anfrage mit <code>"instructions": "ruhig, freundlich, eher langsam"</code> (ohne Angabe gilt die Standard-Anweisung aus der Konfiguration; nur 1.7B-Modelle werten das aus). VoiceDesign mit <code>"task_type": "VoiceDesign"</code> und <code>"instructions"</code>, falls eingeschaltet. STT: json, verbose_json, text. Sprache als Name („German“) oder ISO-Code („de“).</div>
-    </div>
-  </div>
-  <div class="card"><h2>KI-Agenten: Hermes und OpenClaw</h2>
-    <div class="mut">Ein Agent wie Hermes Agent (Nous Research) oder OpenClaw kann mit dieser Spark hören und sprechen: Spracherkennung und Sprachausgabe laufen hier, der Agent selbst läuft woanders. Er bekommt nur Audio und den Text zum Vorlesen, keinen Zugang zu Profilen, Gedächtnis oder Werkzeugen des Assistenten.</div>
-    <div class="two">
-      <div><h2>Hermes Agent</h2><div class="mut">Ergänzen in <code>~/.hermes/config.yaml</code>, dann den Agenten neu starten.</div><pre id="int-hermes"></pre></div>
-      <div><h2>OpenClaw</h2><div class="mut">In der OpenClaw-Konfiguration ergänzen. Den Schlüssel für die Spracherkennung als OpenAI-API-Key-Profil hinterlegen.</div><pre id="int-openclaw"></pre></div>
-    </div>
-    <div class="mut" style="margin-top:8px">Läuft der Agent auf einem anderen Rechner, die LAN-IP der Spark nehmen. Ohne API-Schlüssel (Einstellungen → Sicherheit) kann jeder im Heimnetz die Sprachdienste nutzen. Den Agenten nicht auf dieser Spark installieren: Er führt selbst Befehle aus und käme so an Einstellungen und Schlüssel.</div>
-  </div>
   <div class="card" data-sw="mcp_server"><h2>Spark als MCP-Server</h2>
     <div class="mut">Programme wie Open WebUI, n8n, Home Assistant oder Claude verbinden sich unter <b>Ich → Spark als MCP-Server</b> mit einem eigenen Zugang pro Profil (Adresse <code>/mcp</code>, Streamable HTTP). Hier siehst du alle Zugänge und kannst jeden sofort beenden.</div>
     <div id="int-mcp" style="margin-top:8px"></div>
@@ -1367,21 +1181,11 @@
     <table style="margin-top:8px"><tbody id="int-siri"></tbody></table>
     <div class="mut" style="margin-top:8px">Unterwegs muss das iPhone den Spark erreichen, zum Beispiel über deinen Reverse-Proxy mit https oder ein VPN. Trag dann die Adresse des Proxys statt der Adresse im Heimnetz ein.</div>
   </div>
-  <div class="card"><h2>curl</h2><pre id="int-curl"></pre></div>
-  <div class="card"><h2>Python (openai-Paket)</h2><pre id="int-py"></pre></div>
 </section>
 
 <section id="live"><div class="lv" id="lvroot"></div></section>
-<section id="werk"><div class="ltabs werktabs" id="werktabs" role="tablist"><button type="button" data-wt="werk" class="on">Prüfen und reparieren</button><button type="button" data-wt="dev">Entwickeln</button></div>
-<div class="card ld-box ld-frame" id="wkbox">
-  <div class="ld-head"><h2>Werkstatt</h2><span class="mut wknacht" id="wknacht"></span></div>
-  <div class="pintro">Prüft und repariert eine abgeschottete Kopie des Spark-Codes auf dem Modell-Rechner: ohne deine Daten, ohne Internet. Dein Spark selbst bleibt unberührt, eingespielt wird nie etwas.</div>
-  <div class="note" id="wkoff" hidden>Die Werkstatt ist aus. Einschalten unter Funktionen → Werkstatt.</div>
-  <div class="wkacts" id="wkacts"></div>
-  <div class="ld-split"><div class="ld-list" id="wklist"></div><div class="ld-detail" id="wkdetail" hidden></div></div>
-  <div class="mut" id="wkmsg" role="status"></div>
-</div>
-<div class="card ld-box ld-frame" id="dvbox" hidden>
+<section id="werk">
+<div class="card ld-box ld-frame" id="dvbox">
   <div class="ld-head dvhead"><h2>Entwickeln</h2><button type="button" class="dvinfo" id="dvinfo" aria-label="Worum es geht" aria-expanded="false"><i data-ic="info"></i></button><div class="lseg" id="dvseg" role="tablist"><button type="button" data-dv="ueber" class="on">Übersicht</button><button type="button" data-dv="term">Terminal</button></div><span class="sp"></span><div class="dvchips" id="dvchips"></div></div>
   <div class="pintro">Am Code des Sparks arbeiten, auch ohne Internet: OpenCode mit dem eigenen Sprachmodell als Nutzer spark-dev in einem eigenen Klon. Eingespielt wird nur, was du anklickst, nach einem Schnelltest; das Modell schlägt nur vor.</div>
   <div class="note" id="dvoff" hidden>Entwickeln auf dem Pi ist aus. Einschalten unter Funktionen → Entwickeln auf dem Pi.</div>
@@ -1404,12 +1208,6 @@
   <div id="usgmain" hidden></div>
   <div class="mut" id="usgmsg"></div>
 </div></section>
-<section id="models"><div class="card ld-box" id="mdbox">
-  <div class="ld-head"><h2>Modelle</h2></div>
-  <div class="pintro">Welches Modell je Art gerade läuft und wie viel Speicher belegt ist. Mit Funktionen → Modelle wechseln zeigt „Wechseln“ die Auswahl: wechseln, ausprobieren oder bei Hugging Face suchen. Messwerte und Lange Gespräche stehen unter „Mehr“.</div>
-  <div id="mdmain"></div>
-  <div class="mut" id="mdmsg"></div>
-</div></section>
 <section id="praxis"><div class="card ld-box" id="ptbox">
   <div class="ld-head"><h2>Praxistest</h2></div>
   <div class="pintro">Was neu ist und im Alltag noch ausprobiert werden sollte: oben, was jetzt wichtig ist, darunter der Rest für Gelegenheit. Je Punkt „Klappt“, „Problem“ oder „Später“. Nur für Admins.</div>
@@ -1426,7 +1224,7 @@
   <div class="card lcard">
     <div class="lbar"><div class="ltabs" id="logtabs" role="tablist"><button type="button" data-lt="diag" class="on">Diagnose</button><button type="button" data-lt="req" id="logreqtab" hidden>Anfragen</button><button type="button" data-lt="svc">Dienste</button><button type="button" data-lt="update">Update-Verlauf</button><button type="button" data-lt="audit" class="mainonly">Änderungen</button><button type="button" data-lt="adm">Admin-Protokoll</button></div>
       <span class="sp"></span><div class="lseg" id="logmin"><button type="button" data-v="10">10 min</button><button type="button" data-v="60" class="on">1 h</button><button type="button" data-v="120">2 h</button><button type="button" data-v="720">12 h</button><button type="button" data-v="1440">24 h</button></div></div>
-    <div class="lbar ltools"><details class="lmenu" id="logpick"><summary class="b"><i data-ic="flag"></i><span id="logpickt">Bereiche</span></summary><div class="lmenu-pop" id="logpicklist" role="group" aria-label="Bereiche"></div></details><button type="button" class="b ltog" id="logerr" aria-pressed="false">Nur Fehler</button><select id="logsvc" class="lsel" aria-label="Dienst" hidden><option value="asr">ASR</option><option value="tts">TTS</option><option value="asr-engine">ASR-Engine</option><option value="tts-engine">TTS-Engine</option><option value="tts-design">VoiceDesign-Engine</option><option value="llmtor">LLM-Tor</option><option value="llm">LLM-Engine</option><option value="sehen">Bildverständnis</option><option value="llmdocker">Sprachmodell in Docker</option><option value="wechsel">Modellwechsel</option><option value="panel">Panel</option></select><input id="logq" class="lsearch" type="search" placeholder="In der Ausgabe suchen …" autocomplete="off" aria-label="In der Ausgabe suchen"><select id="loglines" class="lsel" aria-label="Zeilen"><option value="30">30 Zeilen</option><option value="100" selected>100 Zeilen</option><option value="300">300 Zeilen</option><option value="1000">1000 Zeilen</option></select>
+    <div class="lbar ltools"><details class="lmenu" id="logpick"><summary class="b"><i data-ic="flag"></i><span id="logpickt">Bereiche</span></summary><div class="lmenu-pop" id="logpicklist" role="group" aria-label="Bereiche"></div></details><button type="button" class="b ltog" id="logerr" aria-pressed="false">Nur Fehler</button><select id="logsvc" class="lsel" aria-label="Dienst" hidden><option value="panel">Panel</option><option value="update">Update</option><option value="notasr">Notbetrieb Hören</option><option value="nottts">Pi-Stimme</option><option value="systemupdate">System-Updates</option><option value="gehaeuse">Gehäuse</option><option value="schirm">Steuerzentrale</option><option value="guacd">Terminal</option></select><input id="logq" class="lsearch" type="search" placeholder="In der Ausgabe suchen …" autocomplete="off" aria-label="In der Ausgabe suchen"><select id="loglines" class="lsel" aria-label="Zeilen"><option value="30">30 Zeilen</option><option value="100" selected>100 Zeilen</option><option value="300">300 Zeilen</option><option value="1000">1000 Zeilen</option></select>
       <span class="sp"></span><button type="button" class="llive on" id="loglive" title="Alle paar Sekunden neu laden; pausiert, solange du nach unten scrollst oder etwas markierst"><i></i>Live</button><button type="button" class="b" id="logrp" data-on="rpOpen" hidden>Meldungen</button><button type="button" class="b" id="logcopy">Kopieren für Thread</button></div>
     <div class="lsum" id="logsum"></div>
     <div class="lasterr" id="lasterr" hidden></div>
@@ -1668,9 +1466,6 @@
 <script src="/static/js/hintergrund.js"></script>
 <script src="/static/js/geraete.js"></script>
 <script src="/static/js/systemupdates.js"></script>
-<script src="/static/js/modellgenau.js"></script>
-<script src="/static/js/sparkverbinden.js"></script>
-<script src="/static/js/sparkclients.js"></script>
 <script src="/static/js/schwachstellen.js"></script>
 <script src="/static/js/dienste.js"></script>
 <script src="/static/js/wartung.js"></script>
@@ -1734,7 +1529,6 @@
 <script src="/static/js/finden.js"></script>
 <script src="/static/js/mappen.js"></script>
 <script src="/static/js/hoerstueck.js"></script>
-<script src="/static/js/stimmdesign.js"></script>
 <script src="/static/js/dungeonlader.js"></script>
 <script src="/static/js/tipps.js"></script>
 <script src="/static/js/saetze.js"></script>
@@ -1746,8 +1540,7 @@
 <script src="/static/js/weicheabstimmen.js"></script>
 <script src="/static/js/technik.js"></script>
 <script src="/static/js/verbrauch.js"></script>
-<script src="/static/js/modelle.js"></script>
-<script src="/static/js/werkstatt.js"></script>
+<script src="/static/js/endpunkte.js"></script>
 <script src="/static/js/entwickeln.js"></script>
 <script src="/static/js/fernzugang.js"></script>
 <script src="/static/js/fernbild.js"></script>

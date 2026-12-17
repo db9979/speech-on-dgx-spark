@@ -4,7 +4,6 @@ import asyncio
 import json
 import time
 import unittest
-from unittest import mock
 
 from tests import helpers
 
@@ -54,23 +53,19 @@ async def talk(port, events):
 
 def run(events, allow="127.0.0.1"):
     helpers.set_config(wyoming=True, wyoming_allow=allow)
-    real = wyoming.settings
-
-    def settings():
-        return dict(real(), asr_url=f"http://127.0.0.1:{ASR_PORT}")
+    helpers.write_endpunkte(dict(helpers.ENDPUNKTE, asr={"url": f"http://127.0.0.1:{ASR_PORT}/v1"}))
 
     async def go():
-        wyoming.settings = settings
         srv = await asyncio.start_server(wyoming.handle, "127.0.0.1", 0)
         try:
             return await talk(srv.sockets[0].getsockname()[1], events)
         finally:
             srv.close()
-            wyoming.settings = real
     try:
         return asyncio.run(go())
     finally:
         helpers.set_config(wyoming=False, wyoming_allow="")
+        helpers.write_endpunkte()
 
 
 class Wyoming(unittest.TestCase):
@@ -91,25 +86,20 @@ class Wyoming(unittest.TestCase):
         self.assertEqual(got[0][1], {"rate": 24000, "width": 2, "channels": 1})
         self.assertEqual(b"".join(e[2] for e in got if e[0] == "audio-chunk"), b"\1\0" * 2400)
 
-    def test_describe_answers_at_once_while_the_voice_engine_is_slow(self):
-        """Home Assistant gives up on "describe" after 1 second and logs "Unable to get info" (Dominik
-        2026-10-15): a slow voice engine must not hold the answer back; the list comes from memory."""
-        async def slow(s):
-            await asyncio.sleep(3)
-        wyoming._voices.update(at=None, list=[], task=None)
-        with mock.patch.object(wyoming, "_read_voices", slow):
-            t = time.monotonic()
-            info = run([("describe", {}, b"")])
-            self.assertLess(time.monotonic() - t, 2.5)     # waits VOICES_WAIT (0.5 s), never the 3 s; headroom for GitHub
-        self.assertEqual(info[0][0], "info")
-        wyoming._voices.update(at=time.monotonic(), list=["ryan", "vivian"], task=None)
-        with mock.patch.object(wyoming, "_read_voices", slow):
+    def test_describe_answers_at_once_with_the_endpoints_voices(self):
+        """Home Assistant gives up on "describe" after 1 second (Dominik 2026-10-15): the voices are the names stored
+        for the Sprachausgabe endpoint (Einstellungen → Endpunkte), never asked over the network; the Wyoming voice
+        comes first when the endpoint offers it."""
+        helpers.set_config(wyoming_voice="serena")
+        try:
             t = time.monotonic()
             info = run([("describe", {}, b"")])
             self.assertLess(time.monotonic() - t, 2.5)
+        finally:
+            helpers.set_config(wyoming_voice="")
         names = [v["name"] for v in info[0][1]["tts"][0]["voices"]]
-        self.assertIn("vivian", names)
-        wyoming._voices.update(at=None, list=[], task=None)
+        self.assertEqual(names, ["serena", "ryan"])
+        self.assertEqual(wyoming.voices({"voice": "nobody"})[0], "ryan")   # a name it does not offer: the default
 
     def test_shows_on_the_live_page(self):
         """Zustand → Live (Dominik 2026-10-10: everything that can be shown): Home Assistant's transcriptions and
@@ -152,7 +142,7 @@ class Wyoming(unittest.TestCase):
         admin = TestClient(panel.app)
         admin.post("/api/login", json={"password": "secret-admin"})
         cfg = admin.get("/api/config").json()
-        for bad in ({"wyoming": True, "wyoming_allow": ""}, {"wyoming_allow": "kein-host"}, {"wyoming_port": cfg["tts"]["port"]}):
+        for bad in ({"wyoming": True, "wyoming_allow": ""}, {"wyoming_allow": "kein-host"}, {"wyoming_port": cfg["panel"]["port"]}):
             c = json.loads(json.dumps(cfg))
             c["chat"].update(bad)
             self.assertEqual(admin.put("/api/config", json=c).status_code, 400, bad)

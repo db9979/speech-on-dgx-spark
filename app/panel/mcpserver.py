@@ -52,9 +52,9 @@ import guard
 import notaus
 import verbrauch
 import profiles
-from common import STATE, load_config, model_url, write_json
+from common import STATE, write_json
 import core
-from core import admin_code, api_headers, app_version, auth, browser_profile, confirm_code
+from core import admin_code, app_version, auth, browser_profile, confirm_code
 
 router = APIRouter()
 _lock = threading.Lock()
@@ -499,7 +499,7 @@ async def mcp_post(request: Request):
         if refused:
             return refused
     touch(c["id"])
-    info = {"name": "spark", "title": "Spark (Speech on DGX Spark)", "version": app_version()}
+    info = {"name": "spark", "title": "Spark (Speech)", "version": app_version()}
     if method == "initialize" and not new:
         want = params.get("protocolVersion")
         return _ok(rid, {"protocolVersion": want if want in LEGACY else LEGACY[0],
@@ -655,14 +655,10 @@ async def run(request, c, name, args):
 
 # ---------------------------------------------------------------- speech
 async def speech(name, args, uid):
-    import stufe
-    cfg = load_config()
-    low = stufe.headers("hinten")   # people talking to the Spark go first
-    if name == "voices":
-        async with httpx.AsyncClient(timeout=10) as cl:
-            v = (await cl.get(model_url("tts", "/v1/voices", cfg), headers=api_headers())).json()
-        names = [x for x in (v.get("voices") or []) if isinstance(x, str) and 0 < len(x) <= 64][:200] if isinstance(v, dict) else []
-        return _result(", ".join(names) or "Keine Stimmen gefunden.")
+    import endpunkte
+    import sprachweg
+    if name == "voices":   # the names the Sprachausgabe endpoint offers (Einstellungen → Endpunkte)
+        return _result(", ".join(endpunkte.stimmen()) or "Keine Stimmen gefunden.")
     if name == "transcribe":
         raw = args.get("audio")
         if not isinstance(raw, str) or len(raw) > MAX_AUDIO * 4 // 3 + 8:
@@ -675,12 +671,10 @@ async def speech(name, args, uid):
             raise ValueError("audio: leer oder größer als 10 MB")
         fmt = args.get("format") if args.get("format") in ("wav", "mp3", "ogg", "webm", "m4a", "flac") else "wav"
         lang = str(args.get("language") or "")
-        form = {"response_format": "json"}
-        if re.fullmatch(r"[A-Za-z]{2,12}", lang):
-            form["language"] = lang
-        async with httpx.AsyncClient(timeout=300) as cl:
-            r = await cl.post(model_url("asr", "/v1/audio/transcriptions", cfg),
-                              files={"file": ("audio." + fmt, data)}, data=form, headers=dict(api_headers(), **low))
+        form = sprachweg.asr_form(lang if re.fullmatch(r"[A-Za-z]{2,12}", lang) else "auto")
+        async with httpx.AsyncClient(timeout=300) as cl:   # people talking to the Spark go first (at the stand-in)
+            r = await cl.post(sprachweg.asr_url(), files={"file": ("audio." + fmt, data)}, data=form,
+                              headers=sprachweg.asr_kopf("hinten"))
         verbrauch.heard("MCP", r, uid)
         if r.status_code != 200:
             return _result(f"Die Spracherkennung hat abgelehnt (HTTP {r.status_code}).", True)
@@ -689,16 +683,13 @@ async def speech(name, args, uid):
     voice = str(args.get("voice") or profiles.voice_for(uid))
     if not re.fullmatch(r"[\w .\-]{0,64}", voice):
         raise ValueError("voice: nur Buchstaben, Ziffern, Leerzeichen, . _ -")
-    if voice and not profiles.voice_ok(uid, voice):
-        raise ValueError("voice: diese Stimme ist für dieses Profil nicht freigegeben")
     lang = "English" if str(args.get("language") or "").lower() in ("en", "english", "englisch") else "German"
-    body = {"input": text, "language": lang, "response_format": "mp3"}
-    if voice:
-        body["voice"] = voice
+    body = sprachweg.tts_body(text, voice=voice, fmt="mp3", sprache=lang)
+    if not body["input"]:
+        return _result("Nach dem Aufbereiten bleibt nichts zum Sprechen.", True)
     out = bytearray()
     async with httpx.AsyncClient(timeout=300) as cl:
-        async with cl.stream("POST", model_url("tts", "/v1/audio/speech", cfg), json=body,
-                             headers=dict(api_headers(), **low)) as r:
+        async with cl.stream("POST", sprachweg.tts_url(), json=body, headers=sprachweg.tts_kopf("hinten")) as r:
             if r.status_code != 200:
                 return _result(f"Die Sprachausgabe hat abgelehnt (HTTP {r.status_code}).", True)
             async for part in r.aiter_bytes():

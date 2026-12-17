@@ -2206,7 +2206,7 @@ class _HelperBase(Base):
             self.calls.append({"system": system, "user": user, "job": job, **kw})
             return self.answer
         import llm
-        self.patches = [unittest.mock.patch.object(llm, "complete", fake), unittest.mock.patch.object(llm, "own_tor", lambda c, cfg=None: True)]
+        self.patches = [unittest.mock.patch.object(llm, "complete", fake), unittest.mock.patch.object(llm, "eingerichtet", lambda art="llm": True)]
         for p in self.patches:
             p.start()
 
@@ -2247,12 +2247,12 @@ class Helper(_HelperBase):
         self.assertIn("fernzugang: hilfe_frage | keine sitzung | 0", j.getvalue())
         self.assertEqual(self.calls, [])
 
-    def test_only_the_own_model(self):
+    def test_only_with_a_language_model_endpoint(self):
         s = open_session(self.pair()["id"])
         import llm
-        with unittest.mock.patch.object(llm, "own_tor", lambda c, cfg=None: False), journal() as j:
+        with unittest.mock.patch.object(llm, "eingerichtet", lambda art="llm": False), journal() as j:
             self.assertEqual(self.ask(s.id, frage="Was läuft?").status_code, 409)
-        self.assertIn("fernzugang: hilfe_frage | fremdes modell | 0", j.getvalue())
+        self.assertIn("fernzugang: hilfe_frage | kein modell | 0", j.getvalue())
         self.assertEqual(self.calls, [])
 
     def test_question_with_context_as_data_and_nothing_logged(self):

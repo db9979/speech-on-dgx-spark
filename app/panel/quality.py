@@ -19,8 +19,6 @@ import httpx
 
 import live
 import llm
-import modelle
-import steuer
 import taten
 from common import STATE, load_config, no_think, write_json
 
@@ -308,7 +306,7 @@ async def _run_case(c, ccfg, headers, model, case):
 
 
 async def judge(ccfg, case, got):
-    """Einordnung im Qualitätstest (chat.systemone_quality): the LLM-Tor's /v1/systemone rates the answer, a second
+    """Einordnung im Qualitätstest (chat.systemone_quality): System One (systemone.py) rates the answer, a second
     opinion beside the fixed checks; it never passes or fails a case. {"passt": 0..2, "erfunden": 0..1} or None."""
     import features
     import systemone
@@ -407,47 +405,30 @@ def compare():
     return out
 
 
-# Mischbetrieb (V01.1.530, Dominik 2026-11-22: 0 / 39, every question „ConnectError“): the test checks only the own
-# language model, which is off then; a foreign service is not tested here
-MISCH = ("Mischbetrieb: das eigene Sprachmodell ist aus. Der Qualitätstest prüft es wieder, wenn der Mischbetrieb aus ist.",
-         "Mischbetrieb: the own language model is off. The quality test checks it again once Mischbetrieb is off.")
-FREMD_KEINER = ("Gerade antwortet kein fremder Modell-Dienst (Zustand → Modelle → Fremde Modell-Dienste).",
-                "No foreign model service answers right now (Status → Models → Foreign model services).")
 # a run in which no question reached the model (each one a connection error) is not a result: it stays out of the history
 WEG = (httpx.TransportError,)
 
 
-def fremd_jetzt(cfg=None):
-    """The foreign model service that answers the questions now (llm.fremd), or None: „Fremden Dienst prüfen“."""
-    cfg = load_config() if cfg is None else cfg
-    return llm.fremd(cfg.get("chat", {}))
+KEIN_MODELL = ("Es ist kein Sprachmodell eingerichtet (Einstellungen → Endpunkte).",
+               "No language model is set up (Settings → Endpoints).")
 
 
 async def run(reason="manual", sampling="eigen"):
-    """sampling "eigen" or "qwen": the own language model; "fremd" (V01.1.531, Dominik 2026-11-25 „3“): the foreign
-    service that answers now (Alzeo's running lane), with the same questions, never into the own model's history."""
+    """sampling "eigen" or "qwen": the Sprachmodell of Einstellungen → Endpunkte with the settings' sampling or with
+    Qwen's recommendation (only for this run)."""
     if _lock.locked():
         return last()
     async with _lock:
-        x = fremd_jetzt() if sampling == "fremd" else None
-        if sampling == "fremd" and x is None:
-            res = {"t": int(time.time()), "reason": reason, "error": FREMD_KEINER[0], "error_en": FREMD_KEINER[1],
+        if not llm.eingerichtet():
+            res = {"t": int(time.time()), "reason": reason, "error": KEIN_MODELL[0], "error_en": KEIN_MODELL[1],
                    "cases": [], "passed": 0, "total": 0}
-            _save(res)
-            print(f"quality: test ({reason}, fremd): kein dienst", flush=True)
-            return res
-        if x is None and steuer.mischbetrieb():   # the own language model is off on purpose: nothing to test, nothing in the history
-            res = {"t": int(time.time()), "reason": reason, "error": MISCH[0], "error_en": MISCH[1], "cases": [],
-                   "passed": 0, "total": 0}
             if reason == "manual":
                 _save(res)
-            print(f"quality: test ({reason}): mischbetrieb", flush=True)
+            print(f"quality: test ({reason}): kein modell", flush=True)
             return res
         cfg = load_config()
-        ccfg = llm.eigen(cfg.get("chat", {}))   # with the shipped defaults; the own model, never a foreign one
-        if x is not None:
-            ccfg = dict(cfg.get("chat", {}))   # llm.url/headers/model then go to the foreign service
-        elif sampling == "qwen":   # only for this run, never written to the settings
+        ccfg = dict(cfg.get("chat", {}))
+        if sampling == "qwen":   # only for this run, never written to the settings
             ccfg = dict(ccfg, **QWEN_SAMPLING)
         else:
             sampling = "eigen"
@@ -492,8 +473,6 @@ async def run(reason="manual", sampling="eigen"):
                 print(f"quality: test ({reason}): llm nicht erreichbar", flush=True)
                 return res
         res = {"t": int(time.time()), "reason": reason, "model": model, "seconds": round(time.time() - t0),
-               # the catalog model that answered (the served name is always the same, llm_tor): Probetag compares by it
-               "katalog": "" if x else (cfg.get("llm") or {}).get("modell", "") if (cfg.get("llm") or {}).get("enabled") else "",
                "temperature": float(ccfg.get("temperature", 0.3)),
                "tool_temperature": float(ccfg.get("tool_temperature", 0.1)), "cases": out,
                "sampling": sampling, "sampling_values": chat_sampling(ccfg),
@@ -503,10 +482,7 @@ async def run(reason="manual", sampling="eigen"):
             res["version"] = app_version()
         except Exception:
             pass
-        if x is not None:   # a foreign service: shown, never compared with the own model's runs (Probetag)
-            res["fremd"] = x["name"]
-        else:
-            _history(res)
+        _history(res)
         _save(res)
         print(f"quality: test ({reason}, {sampling}): {res['passed']}/{res['total']}", flush=True)
         live.mark("Qualitätstest", f"{res['passed']} von {res['total']} richtig, {res['seconds']} s")
@@ -530,7 +506,7 @@ PLAIN = [
      "never": r""},
     {"id": "plaudern-rat", "q": "Was kann ich gegen Schluckauf tun?", "must": r"wasser|atem|luft", "never": r""},
 ]
-HELFER_WAIT_S = 240   # the helper engine's start (llm_tor: 503 "loading"), asked again every HELFER_POLL_S
+HELFER_WAIT_S = 240   # a helper model the service still loads (503), asked again every HELFER_POLL_S
 HELFER_POLL_S = 5
 HELFER_GAIN_S = 1.0   # worth it only when the first word comes this much sooner (median) ...
 HELFER_WORSE = 1      # ... and at most this many questions fewer pass
@@ -543,31 +519,28 @@ def helfer_cases():
     return base + [dict(c, tools=[], hints=[], results={}, tool=None) for c in PLAIN]
 
 
-async def _helfer_case(c, ccfg, model, case):
+async def _helfer_case(c, ccfg, model, case, art="llm"):
     """One plain question to one model, streamed: first word, end, what is heard after the panel's checks."""
     msgs = [{"role": "system", "content": _system(ccfg, list(case["hints"]))}, {"role": "user", "content": case["q"]}]
     payload = {"model": model, "max_tokens": 300, "temperature": float(ccfg.get("temperature", 0.3)), "messages": msgs,
                "chat_template_kwargs": {"enable_thinking": False}, **chat_sampling(ccfg)}
-    first, end, raw = await llm.timed(c, ccfg, "Qualitätstest", payload)
+    first, end, raw = await llm.timed(c, ccfg, "Qualitätstest", payload, art=art)
     deeds = {"acts": [], "offered": set(), "looked": False, "ran": 0} if ccfg.get("action_check", True) else None
     answer, held = heard(raw, [m["content"] for m in msgs], False, deeds) if deeds else (raw, [])
     return {"first": None if first is None else round(first, 2), "seconds": round(end, 2), "answer": answer, "raw": raw,
             "held": held}
 
 
-async def _helfer_ready(c, ccfg):
-    """Seconds until the helper model answered (0: it was ready), or the reason it does not: "memory" (it does not fit
-    beside the language model), "aus" (no helper model on the model computer) or "fehler"."""
+async def _helfer_ready(c, ccfg, name):
+    """Seconds until the helper model answered (0: it was ready), or the reason it does not: "aus" (the endpoint
+    refuses the model) or "fehler". A 503 (the service still loads it) is asked again for HELFER_WAIT_S."""
     t0 = time.monotonic()
     while True:
         try:
-            await _helfer_case(c, ccfg, llm.HELFER, {"q": "Hallo", "hints": []})
+            await _helfer_case(c, ccfg, name, {"q": "Hallo", "hints": []}, art="helfer")
             return round(time.monotonic() - t0)
         except httpx.HTTPStatusError as e:
-            said = e.response.text
-            if e.response.status_code == 503 and "memory" in said:
-                return "memory"
-            if e.response.status_code != 503 or "loading" not in said:
+            if e.response.status_code != 503:
                 return "aus" if e.response.status_code in (400, 404) else "fehler"
         except httpx.HTTPError:
             return "fehler"
@@ -582,13 +555,6 @@ def _median(xs):
         return None
     m = len(xs) // 2
     return round(xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2, 2)
-
-
-def _need_gib(cfg, feld):
-    try:
-        return modelle.eintrag((cfg.get("llm") or {}).get(feld)).get("need_gib")
-    except Exception:
-        return None
 
 
 def helfer_verdict(res):
@@ -608,14 +574,10 @@ def helfer_verdict(res):
             "en": "Not worth it: faster, but the answers are clearly worse."}
 
 
-HELFER_ERR = {"memory": ("Das Hilfsmodell passt gerade nicht neben das Sprachmodell in den Speicher.",
-                         "The helper model does not fit beside the language model in memory right now."),
-              "aus": ("Auf dem Modell-Rechner ist kein Hilfsmodell eingerichtet.",
-                      "No helper model is set up on the model computer."),
+HELFER_ERR = {"aus": ("Es ist kein Hilfsmodell eingerichtet (Einstellungen → Endpunkte).",
+                      "No helper model is set up (Settings → Endpoints)."),
               "fehler": ("Das Hilfsmodell hat nicht geantwortet.", "The helper model did not answer."),
-              "llm": ("Das Sprachmodell ist nicht erreichbar.", "The language model is not reachable."),
-              "mischbetrieb": ("Mischbetrieb: das eigene Sprachmodell und das Hilfsmodell sind aus.",
-                               "Mischbetrieb: the own language model and the helper model are off.")}
+              "llm": ("Das Sprachmodell ist nicht erreichbar.", "The language model is not reachable.")}
 
 
 async def helfer_run(reason="manual"):
@@ -624,34 +586,36 @@ async def helfer_run(reason="manual"):
     if _lock.locked():
         return helfer_last()
     async with _lock:
+        import systemone
         cfg = load_config()
-        ccfg = llm.eigen(cfg.get("chat", {}))
+        ccfg = dict(cfg.get("chat", {}))
         todo = helfer_cases()
         t0 = time.time()
         _progress.update(done=0, total=len(todo), started=int(t0))
-        res = {"t": int(t0), "reason": reason, "cases": [],
-               "need_gib": {"main": _need_gib(cfg, "modell"), "helfer": _need_gib(cfg, "helfer_modell")}}
+        res = {"t": int(t0), "reason": reason, "cases": []}
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=5)) as c:
+            model = helfer = None
             try:
-                if steuer.mischbetrieb():
-                    model = None
-                    res["error"] = "mischbetrieb"
-                else:
-                    model = await llm.model(c, ccfg, llm.headers(ccfg))
+                model = await llm.model(c)
             except Exception:
-                model = None
                 res["error"] = "llm"
-            if model:
-                ready = await _helfer_ready(c, ccfg)
+            if model and not systemone.helfer_da():
+                res["error"] = "aus"
+            elif model:
+                try:
+                    helfer = await llm.model(c, art="helfer")
+                    ready = await _helfer_ready(c, ccfg, helfer)
+                except Exception:
+                    ready = "fehler"
                 if isinstance(ready, str):
                     res["error"] = ready
                 else:
                     res["load_s"] = ready
             for case in todo if "error" not in res else []:
                 row = {"id": case["id"], "q": case["q"]}
-                for side, name in (("main", model), ("helfer", llm.HELFER)):
+                for side, name, art in (("main", model, "llm"), ("helfer", helfer, "helfer")):
                     try:
-                        got = await _helfer_case(c, ccfg, name, case)
+                        got = await _helfer_case(c, ccfg, name, case, art=art)
                         why = _check(case, got["answer"], [], got["held"])
                     except Exception as e:
                         got = {"first": None, "seconds": None, "answer": "", "raw": "", "held": []}

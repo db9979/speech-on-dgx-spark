@@ -23,16 +23,15 @@ import unittest
 PANEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "panel")
 GRUND = ("aktiv", "anmeldehinweis", "arbeiter", "ausleiten", "beobachten", "dateien", "docrender", "dungeon_ablage", "dungeon_balance",
          "dungeon_bestiarium", "dungeon_einordnung", "dungeon_legenden", "dungeon_tabellen", "dungeon_tempo", "dungeon_vorlesen",
-         "embed_worker", "folien", "gespraech", "gespraechsthema", "gleichzeitig", "kalenderspiegel", "kalserie", "kontaktkarte", "kopplung", "fremdmodell", "latency", "modelleneu", "modellgenau", "pdftabellen", "probetag",
-         "quellenangabe", "rechenteile", "schwachstellen_stand", "schwer", "seitentext", "seitenvergleich", "signatur", "sse", "steckbrief", "steuer", "stoppwort", "stufen", "symbole", "taten",
+         "embed_worker", "folien", "gespraech", "gespraechsthema", "gleichzeitig", "kalenderspiegel", "kalserie", "kontaktkarte", "kopplung", "latency", "endpunkte", "monitor", "pdftabellen",          "quellenangabe", "rechenteile", "schwachstellen_stand", "schwer", "seitentext", "seitenvergleich", "signatur", "sse", "steckbrief", "sprachweg", "stoppwort", "stufen", "symbole", "taten", "tonteile",
          "technik_seiten", "technik_seiten_anfrage", "technik_seiten_daten", "technik_seiten_geraete",
          "technik_seiten_kern", "technik_seiten_modelle", "technik_seiten_netz", "technik_seiten_zugang", "telefon_ton",
          "undo", "vault", "verlaufkurz", "wege", "werkzeug_abdeckung", "werkzeuge")
 CHAT_KREIS = {"chat", "chat_modell", "chat_ton", "chat_tools", "chat_turn"}
 DUNGEON_KREIS = {"dungeon", "dungeon_auto", "dungeon_geschichten", "dungeon_gesicht"}
 MODUL_KREISE = (CHAT_KREIS, DUNGEON_KREIS)   # the cycles at module level on V01.1.395: they may only shrink
-LOKAL_MAX = 2903
-KNOTEN_ALT = ('ablauf', 'abschrift', 'account', 'ack', 'admin', 'aendern', 'agent', 'android', 'angriffsprobe', 'anrufe',
+LOKAL_MAX = 2848
+KNOTEN_ALT = ('ablauf', 'abschrift', 'account', 'ack', 'admin', 'aendern', 'agent', 'android', 'anrufe',
     'answercheck', 'antwortvorschlag', 'apns', 'appmerken', 'appupdate', 'auftragsplan', 'auslassen', 'auswertung',
     'backup', 'bedienen', 'befund', 'begleiter', 'berater', 'berater_katalog', 'bilder', 'calendars', 'chat',
     'chat_modell', 'chat_ton', 'chat_tools', 'chat_turn', 'chats', 'chatsec', 'coadmin', 'codeauftrag', 'contacts',
@@ -57,17 +56,17 @@ KNOTEN_ALT = ('ablauf', 'abschrift', 'account', 'ack', 'admin', 'aendern', 'agen
     'kalenderserver', 'kiwix', 'klaeren', 'klartext', 'kontaktserver', 'laufend', 'listendav', 'live', 'llm',
     'llmapi', 'logfilter', 'lokal', 'loopwacht', 'mail', 'mailansicht', 'mailcode', 'mailidle', 'mailregeln',
     'mailstil', 'mailvorrat', 'mappen', 'mcp', 'mcpserver', 'meinedaten', 'meinmcp', 'meldung', 'memtidy', 'messages',
-    'mfa', 'mitschreiblink', 'mitteilungen', 'modellseite', 'monitor', 'musik', 'nachsortieren', 'nas', 'nasablage',
+    'mfa', 'mitschreiblink', 'mitteilungen', 'musik', 'nachsortieren', 'nas', 'nasablage',
     'nashilfe', 'nasquelle', 'naszustand', 'netguard', 'netproxy', 'notaus', 'notbetrieb', 'offline', 'offsite',
     'onboard', 'openwebui', 'parcels', 'passkey', 'pebblewatch', 'postfach', 'praxistest', 'proactive', 'profiles',
     'pruefzugang', 'push', 'quality', 'quellen', 'recall', 'rechnen', 'rechnerblick', 'remarkable', 'rmaufgaben',
     'rmliste', 'rmpapier', 'rmplus', 'roles', 'room', 'roomfar', 'roomlive', 'rufen', 'rundlauf', 'saetze',
     'satzende', 'schirm', 'schreib', 'senden', 'siegel', 'sofort', 'sparkkalender', 'speakers', 'speicher', 'spkcode',
-    'spontanhilfe', 'spontansteuern', 'stille', 'stimmdesign', 'stufe', 'suchpruefung', 'system', 'systemone',
+    'spontanhilfe', 'spontansteuern', 'stille', 'stufe', 'suchpruefung', 'systemone',
     'systemupdates', 'tagebuch', 'tasks', 'technik', 'technik_knoten', 'telefon', 'telefon_anruf', 'telefon_ich',
-    'telegram', 'terminal', 'tidy', 'tipps', 'today', 'tonteile', 'tracelog', 'umziehen', 'update',
+    'telegram', 'terminal', 'tidy', 'tipps', 'today', 'tracelog', 'update',
     'verbrauch', 'verbund', 'verbundgruppe', 'verlauf', 'vorab', 'vorgaenge', 'vorrang', 'vorrat', 'vorwaermen',
-    'wachposten', 'wartung', 'watch', 'weather', 'weiche', 'weiche_unklar', 'werkstattseite', 'wiki', 'wissen',
+    'wachposten', 'wartung', 'watch', 'weather', 'weiche', 'weiche_unklar', 'wiki', 'wissen',
     'wissensbuch', 'wissensdoppelt', 'wissenskarte', 'wissensmessung', 'wyoming', 'ytquelle', 'zertpin', 'zustand_wz',
     'zustellung', 'zwischenruf')
 # Doors (Kritische Prüfung point 7): a module that takes many imports of the knot onto one way in. It sits in the knot

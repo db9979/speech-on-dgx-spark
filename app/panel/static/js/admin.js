@@ -17,35 +17,24 @@ const zSeen=()=>!!$('mon')&&$('mon').classList.contains('on')&&!document.hidden;
 function zPollNow(){for(const [f] of ZPOLL)f()}
 function zPoll(list){for(const [n,ms] of list){const f=window[n];if(typeof f!=='function')continue;ZPOLL.push([f,ms]);setInterval(()=>{if(zSeen())f()},ms)}
   if(zSeen())zPollNow()}
-// GPU-Taktgrenze (gputakt.py): what root set, from the GPU's status (on this computer or through the Wärter)
-function gpuGrenze(g){const x=g&&g.grenze;if(!x||x.wort==='aus')return '';return x.wort==='fehler'?t('Taktgrenze: Fehler','Clock cap: error'):t('höchstens ','at most ')+x.wort+' MHz'}
-async function gpuTakt(){const el=$('gputakt');if(!el)return;let g;try{g=(await (await api('/api/status')).json()).gpu}catch(e){return}
-  const x=g&&g.grenze,w=$('watch.gpu_takt')?$('watch.gpu_takt').value:'aus';
-  const jetzt=g?t('Jetzt: Takt ','Now: clock ')+fmt(g.clock,' MHz')+' · '+fmt(g.power,' W')+' · '+fmt(g.temp,' °C'):t('Keine GPU erreichbar.','No GPU reachable.');
-  const st=!g?'':!x?t('Noch nicht gesetzt (nach dem Speichern oder dem nächsten Start).','Not set yet (after saving or the next start).'):x.wort==='fehler'?t('Setzen ging nicht, siehe Zustand → Logs.','Setting it failed, see Status → Logs.'):x.wort==='aus'?t('Keine Grenze gesetzt.','No cap set.'):t('Gesetzt: höchstens ','Set: at most ')+x.wort+' MHz.';
-  setHtml(el,`<div class="note">${esc(st+(x&&x.wort!==w&&x.wort!=='fehler'?' '+t('Die Wahl wirkt nach dem Speichern.','The choice takes effect after saving.'):'')+' '+jetzt)}</div>`)}
-// GPU und letzter Stand: unter dem Namen im Kopf, im Seitenmenü nur als Titel von „Spark“ (Dominik 2026-11-17: Logo,
+// Zeit des letzten Stands: unter dem Namen im Kopf, im Seitenmenü nur als Titel von „Spark“ (Dominik 2026-11-17: Logo,
 // Spark, Käfer und Mikrofon in einer Zeile)
 function hdrSay(x){$('hdr').textContent=x;const h=document.querySelector('header h1');if(h)h.title=x}
 async function refresh(){const seen=$('mon')&&$('mon').classList.contains('on')&&!document.hidden;
   if(updBusy()||!seen&&Date.now()-REFRESH_AT<30e3)return;REFRESH_AT=Date.now();
   let s;try{s=await (await api('/api/status')).json()}catch(e){hdrSay(t('Panel nicht erreichbar','Panel not reachable'));return}
-  const g=s.gpu||{},sy=s.system,H=s.history;
-  hdrSay((g.name||t('keine GPU','no GPU'))+' · '+new Date(s.time*1000).toLocaleTimeString());
-  $('m-gpu').textContent=fmt(g.util,' %');$('m-mem').textContent=fmt(sy.mem_avail_gib,' GiB',1)+' / '+(sy.mem_total_gib??'–');
-  $('m-temp').textContent=fmt(g.temp,' °C')+' · '+fmt(g.power,' W')+(gpuGrenze(g)?' · '+gpuGrenze(g):'');$('m-cpu').textContent=fmt(sy.cpu,' %');
-  spark($('c-gpu'),H.map(x=>x.gpu),100);spark($('c-mem'),H.map(x=>x.avail),sy.mem_total_gib);spark($('c-temp'),H.map(x=>x.temp),100);spark($('c-cpu'),H.map(x=>x.cpu),100);
+  const sy=s.system,H=s.history;
+  hdrSay('Spark · '+new Date(s.time*1000).toLocaleTimeString());
+  $('m-mem').textContent=fmt(sy.mem_avail_gib,' GiB',1)+' / '+(sy.mem_total_gib??'–');
+  $('m-cpu').textContent=fmt(sy.cpu,' %');
+  spark($('c-mem'),H.map(x=>x.avail),sy.mem_total_gib);spark($('c-cpu'),H.map(x=>x.cpu),100);
   showAlerts(s.alerts);zustand(s);if(typeof loadSecGlance==='function')loadSecGlance();
-  setHtml($('memnote'),sy.mem_avail_gib!=null&&sy.mem_avail_gib<12&&!(s.alerts||[]).some(x=>x.kind==='memory')?`<div class="note">${t(`Nur noch ${fmt(sy.mem_avail_gib,' GiB',1)} frei. Unter ~8 GiB beendet DGX OS (earlyoom) Prozesse. Kleinere Modelle wählen oder einen Dienst stoppen.`,`Only ${fmt(sy.mem_avail_gib,' GiB',1)} free. Below ~8 GiB DGX OS (earlyoom) kills processes. Choose smaller models or stop a service.`)}</div>`:'');
-  setHtml($('svc'),Object.entries(s.services).map(([n,v])=>{const h=v.health||{};
-    const st=h.status?pill(h.status):'';const err=h.error?`<div class="err">${esc(h.error)}</div>`:(h.last_error?`<div class="err mut">${t('letzter Fehler','last error')}: ${esc(h.last_error.error)}</div>`:'');
-    return `<tr><td><b>${n.toUpperCase()}</b><div class="mut">:${v.port}</div></td><td>${pill(v.state)} ${st}${v.enabled?'':` <span class="pill">${t('deaktiviert','disabled')}</span>`}</td>
-    <td>${esc(h.model||'')}<div class="mut">${v.estimate_gib!=null?`${t('geschätzt','estimated')} ~${v.estimate_gib} GiB`:''}${h.load_seconds?` · ${t('geladen in','loaded in')} ${h.load_seconds}s`:''}</div>${err}</td>
-    <td>${h.requests??'–'}${h.failures?` <span class="err">(${h.failures} ${t('Fehler','errors')})</span>`:''}${h.busy?` <span class="pill warn">${t('arbeitet','busy')}</span>`:''}</td>
-    <td>${fmt(h.avg_latency_s,' s',2)}</td><td>${fmt(h.avg_ttfa_s??h.avg_ttft_s,' s',2)}${h.streams?`<div class="mut">${h.streams} Streams</div>`:''}</td><td>${fmt(h.avg_rtf,'',2)}</td><td>${fmt(h.torch_cuda_reserved_gb,' GB',1)}</td>
-    <td class="row">${btns(n,v.state)}</td></tr>`+(v.engines||[]).map(e=>`<tr><td class="mut" style="padding-left:20px">↳ ${e.name==='tts-design'?'VoiceDesign-Engine':'Engine'}<div>127.0.0.1:${e.port}</div></td><td>${pill(e.state)}</td>
-    <td>${esc(e.model)}<div class="mut">${e.kind}${e.estimate_gib!=null?` · ${t('reserviert','reserves')} ~${e.estimate_gib} GiB`:''}</div></td><td colspan=5></td><td class="row">${btns(e.name,e.state)}</td></tr>`).join('')}).join(''));
-  setHtml($('gp'),(g.processes||[]).map(p=>`<tr><td>${esc(p.pid)}</td><td>${esc(p.name)}</td><td>${p.mem_mib!=null?fmt(p.mem_mib/1024,' GiB',1):'–'}</td></tr>`).join('')||'<tr><td class="mut" colspan=3>–</td></tr>');
+  setHtml($('memnote'),'');
+  // the stand-ins of this computer (core.SERVICES), then every endpoint as Einstellungen → Endpunkte shows it (never a key)
+  const epw=x=>!x?'':x.weg?`<span class="pill bad">${t('weg','gone')}</span>`:x.ok===true?`<span class="pill ok">${t('antwortet','answers')}</span>`:x.ok===false?`<span class="pill warn">${t('keine Antwort','no answer')}</span>`:`<span class="pill">${t('noch nicht gesehen','not seen yet')}</span>`;
+  setHtml($('svc'),Object.entries(s.services||{}).map(([n,v])=>{const h=v.health||{};
+    return `<tr><td><b>${esc(n==='asr'?t('Notbetrieb Hören','Emergency listening'):t('Pi-Stimme','Pi voice'))}</b><div class="mut">${esc(v.unit||'')}</div></td><td>${pill(v.state)}${h.status?' '+pill(h.status):''}</td><td>${h.error?`<span class="err">${esc(h.error)}</span>`:''}</td><td class="row">${btns(n,v.state)}</td></tr>`}).join('')
+    +(s.endpunkte||[]).filter(r=>r.eingerichtet).map(r=>`<tr><td><b>${esc(t(r.name[0],r.name[1]))}</b><div class="mut">${t('Endpunkt','endpoint')}</div></td><td>${r.haupt?epw(r.haupt):`<span class="pill">${t('wie Sprachmodell','like the language model')}</span>`}</td><td>${r.haupt&&r.haupt.ms!=null?r.haupt.ms+' ms':''}${r.ersatz?` · ${t('Ersatz','stand-in')} ${epw(r.ersatz)}`:''}</td><td></td></tr>`).join(''));
 }
 
 // Zustand (design „Klar“, V01.0.146): one sentence on top (all fine / what is wrong) and "Braucht dich" with
@@ -90,9 +79,9 @@ function zustand(s){if(s)ZLAST=s;s=ZLAST;if(!s)return;
 window.zustand=zustand;
 // Zustand in plain words (plan „Bedienung gesamt“ C3, V01.0.286; tiles since the plan „Zustand-Übersicht“ 1): under
 // the sentence chips with version, last backup and last check; „Jetzt“ four tiles Zuhören, Sprechen, Sprachmodell,
-// Speicher (with the 8 GiB line below which DGX OS ends processes); „Heute“ tiles for answers, first sound, speakers
+// Speicher; „Heute“ tiles for answers, first sound, speakers
 // online and background work that waited for speech, each one a jump link to its place; the other cards below as
-// „Bereiche“ with an icon. The service table and GPU stay complete under "Technische Details". From
+// „Bereiche“ with an icon. The service table stays complete under "Technische Details". From
 // /api/status (admin.glance); the colours come from fixed rules there and here, never from the model.
 const zAgo=s=>{if(!s)return t('noch nie','never');const m=Math.round((Date.now()/1e3-s)/60);return m<1?t('gerade eben','just now'):m<90?(L==='en'?m+' min ago':'vor '+m+' Min.'):m<2880?(L==='en'?Math.round(m/60)+' h ago':'vor '+Math.round(m/60)+' Std.'):(L==='en'?Math.round(m/1440)+' days ago':'vor '+Math.round(m/1440)+' Tagen')};
 function zTech(id){const d=$('ztech');d.open=true;const el=id&&$(id);(el?el.closest('.card'):d).scrollIntoView({behavior:'smooth',block:'start'})}
@@ -118,33 +107,23 @@ function zDay(hrs,way){const b=zCard('acc','bars',t('Antworten pro Stunde','Answ
   const ax=document.createElement('span');ax.className='zax';
   for(const i of [0,6,12,18]){const e=document.createElement('span');e.textContent=hh(i)+(L==='en'?':00':' Uhr');ax.appendChild(e)}
   const e=document.createElement('span');e.textContent=t('jetzt','now');ax.appendChild(e);b.append(bars,ax);return b}
-function zSvc(v){if(!v)return['',t('nicht eingerichtet','not set up')];const h=v.health||{};
-  if(['failed','error'].includes(v.state)||h.error)return['bad',t('Fehler','Error')];
-  if(v.state==='active'||['ready','ok'].includes(h.status))return['ok',h.busy?t('arbeitet','working'):t('läuft','running')];
-  if(v.enabled===false)return['',t('ausgeschaltet','switched off')];
-  return v.state==='activating'?['warn',t('startet','starting')]:['inactive','deactivating'].includes(v.state)?['bad',t('aus','off')]:['warn',t('keine Antwort','no answer')]}
-function zCards(s){const box=$('zcards');if(!box)return;const g=s.glance||{},sv=s.services||{},sy=s.system||{};box.textContent='';
-  const short=m=>String(m||'').split('/').pop();
-  const a=sv.asr,ah=(a&&a.health)||{},[al,at]=zSvc(a);
-  box.appendChild(zCard(al,'ear',t('Zuhören','Listening'),at,'',[short(ah.model),ah.avg_latency_s!=null?t('Ø ','avg ')+fmt(ah.avg_latency_s,' s',1):''].filter(Boolean).join(' · '),()=>zTech('svc')));
-  const p=sv.tts,ph=(p&&p.health)||{},[pl,pt]=zSvc(p),ft=ph.avg_ttfa_s??ph.avg_ttft_s;
-  box.appendChild(zCard(pl,'spk',t('Sprechen','Speaking'),pt,'',[short(ph.model),ft!=null?t('erster Ton Ø ','first sound avg ')+fmt(ft,' s',1):''].filter(Boolean).join(' · '),()=>zTech('svc')));
-  const c=g.check||{},fd=g.fremd;
+function zCards(s){const box=$('zcards');if(!box)return;const g=s.glance||{},sy=s.system||{};box.textContent='';
+  // Zuhören and Sprechen: the endpoint of the kind (Einstellungen → Endpunkte), with its stand-in when the main one is gone
+  const EP=s.endpunkte||[],epWay=wayFirst(t('Einstellungen → Endpunkte','Settings → Endpoints'));
+  for(const [art,ic2,de,en] of [['asr','ear','Zuhören','Listening'],['tts','spk','Sprechen','Speaking']]){const r=EP.find(x=>x.art===art),h=r&&r.haupt,e=r&&r.ersatz;
+    const [lv,wd]=!r||!r.eingerichtet?['',t('nicht eingerichtet','not set up')]:h&&h.weg?(e&&e.ok?['warn',t('Ersatz antwortet','stand-in answers')]:['bad',t('weg','gone')]):h&&h.ok===true?['ok',t('antwortet','answers')]:h&&h.ok===false?['warn',t('keine Antwort','no answer')]:['',t('noch nicht gesehen','not seen yet')];
+    box.appendChild(zCard(lv,ic2,t(de,en),wd,'',[h&&h.modell,h&&h.ms!=null?h.ms+' ms':''].filter(Boolean).join(' · '),null,epWay))}
+  const c=g.check||{};
   // the chat answers through a foreign model service (admin.glance fremd): its last look, not the own model's old check
-  if(fd)box.appendChild(zCard(fd.ok===true?'ok':fd.ok===false?'bad':'','llm',t('Sprachmodell','Language model'),fd.ok===true?t('antwortet','answers'):fd.ok===false?t('antwortet nicht','does not answer'):t('noch nicht geprüft','not checked yet'),'',
-    [t('fremd: ','foreign: ')+fd.name+(fd.modell?' · '+fd.modell:''),fd.ms!=null?fd.ms+' ms':'',fd.t?t('geprüft ','checked ')+zAgo(fd.t):''].filter(Boolean).join(' · '),null,wayFirst(t('Zustand → Modelle','Status → Models'))));
-  else box.appendChild(zCard(c.llm===true?'ok':c.llm===false?'bad':'','llm',t('Sprachmodell','Language model'),c.llm===true?t('antwortet','answers'):c.llm===false?t('antwortet nicht','does not answer'):t('noch nicht geprüft','not checked yet'),'',
+  box.appendChild(zCard(c.llm===true?'ok':c.llm===false?'bad':'','llm',t('Sprachmodell','Language model'),c.llm===true?t('antwortet','answers'):c.llm===false?t('antwortet nicht','does not answer'):t('noch nicht geprüft','not checked yet'),'',
     c.time?t('geprüft ','checked ')+zAgo(c.time)+(c.seconds!=null?' · '+fmt(c.seconds,' s',1):''):t('Prüfen startet die Funktionsprüfung','Checks runs the function check'),()=>goSec('test')));
-  const free=sy.mem_avail_gib,tot=sy.mem_total_gib,ml=free==null?'':free<8?'bad':free<12?'warn':'ok';
-  const R=(s.rechner&&s.rechner.an&&s.rechner.liste)||[],rm=R.find(x=>x.id==='modell'),rp=R.find(x=>x.id==='panel'),rg=(rm&&rm.gpu)||{};
-  const mc=rm?zCard(zWorst(ml,rm.stufe),'mem',zRName(rm),free==null?'–':fmt(free,'',1),free==null?'':t(' GiB frei',' GiB free'),
-      ['GPU '+fmt(rg.util,' %'),fmt(rg.temp,' °C'),'CPU '+fmt(rm.cpu,' %')].join(' · '),zRGo)
-    :zCard(ml,'mem',t('Speicher','Memory'),free==null?'–':fmt(free,'',1),free==null?'':t(' GiB frei',' GiB free'),t('Grenze 8 GiB: darunter beendet DGX OS Prozesse','Limit 8 GiB: below it DGX OS ends processes'),()=>zTech('c-mem'));
-  if(free!=null&&tot){const bar=document.createElement('span');bar.className='zbar';const f=document.createElement('i');f.style.width=Math.max(2,Math.min(100,Math.round(100*free/tot)))+'%';
-    const line=document.createElement('em');line.style.left=Math.min(100,Math.round(100*8/tot))+'%';bar.append(f,line);mc.appendChild(bar)}
-  box.appendChild(mc);
+  const free=sy.mem_avail_gib,tot=sy.mem_total_gib,ml=free==null?'':free<1?'bad':free<2?'warn':'ok';
+  const R=(s.rechner&&s.rechner.an&&s.rechner.liste)||[],rp=R.find(x=>x.id==='panel');
+  const mc=zCard(ml,'mem',t('Speicher','Memory'),free==null?'–':fmt(free,'',1),free==null?'':t(' GiB frei',' GiB free'),'',()=>zTech('c-mem'));
+  if(free!=null&&tot){const bar=document.createElement('span');bar.className='zbar';const f=document.createElement('i');f.style.width=Math.max(2,Math.min(100,Math.round(100*free/tot)))+'%';bar.appendChild(f);mc.appendChild(bar)}
+  if(!rp)box.appendChild(mc);
   if(rp)box.appendChild(zRTile(rp));
-  box.classList.toggle('z5',!!rp);zRechner(R);zRund(s.rundlauf||{});zFern(s.fernzugang||{});
+  box.classList.toggle('z5',box.children.length===5);zRechner(R);zRund(s.rundlauf||{});zFern(s.fernzugang||{});
   const meta=$('zmeta');meta.textContent='';
   for(const x of [g.version,t('Sicherung ','Backup ')+zAgo(g.backup),c.time?t('Prüfung ','Check ')+zAgo(c.time):''].filter(Boolean)){const sp=document.createElement('span');sp.textContent=x;meta.appendChild(sp)}
   // „Heute“: each tile opens where its number comes from (way.js wayFirst): the requests, the own speakers, the logs
@@ -163,10 +142,9 @@ function zCards(s){const box=$('zcards');if(!box)return;const g=s.glance||{},sv=
     wayFirst(t('Ich → Lautsprecher','Me → Speakers'),t('Funktionen → Eigene Lautsprecher (ESP32)','Features → Own speakers (ESP32)'))));
   if(bg.held)tb.appendChild(zCard('acc2','pulse',t('Hintergrund','Background'),String(bg.held),t('× gewartet','× waited'),t('auf Sprache gewartet','waited for speech'),null,wayFirst(t('Zustand → Logs','Status → Logs'))));
   tb.hidden=$('ztodayh').hidden=false}
-// Zustand → Überblick → Rechner (rechnerblick.py, Dominik 2026-10-16): with the models on another computer both
-// computers side by side, a tile each in „Jetzt“ and a card each under „Rechner“ with curves of the last 20 minutes.
-// Level and warnings come from fixed rules in rechnerblick.py; a model computer that does not answer keeps its card,
-// red and with its last values greyed out. Numbers and fixed words only (no address, no process).
+// Zustand → Überblick → Rechner (rechnerblick.py, Dominik 2026-10-16): this computer
+// with a tile in „Jetzt“ and a card under „Rechner“ with curves of the last 20 minutes.
+// Level and warnings come from fixed rules in rechnerblick.py.
 // „Wer rechnet gerade“ (Dominik 2026-10-18 „1a 2a 3a 4b“): services by their share of the CPU (the panel with its parts),
 // the biggest in the tile, the strip of who worked most in the last 20 minutes; names (de/en) only from rechnerblick.py.
 // Since 2026-10-20 (Spiegel-Karten) the list stands still: rechnerblick.wer gives always the same lines in a fixed order
@@ -202,7 +180,7 @@ function zRWer(c){const W=c.wer||{},T=((c.kurven||{}).top||[]),f=zRFarben(c);
   w.append(h,st,lg);r.appendChild(w);return r}
 const ZR_STROM={ok:'ok','zu niedrig':t('Spannung zu niedrig','voltage too low'),'war niedrig':t('Spannung war niedrig','voltage was low'),
   nein:t('nie gedrosselt','never throttled'),jetzt:t('drosselt gerade','throttling now'),'war an':t('war gedrosselt','was throttled')};
-const zRRole=c=>c.id==='modell'?t('Modell-Rechner','Model computer'):t('Panel-Rechner','Panel computer');
+const zRRole=()=>t('Panel-Rechner','Panel computer');
 const zRName=c=>c.name?c.name+' · '+zRRole(c):zRRole(c);
 const zWorst=(...a)=>a.includes('bad')?'bad':a.includes('warn')?'warn':a.includes('ok')?'ok':'';
 const zRGo=()=>{const h=$('zrechnerh');if(h)h.scrollIntoView({behavior:'smooth',block:'start'})};
@@ -221,15 +199,14 @@ function zRTile(c){const bel=zUsed(c);
 // Wer rechnet gerade, Dienste. What a computer lacks shows „–“; a curve row keeps its curve even before two values.
 const ZR_ZEILEN=11;   // h2, the line below it and the nine rows: #zrechner's subgrid spans them (--zrz in app.css)
 function zRCard(c){const card=document.createElement('div');card.className='card zrcard';card.dataset.lvl=c.stufe;card.dataset.id=c.id;
-  const stale=c.id==='modell'&&!c.ok;card.classList.toggle('zrstale',stale);
+  const stale=false;
   const h=document.createElement('h2'),nm=document.createElement('span'),pl=document.createElement('span');nm.textContent=zRName(c);
   pl.className='pill '+(c.stufe||'');pl.textContent=stale?t('antwortet nicht','not answering')+(c.stumm_s!=null?t(' seit ',' for ')+zDur(c.stumm_s):''):c.stufe==='ok'?t('alles gut','all good'):c.stufe==='bad'?t('Fehler','Error'):t('Hinweis','Note');
-  h.append(nm,pl);if(c.id==='modell'&&typeof mgOpen==='function'){const go=document.createElement('button');go.type='button';go.className='b zrgenau';
-    go.textContent=t('Genauer','In detail');go.title=t('Zustand → Modell-Rechner genau','Status → Model computer in detail');go.onclick=e=>{e.stopPropagation();mgOpen()};h.appendChild(go)}
+  h.append(nm,pl);
   const meta=document.createElement('div');meta.className='mut zrmeta';
   meta.textContent=[c.geraet,c.system,c.laeuft_s!=null?t('läuft seit ','up ')+zDur(c.laeuft_s):'',c.version].filter(Boolean).join(' · ');card.append(h,meta);
   h.prepend(zRBild(c));
-  const K=c.kurven||{},hw=c.hinweise||[],g=c.gpu||{},modell=c.id==='modell';
+  const K=c.kurven||{},hw=c.hinweise||[];
   const row=(k,big,small,curve,max,lvl,cls)=>{const r=document.createElement('div');r.className='zrrow'+(cls?' '+cls:'');const tx=document.createElement('div');
     const kk=document.createElement('small');kk.textContent=k;const b=document.createElement('b');b.textContent=big;tx.append(kk,b);
     b.title=big;const sm=document.createElement('small');sm.textContent=small||'\u00a0';sm.title=small||'';tx.appendChild(sm);r.appendChild(tx);
@@ -238,20 +215,18 @@ function zRCard(c){const card=document.createElement('div');card.className='card
     card.appendChild(r)};
   row('CPU',fmt(c.cpu,' %'),[c.kerne?c.kerne+t(' Kerne',' cores'):'',c.last!=null?t('Last ','load ')+fmt(c.last,'',2):''].filter(Boolean).join(' · '),K.cpu||[],100);
   const bel=zUsed(c);
-  row(t('Speicher','Memory')+(modell?' · Unified Memory':''),c.ram_frei==null?'–':fmt(c.ram_frei,t(' GiB frei',' GiB free'),1),
+  row(t('Speicher','Memory'),c.ram_frei==null?'–':fmt(c.ram_frei,t(' GiB frei',' GiB free'),1),
     [c.ram_total!=null?t('von ','of ')+fmt(c.ram_total,' GiB',1):'',bel!=null?fmt(bel,t(' belegt',' used'),1):'',c.ram_cache!=null?t('Cache ','cache ')+fmt(c.ram_cache,'',1):'',
-     c.swap?t('Swap ','swap ')+fmt(c.swap,'',1):'',modell?t('Grenze 8 GiB','limit 8 GiB'):''].filter(Boolean).join(' · '),K.frei||[],c.ram_total);
-  if(modell)row('GPU',fmt(g.util,' %'),g.power!=null?fmt(g.power,' W'):'',K.gpu||[],100);
-  else row('GPU','–',t('keine GPU','no GPU'),null,null,'','zrna');
-  const tp=c.temp??g.temp;
-  row(t('Temperatur','Temperature'),fmt(tp,' °C'),(modell?[c.temp!=null&&g.temp!=null?'GPU '+fmt(g.temp,' °C'):'']
-    :[c.luefter==null?'':c.luefter?t('Lüfter an','fan on'):t('Lüfter aus','fan off'),c.temp_warn?t('Hinweis ab ','note from ')+c.temp_warn+' °C':'']).filter(Boolean).join(' · '),K.temp||[],100);
+     c.swap?t('Swap ','swap ')+fmt(c.swap,'',1):''].filter(Boolean).join(' · '),K.frei||[],c.ram_total);
+  row('GPU','–',t('keine GPU','no GPU'),null,null,'','zrna');
+  const tp=c.temp;
+  row(t('Temperatur','Temperature'),fmt(tp,' °C'),
+    [c.luefter==null?'':c.luefter?t('Lüfter an','fan on'):t('Lüfter aus','fan off'),c.temp_warn?t('Hinweis ab ','note from ')+c.temp_warn+' °C':''].filter(Boolean).join(' · '),K.temp||[],100);
   row(t('Platte','Disk'),fmt(c.platte_frei,t(' GB frei',' GB free')),c.platte_total!=null?t('von ','of ')+fmt(c.platte_total,' GB')+' · '+fmt(c.platte_pct,t(' % belegt',' % used')):'',
     null,null,c.platte_pct==null?'':hw.includes('platte_'+c.id)?'warn':'ok');
   row(t('Netz','Network'),!c.netz_mbit?'–':c.netz_mbit>=1000?fmt(c.netz_mbit/1000,' Gbit/s',c.netz_mbit%1000?1:0):fmt(c.netz_mbit,' Mbit/s'),
     `↓ ${fmt(c.netz_rx_mbs,' MB/s',1)} ↑ ${fmt(c.netz_tx_mbs,' MB/s',1)}`,K.netz||[],null);
-  if(modell)row(t('Sprachmodell','Language model'),c.llm||t('aus','off'),'',null,null,c.llm?'ok':'');
-  else{const hg=c.haenger||{},st=c.strom,bad=!!st&&(st.spannung==='zu niedrig'||st.drossel==='jetzt');   // the Hänge-Wächter (loopwacht.py) and the power
+  {const hg=c.haenger||{},st=c.strom,bad=!!st&&(st.spannung==='zu niedrig'||st.drossel==='jetzt');   // the Hänge-Wächter (loopwacht.py) and the power
     row(t('Panel hing','Panel stalled'),hg.jetzt_s?t('gerade ','now ')+hg.jetzt_s+' s':(hg.n||0)+t('-mal','×'),
       [hg.n?t('in 24 Std., längstens ','in 24 h, longest ')+hg.max_s+' s':t('in 24 Std. nie','never in 24 h'),
        st?t('Strom ','power ')+(bad?[ZR_STROM[st.spannung],ZR_STROM[st.drossel]].filter(x=>x&&x!=='ok').join(' · '):'ok'):''].filter(Boolean).join(' · '),
@@ -274,7 +249,7 @@ function zRechner(R){const box=$('zrechner'),h=$('zrechnerh');if(!box)return;box
 // The computer's picture (geraetebild.py): the panel's own drawing that fits the device, or the admin's own photo.
 // It sits in the card's head (no row of its own, the cards keep their ZR_ZEILEN places); a click opens it big with
 // „Eigenes Foto wählen“ and „Foto entfernen“. The photo is made small here before it is sent.
-const ZR_BILD=['gb10','pi','rechner'];
+const ZR_BILD=['pi','rechner'];
 const zRBildSrc=c=>{const b=c.bild||{};return b.eigen?`/api/admin/rechner/bild/${c.id}?t=${b.eigen}`:`/static/geraete/${ZR_BILD.includes(b.art)?b.art:'rechner'}.svg`};
 function zRBild(c){const b=document.createElement('button');b.type='button';b.className='zrbild';b.dataset.id=c.id;
   b.title=t('Bild des Rechners: groß ansehen, eigenes Foto wählen','Picture of the computer: view it big, choose an own photo');b.setAttribute('aria-label',b.title);
@@ -398,101 +373,48 @@ async function zDocs(){const box=$('zdocs');if(!box||document.hidden)return;let 
     r.append(sp,tx,b);L2.appendChild(r)}}
 let CFG=null;
 async function loadLangs(){const l=await (await api('/api/languages')).json();document.querySelectorAll('select.langs').forEach(s=>s.innerHTML=l.map(x=>`<option>${x}</option>`).join(''))}
-async function instrHint(sel){if(!CFG)try{CFG=await (await api('/api/config')).json()}catch{return}const m=(sel?$('tts.model').value:CFG.tts.model)||'';const small=/0\.6B/i.test(m);
-  document.querySelectorAll('.instrhint').forEach(e=>e.innerHTML=small?t('<b>Hinweis:</b> '+m.split('/').pop()+' wertet Anweisungen nicht aus (laut Qwen nur die 1.7B-Modelle). Für Stilsteuerung Qwen3-TTS-12Hz-1.7B-CustomVoice wählen; braucht etwa 2 bis 3 GiB mehr Speicher.','<b>Note:</b> '+m.split('/').pop()+' ignores instructions (per Qwen only the 1.7B models follow them). For style control choose Qwen3-TTS-12Hz-1.7B-CustomVoice; it needs about 2 to 3 GiB more memory.'):t('Beschreibung in normaler Sprache, z. B. Tonfall, Tempo, Emotion, Rolle. Deutsch oder Englisch.','Plain-language description, e.g. tone, pace, emotion, role. German or English.'))}
-// Standardstimme (V01.0.252): a list that fits the chosen model instead of free text. The running model names its voices;
-// a model only picked (not saved yet) offers the cloned recordings (Base) or Qwen's fixed speakers (CustomVoice);
-// VoiceDesign has no speakers. A saved name missing from the list stays as its own entry, so it is never lost.
-const QWEN_SPEAKERS=['aiden','dylan','eric','ono_anna','ryan','serena','sohee','uncle_fu','vivian'];
-const ttsKind=m=>/-Base$/i.test(m)?'base':/VoiceDesign/i.test(m)?'voice_design':'custom_voice';
-async function ttsVoiceOpts(){const sel=$('tts.default_voice');if(!sel||!CFG)return;const m=$('tts.model').value||'',kind=ttsKind(m);
-  const cur=sel.value||String(CFG.tts.default_voice||'');let vs=[];
-  try{if(m===CFG.tts.model)vs=(await (await api('/api/tts/voices')).json()).voices||[];
-    if(!vs.length&&kind==='base')vs=await (await api('/api/clone-voices')).json()}catch{}
-  if(!vs.length&&kind==='custom_voice')vs=QWEN_SPEAKERS;
-  if(kind==='voice_design')vs=[];
-  vs=[...new Set(vs.filter(x=>typeof x==='string'&&x))];
-  const hit=vs.find(x=>x.toLowerCase()===cur.toLowerCase());
-  sel.innerHTML=(cur&&!hit?`<option value="${esc(cur)}">${esc(cur)} ${esc(t('(nicht in der Liste)','(not in the list)'))}</option>`:'')+
-    vs.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')+(!cur&&!vs.length?`<option value="">${t('(keine)','(none)')}</option>`:'');
-  sel.value=hit||cur;sel.disabled=kind==='voice_design';
-  $('ttsvoicehint').textContent=kind==='voice_design'?t('VoiceDesign hat keine Sprecher; die Stimme kommt aus dem Sprechstil.','VoiceDesign has no speakers; the voice comes from the speaking style.')
-    :kind==='base'?(vs.length?t('Eine eigene Stimme aus „Stimmen“.','One of your own voices from "Voices".'):t('Noch keine eigenen Stimmen; unter „Stimmen“ anlegen.','No own voices yet; add them under "Voices".'))
-    :t('Einer der festen Sprecher des Modells.','One of the model\'s fixed speakers.')}
-$('tts.model').addEventListener('change',ttsVoiceOpts);
 async function loadCfg(){CFG=await (await api('/api/config')).json();
-  const vo=CFG.tts.backend==='vllm-omni';$('ttsbackend').textContent=CFG.tts.backend;
-  $('ttsbackendnote').textContent=vo?t('(gestreamte Ausgabe)','(streamed output)'):t('(ohne Streaming; umstellen mit sudo ./install.sh --tts-backend vllm-omni)','(no streaming; switch with sudo ./install.sh --tts-backend vllm-omni)');
-  $('enginecfg').style.display=vo?'block':'none';$('ttsdtype').style.display=vo?'none':'block';
-  const av=CFG.asr.backend==='vllm';$('asrbackend').textContent=CFG.asr.backend;
-  $('asrbackendnote').textContent=av?t('(viele Anfragen gleichzeitig, gestreamter Text)','(many concurrent requests, streamed text)'):t('(eine Anfrage nach der anderen; umstellen mit sudo ./install.sh --asr-backend vllm)','(one request at a time; switch with sudo ./install.sh --asr-backend vllm)');
-  $('asrengine').style.display=av?'block':'none';$('asrtf').style.display=av?'none':'block';
   for(const[sec,o]of Object.entries(CFG))for(const[k,v]of Object.entries(o)){const el=$(sec+'.'+k);if(!el)continue;
-    if(el.type==='checkbox')el.checked=v;else{if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value==v))el.add(new Option(v));el.value=Array.isArray(v)?v.join(', '):v}};instrHint();ttsVoiceOpts();try{kxChips()}catch{};
+    if(el.type==='checkbox')el.checked=v;else{if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value==v))el.add(new Option(v));el.value=Array.isArray(v)?v.join(', '):v}};try{kxChips()}catch{};
   await setReady();getDefaults=await renderSet($('chatdefaults'),{...SDEF,...(CFG.chat.defaults||{})},null);if(window.faceTiles)faceTiles($('pane-talk'));if(typeof presetMove==='function')presetMove();
-  asrRec();cfgDeps();if(typeof guidesCount==='function')guidesCount();if(typeof tgAdmin==='function')tgAdmin();visionLoad();satzendeLoad();bildTestLoad();musikModelLoad();dlLoad();if(typeof nzLoad==='function')nzLoad();if(typeof awAdminLoad==='function')awAdminLoad();if(typeof hsVoicesAdmin==='function')hsVoicesAdmin();if(typeof gehLoad==='function')gehLoad();if(typeof telLoad==='function')telLoad();if(typeof apnsAdmin==='function')apnsAdmin();if(typeof iupdAdmin==='function')iupdAdmin();if(typeof coadmAdmin==='function')coadmAdmin();if(typeof espAdmin==='function')espAdmin();if(typeof andAdmin==='function')andAdmin();if(typeof deskAdmin==='function')deskAdmin();if(typeof agentAdmin==='function')agentAdmin();if(typeof vbAdmin==='function')vbAdmin();document.querySelectorAll('.pane').forEach(p=>markDirty(p,false));document.querySelectorAll('.savemsg').forEach(m=>m.textContent='');glance();glanceLoad();llmModels()}
+  cfgDeps();if(typeof guidesCount==='function')guidesCount();if(typeof tgAdmin==='function')tgAdmin();visionLoad();satzendeLoad();bildTestLoad();dlLoad();if(typeof nzLoad==='function')nzLoad();if(typeof awAdminLoad==='function')awAdminLoad();if(typeof hsVoicesAdmin==='function')hsVoicesAdmin();if(typeof gehLoad==='function')gehLoad();if(typeof telLoad==='function')telLoad();if(typeof apnsAdmin==='function')apnsAdmin();if(typeof iupdAdmin==='function')iupdAdmin();if(typeof coadmAdmin==='function')coadmAdmin();if(typeof espAdmin==='function')espAdmin();if(typeof andAdmin==='function')andAdmin();if(typeof deskAdmin==='function')deskAdmin();if(typeof agentAdmin==='function')agentAdmin();if(typeof vbAdmin==='function')vbAdmin();document.querySelectorAll('.pane').forEach(p=>markDirty(p,false));document.querySelectorAll('.savemsg').forEach(m=>m.textContent='');glance();glanceLoad()}
 let getDefaults=null;
-// Sprachmodell (V01.0.292): a choice of the models the configured server reports (/api/admin/llm-models). The text
-// field chat.llm_model stays what is saved; the list only fills it. Without a list (server down, no address) or
-// with „Anderes eingeben …“ the text field shows, so a name can always be typed by hand.
-const LLM_OTHER=' other';  // a space never passes the server's name check
-async function llmModels(fresh){const sel=$('llmmodelsel'),inp=$('chat.llm_model'),hint=$('llmmodelhint');if(!sel)return;
-  let r;try{r=await (await api('/api/admin/llm-models'+(fresh?'?fresh=1':''))).json()}catch{r={models:[],error:t('Liste nicht abrufbar.','List not available.')}}
-  const ms=r.models||[],cur=inp.value.trim();
-  if(!ms.length){sel.hidden=true;inp.hidden=false;hint.textContent=(r.error||t('Der Server meldet keine Modelle.','The server reports no models.'))+' '+t('Leer = das erste, das der Server meldet.','Empty = the first one the server reports.');return}
-  const known=!cur||ms.includes(cur);
-  sel.innerHTML=`<option value="">${esc(t('Automatisch','Automatic')+' ('+ms[0]+')')}</option>`+ms.map(m=>`<option value="${esc(m)}">${esc(m)}</option>`).join('')+
-    (known?'':`<option value="${esc(cur)}">${esc(cur+' '+t('(meldet der Server nicht)','(not reported by the server)'))}</option>`)+`<option value="${LLM_OTHER}">${esc(t('Anderes eingeben …','Type another …'))}</option>`;
-  sel.value=cur;sel.hidden=false;inp.hidden=true;
-  hint.textContent=ms.length===1?t('Der Server meldet ein Modell.','The server reports one model.'):t(`Der Server meldet ${ms.length} Modelle.`,`The server reports ${ms.length} models.`)}
-$('llmmodelsel').addEventListener('change',()=>{const sel=$('llmmodelsel'),inp=$('chat.llm_model');
-  if(sel.value===LLM_OTHER){inp.hidden=false;inp.focus();return}inp.hidden=true;inp.value=sel.value});
-$('llmmodelre').onclick=()=>llmModels(true);
-// Parakeet has no model choice and no engine: hide those settings while it is chosen.
-function asrRec(){const qw=$('asr.recognizer').value!=='parakeet';$('asrqwen').style.display=qw?'':'none';
-  $('asrengine').style.display=qw&&CFG.asr.backend==='vllm'?'block':'none'}
-$('asr.recognizer').addEventListener('change',asrRec);
 // Configuration in sub-tabs; each one saves only its own fields (the server restarts only
 // the services whose settings changed).
 const cfgPane=p=>{document.querySelectorAll('#cfgnav button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));
   document.querySelectorAll('.pane').forEach(x=>x.classList.toggle('on',x.id==='pane-'+p));try{localStorage.setItem('cfgpane',p)}catch{}
-  if(p==='sysc'&&window.spcLoad){spcLoad();spkLoad()}};   // Spark-Clients and Spark koppeln: admin pages only, also after a jump link
+  if(p==='end'&&window.epLoad)epLoad()};
 // phones: the settings open as a list of pages; a tapped page fills the screen with "back" on top
-document.querySelectorAll('#cfgnav button').forEach(b=>b.onclick=()=>{cfgPane(b.dataset.p);if(b.dataset.p==='voices')loadClone();if(b.dataset.p==='upd'||b.dataset.p==='bak')loadSys();if(b.dataset.p==='upd')ghAdmin();if(b.dataset.p==='start'){glance();loadSecGlance(true)}if(b.dataset.p==='sysc'&&window.liveMons)liveMons();if(b.dataset.p==='sysc')gpuTakt();document.querySelector('.cfgwrap').classList.add('sub');window.scrollTo(0,0)});
+document.querySelectorAll('#cfgnav button').forEach(b=>b.onclick=()=>{cfgPane(b.dataset.p);if(b.dataset.p==='upd'||b.dataset.p==='bak')loadSys();if(b.dataset.p==='upd')ghAdmin();if(b.dataset.p==='start'){glance();loadSecGlance(true)}if(b.dataset.p==='sysc'&&window.liveMons)liveMons();document.querySelector('.cfgwrap').classList.add('sub');window.scrollTo(0,0)});
 $('cfgback').onclick=()=>{document.querySelector('.cfgwrap').classList.remove('sub');window.scrollTo(0,0)};
 // building blocks (V01.0.207): „Mehr“ unfolds the longer help right below its row; the password fields open on
-// „Ändern …“; the audio file for a new voice is picked with a normal button that shows the chosen name
+// „Ändern …“
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.mlink');if(!b)return;e.preventDefault();
   const host=b.closest('.setrow,.pintro'),m=host&&host.nextElementSibling;if(m&&m.classList.contains('more')){m.hidden=!m.hidden;b.textContent=m.hidden?t('Mehr','More'):t('Weniger','Less')}});
 $('pwopen').onclick=()=>{const x=$('pwbox');x.hidden=!x.hidden;if(!x.hidden)$('pwold').focus()};
-$('vfilebtn').onclick=()=>$('vfile').click();
-$('vfile').addEventListener('change',()=>{const f=$('vfile').files[0];$('vfilename').textContent=f?f.name:t('wav, mp3, m4a, …','wav, mp3, m4a, …')});
 try{const p=localStorage.getItem('cfgpane');if(p&&$('pane-'+p))cfgPane(p)}catch{}
 window.goCfg=p=>{if(p==='feat'){goSec('feat');return}goSec('cfg');const b=document.querySelector(`#cfgnav button[data-p="${p}"]`);if(b)b.click()};
 // „Auf einen Blick“ (V01.0.207): every settings page with its state in one line, on top what a switched-on feature
 // still needs. Phones show the same lines right in the settings menu. Built only from what the page already has
-// (the loaded settings, the status, the update check) plus the voice list, the backup list and the admin's second step.
+// (the loaded settings, the status, the update check) plus the backup list and the admin's second step.
 const GL={};
-const short=m=>String(m||'').split('/').pop();
 async function glanceLoad(){const get=async(u,f)=>{try{GL[f]=await (await api(u)).json()}catch{}};
   // the panel password's second step only with the panel password: an admin profile has its own under Ich → Sicherheit
-  await Promise.all([get('/api/clone-voices','voices'),get('/api/backups','bak'),typeof elevated==='function'&&elevated()?(GL.mfa=null):get('/api/mfa','mfa')]);glance()}
+  await Promise.all([get('/api/backups','bak'),typeof elevated==='function'&&elevated()?(GL.mfa=null):get('/api/mfa','mfa')]);glance()}
 function glanceText(p){const c=CFG||{},ch=c.chat||{},svc=((ZLAST||{}).services)||{},run=n=>svc[n]&&(svc[n].state==='active');
   const pill=(cls,txt)=>({cls,txt});
   if(p==='feat'){const it=[...document.querySelectorAll('#pane-feat .fitem')],on=it.filter(x=>{const s=$(x.dataset.sw);return s&&s.checked}).length,need=it.filter(featNeed).length;
     return {txt:t(`${on} von ${it.length} an`,`${on} of ${it.length} on`)+(need?t(` · ${need} brauchen dich`,` · ${need} need you`):''),pill:need?pill('warn',t('braucht dich','needs you')):null}}
   if(p==='talk'){const d=getDefaults?getDefaults():{};const f=$('chat.face');
     return {txt:[t('Freihändig ','Hands-free ')+(d.hands?t('an','on'):t('aus','off')),t('Antwortlänge ','Answer length ')+(($('set_chatdefaults_length')||{}).selectedOptions||[{text:d.length||'–'}])[0].text,f&&f.selectedOptions[0]?f.selectedOptions[0].text:''].filter(Boolean).join(' · ')}}
-  if(p==='ai'){let host='';try{host=new URL(ch.llm_url).host}catch{}
-    return {txt:(ch.llm_model||t('Modell automatisch','model automatic'))+(host?t(' auf ',' on ')+host:'')+t(' · Temperatur ',' · temperature ')+ch.temperature}}
-  if(p==='asr'){const a=c.asr||{};if(!a.enabled)return {txt:t('aus','off'),pill:pill('',t('aus','off'))};
-    return {txt:(a.recognizer==='parakeet'?'Parakeet':short(a.model))+t(' · Sprache ',' · language ')+a.default_language,pill:run('asr')?pill('ok',t('läuft','running')):null}}
-  if(p==='tts'){const a=c.tts||{};if(!a.enabled)return {txt:t('aus','off'),pill:pill('',t('aus','off'))};
-    return {txt:short(a.model).replace('Qwen3-TTS-12Hz-','')+t(' · Stimme ',' · voice ')+(a.default_voice||'–'),pill:run('tts')?pill('ok',t('läuft','running')):null}}
-  if(p==='voices'){const n=(GL.voices||[]).length;return {txt:GL.voices?(n?t(`${n} eigene Stimme${n>1?'n':''}`,`${n} own voice${n>1?'s':''}`):t('keine eigenen Stimmen','no own voices')):'…'}}
+  if(p==='ai')return {txt:t('Temperatur ','temperature ')+ch.temperature};
+  if(p==='end'){const E=(ZLAST||{}).endpunkte||[],n=E.filter(x=>x.eingerichtet).length,weg=E.filter(x=>x.haupt&&x.haupt.weg).length;
+    return {txt:t(`${n} von ${E.length} Arten eingerichtet`,`${n} of ${E.length} kinds set up`),pill:weg?pill('bad',t('weg','gone')):!n?pill('warn',t('braucht dich','needs you')):null}}
+  if(p==='asr')return {txt:t('Sprache ','language ')+((c.asr||{}).default_language||'–')};
+  if(p==='tts'){const a=c.tts||{};return {txt:t('Text bereinigen ','clean text ')+(a.clean_text?t('an','on'):t('aus','off'))}}
   if(p==='sec'){const m=GL.mfa;return {txt:(ch.public?t('Assistent ohne Passwort','assistant without password'):t('Assistent nur mit Anmeldung','assistant only after sign-in'))+(m?t(' · Zweiter Schritt ',' · second step ')+(m.on?t('an','on'):t('aus','off')):''),
     pill:m&&!m.on?pill('warn',t('Zweiter Schritt aus','second step off')):null}}
-  if(p==='sysc'){const m=c.memory||{},w=c.watch||{};return {txt:t('Speicherschutz ','Memory guard ')+(m.guard?t('an','on'):t('aus','off'))+t(' · Reserve ',' · reserve ')+m.reserve_gib+' GiB'+t(' · Wächter ',' · watchdog ')+(w.watchdog?t('an','on'):t('aus','off'))}}
+  if(p==='sysc'){const m=c.memory||{},w=c.watch||{};return {txt:t('Reserve ','reserve ')+m.reserve_gib+' GiB'+t(' · Wächter ',' · watchdog ')+(w.watchdog?t('an','on'):t('aus','off'))}}
   if(p==='bak'){const b=((GL.bak||{}).backups||[])[0];
     return {txt:b&&b.created?t('letzte Sicherung ','last backup ')+new Date(b.created*1000).toLocaleString([], {day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):GL.bak?t('noch keine Sicherung','no backup yet'):'…'}}
   if(p==='upd'){const u=window.UPD||{};const ready=u.behind&&u.behind!==0;
@@ -519,9 +441,6 @@ window.glance=glance;
 // Details of a feature show only while it is on (they sit right below its switch).
 function cfgDeps(){const on=id=>{const e=$(id);return !e||e.checked};
   document.querySelectorAll('#pane-cfg [data-show],[data-show]').forEach(x=>x.style.display=on(x.dataset.show)?'':'none');
-  // switches only for Spark teilen (the models on another computer, models.host not this one): hidden on the all-in-one
-  const h=String((CFG&&CFG.models&&CFG.models.host)||'127.0.0.1'),split=!/^(127\.|::1$|localhost$)/.test(h);
-  document.querySelectorAll('[data-teilen]').forEach(x=>x.style.display=split?'':'none');
 }
 ['chat.search','chat.speaker_id','chat.mail'].forEach(id=>$(id).addEventListener('change',cfgDeps));
 // every switch with details shows them at once when switched on (not only after saving)
@@ -587,11 +506,9 @@ $('asrgo').onclick=async()=>{const f=$('asrfile').files[0];if(!f)return;const fd
   $('asrmsg').textContent=t('läuft…','running…');$('asrout').style.display='none';
   try{const r=await (await api('/api/test/asr',{method:'POST',body:fd})).json();$('asrmsg').textContent=`${r.processing_s}s ${t('für','for')} ${fmt(r.duration,' s',1)} Audio`;
     $('asrout').textContent=`[${r.language||'auto'}] ${r.text}`;$('asrout').style.display='block'}catch(e){$('asrmsg').innerHTML=`<span class="err">${esc(e.message)}</span>`}};
-async function loadVoices(){const v=await (await api('/api/tts/voices')).json(),vs=v.voices||[];   // no list while the TTS loads
-  $('ttsvoice').innerHTML=vs.length?vs.map(x=>`<option>${esc(x)}</option>`).join(''):`<option value="">${t('(Standard)','(default)')}</option>`;
-  $('ttsvoice').disabled=v.model_kind==='voice_design'}
+async function loadVoices(){const r=((ZLAST||{}).endpunkte||[]).find(x=>x.art==='tts'),h=r&&(r.haupt||r.ersatz),vs=(h&&h.stimmen)||[];   // the voices the endpoint reported (Einstellungen → Endpunkte)
+  $('ttsvoice').innerHTML=`<option value="">${t('(Standard)','(default)')}</option>`+vs.map(x=>`<option>${esc(x)}</option>`).join('')}
 $('ttsgo').onclick=async()=>{const body={input:$('ttstext').value,voice:$('ttsvoice').value||null,language:$('ttslang').value,instruct:$('ttsinstr').value||null};
-  if($('ttstask').value)body.task_type=$('ttstask').value;
   $('ttsmsg').textContent=t('läuft…','running…');$('ttsgo').disabled=true;
   try{if($('ttsstream').checked)await ttsStream(body);else{
     const r=await api('/api/test/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -612,67 +529,6 @@ async function ttsStream(body){const t0=performance.now();const r=await api('/ap
       else if(d.type==='speech.audio.error')throw new Error(d.error&&d.error.message||t('Fehler im Stream','error in stream'))}}
   $('ttsmsg').textContent=`${t('erster Ton nach','first audio after')} ${first!=null?first.toFixed(2):'?'} s · ${(bytes/48000).toFixed(1)} s ${t('Audio in','audio in')} ${((performance.now()-t0)/1000).toFixed(2)} s`}
 
-async function loadClone(){const l=await (await api('/api/clone-voices')).json();
-  $('vlist').innerHTML=l.map(n=>`<tr><td>${esc(n)}</td><td style="text-align:right;white-space:nowrap"><button class="b" type="button" data-vprobe="${esc(n)}">${t('Probe sprechen','Speak a sample')}</button> <button class="b" type="button" data-vref="${esc(n)}">${t('Referenz anhören','Play reference')}</button> <button class="b" type="button" data-vexp="${esc(n)}">${t('Exportieren','Export')}</button> <button class="b" type="button" data-vdel="${esc(n)}">${t('Löschen','Delete')}</button></td></tr>`).join('')||`<tr><td class="mut">${t('Noch keine.','None yet.')}</td></tr>`;if(!l.length)$('vaddbox').open=true}
-// names travel in data attributes, never inside inline JavaScript
-$('vlist').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if(d.vprobe!=null)probeVoice(d.vprobe,b);else if(d.vref!=null)playRef(d.vref);
-  else if(d.vexp!=null)location.href='/api/clone-voices-export?names='+encodeURIComponent(d.vexp);else if(d.vdel!=null)delVoice(d.vdel)};
-$('vexpall').onclick=()=>{location.href='/api/clone-voices-export'};
-$('vimpbtn').onclick=()=>$('vimpfile').click();
-$('vimpfile').onchange=async()=>{const f=$('vimpfile').files[0];if(!f)return;$('vimpfile').value='';
-  const fd=new FormData();fd.append('file',f);fd.append('conflict',$('vimpconflict').value);$('vimpmsg').textContent=t('Importiere …','Importing …');
-  try{const r=await (await api('/api/clone-voices-import',{method:'POST',body:fd})).json();
-    const ok=r.voices.filter(v=>v.result==='imported'),sk=r.voices.filter(v=>v.result==='skipped');
-    $('vimpmsg').textContent=t('Importiert: ','Imported: ')+(ok.map(v=>v.as===v.name?v.name:`${v.name} → ${v.as}`).join(', ')||'–')+
-      (sk.length?' · '+t('übersprungen: ','skipped: ')+sk.map(v=>v.name).join(', '):'');loadClone()}
-  catch(e){$('vimpmsg').innerHTML=`<span class="err">${esc(e.message)}</span>`}};
-function playRef(n){const a=new Audio('/api/clone-voices/'+encodeURIComponent(n)+'.wav');a.play()}
-async function delVoice(n){if(!confirm(t(`Stimme ${n} löschen?`,`Delete voice ${n}?`)))return;await api('/api/clone-voices/'+encodeURIComponent(n),{method:'DELETE'});loadClone()}
-// One short sentence with exactly this voice, through the same admin test route as Zustand → Prüfen.
-// Cloned voices only sound like themselves with a Base model; otherwise the engine's answer says why.
-const PROBE={de:'Hallo, so klinge ich als Stimme des Spark.',en:'Hello, this is how I sound as the voice of the Spark.'};
-async function probeVoice(n,btn){const lang=$('vreadlang').value==='en'?'en':'de',msg=$('vprobemsg');btn.disabled=true;msg.textContent=t('Spreche …','Speaking …');
-  try{const r=await api('/api/test/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({input:PROBE[lang],voice:n,language:lang==='en'?'English':'German',instruct:null})});
-    const a=new Audio(URL.createObjectURL(await r.blob()));a.play();msg.textContent=''}
-  catch(e){msg.textContent=t('Probe ging nicht: ','Sample failed: ')+e.message+((CFG&&CFG.tts&&!/Base/.test(CFG.tts.model||''))?t(' (geklonte Stimmen brauchen ein Base-Modell unter Sprachausgabe)',' (cloned voices need a Base model under Speech output)'):'')}
-  btn.disabled=false}
-// Record the reference with the microphone: 24 kHz mono WAV, transcript filled in by the ASR.
-const vr={rec:null,stream:null,blob:null,iv:null};
-// The reading text sets the language the cloned voice speaks best, independent of the panel language.
-const READ_TEXT={de:'Guten Tag. Ich spreche diesen Text in ruhigem Ton und normalem Tempo, damit meine Stimme gut nachgebildet werden kann. Danach klingt die Sprachausgabe so wie ich.',en:'Hello. I am reading this text in a calm voice and at a normal pace, so that my voice can be reproduced well. After that, the speech output will sound like me.'};
-function setReadLang(l){$('vreadlang').value=l;$('vread').textContent=READ_TEXT[l];try{localStorage.setItem('vreadlang',l)}catch{}}
-{let l='de';try{l=localStorage.getItem('vreadlang')||'de'}catch{}setReadLang(READ_TEXT[l]?l:'de')}
-$('vreadlang').onchange=e=>setReadLang(e.target.value);
-$('vrec').onclick=async()=>{
-  if(vr.rec){vr.rec.stop();return}
-  if(!window.isSecureContext||!navigator.mediaDevices){const port=CFG&&CFG.panel&&CFG.panel.https_port,u=`https://${location.hostname}:${port||31443}/`;
-    $('vsecure').style.display='block';const a=document.querySelector('.vhttps');a.href=u;a.textContent=u;return}
-  try{vr.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true,channelCount:1}})}
-  catch(e){$('vmsg').innerHTML=`<span class="err">${esc(micError(e))}</span>`;return}
-  const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
-  const rec=new MediaRecorder(vr.stream,mime?{mimeType:mime}:{}),parts=[];vr.rec=rec;
-  const ctx=audioCtx(),src=ctx.createMediaStreamSource(vr.stream),an=ctx.createAnalyser();an.fftSize=1024;src.connect(an);const buf=new Float32Array(an.fftSize);
-  const t0=performance.now();let peak=0;
-  vr.iv=setInterval(()=>{an.getFloatTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v));peak=Math.max(peak,m);
-    $('vlevel').style.width=Math.min(100,m*140)+'%';const s=(performance.now()-t0)/1000;$('vtime').textContent=s.toFixed(1).replace('.',L==='en'?'.':',')+' s';
-    if(s>=20)rec.stop()},60);
-  rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
-  rec.onstop=async()=>{clearInterval(vr.iv);src.disconnect();vr.stream.getTracks().forEach(x=>x.stop());vr.rec=null;$('vlevel').style.width='0';
-    $('vrec').classList.remove('rec');$('vrec').textContent=t('Neu aufnehmen','Record again');
-    const secs=(performance.now()-t0)/1000;
-    try{vr.blob=await toWav(new Blob(parts,{type:rec.mimeType||'audio/webm'}),24000)}catch(e){$('vmsg').innerHTML=`<span class="err">${esc(e.message)}</span>`;return}
-    $('vplay').src=URL.createObjectURL(vr.blob);$('vplay').style.display='block';$('vfile').value='';$('vfilename').textContent='wav, mp3, m4a, …';
-    const warn=secs<4?t('Etwas kurz, 5–15 Sekunden klonen besser. ','A bit short, 5–15 seconds clone better. '):peak<0.08?t('Sehr leise, näher ans Mikrofon. ','Very quiet, move closer to the microphone. '):'';
-    $('vmsg').textContent=warn+t('Erkenne den gesprochenen Text …','Transcribing what you said …');
-    const fd=new FormData();fd.append('file',vr.blob,'ref.wav');fd.append('language',$('vreadlang').value==='en'?'English':'German');
-    try{const r=await (await api('/api/test/asr',{method:'POST',body:fd})).json();if((r.text||'').trim())$('vtext').value=r.text.trim();
-      $('vmsg').textContent=warn+t('Bitte das Transkript prüfen, dann „Hinzufügen“.','Check the transcript, then "Add".')}
-    catch(e){$('vtext').value=$('vtext').value||$('vread').textContent.trim();$('vmsg').textContent=warn+t('Spracherkennung nicht erreichbar, Vorlesetext als Transkript übernommen.','Speech recognition unavailable, used the reading text as transcript.')}};
-  rec.start();$('vrec').classList.add('rec');$('vrec').textContent=t('Aufnahme beenden','Stop recording');$('vmsg').textContent='';$('vplay').style.display='none';vr.blob=null};
-$('vfile').onchange=()=>{vr.blob=null;$('vplay').style.display='none'};
-$('vadd').onclick=async()=>{const f=vr.blob||$('vfile').files[0];if(!f||!$('vname').value){$('vmsg').textContent=t('Name und Aufnahme (oder Datei) fehlen.','Name and recording (or file) are missing.');return}const fd=new FormData();fd.append('name',$('vname').value);fd.append('text',$('vtext').value);fd.append('file',f,vr.blob?'ref.wav':f.name);
-  try{await api('/api/clone-voices',{method:'POST',body:fd});$('vmsg').textContent=t('Hinzugefügt.','Added.');loadClone()}catch(e){$('vmsg').innerHTML=`<span class="err">${esc(e.message)}</span>`}};
 
 const AUDIT={admin_login:t('Admin angemeldet','admin signed in'),admin_login_failed:t('Admin-Passwort falsch','wrong admin password'),
   admin_basic_failed:t('Admin-Passwort (Skript) falsch','wrong admin password (script)'),admin_password_failed:t('altes Passwort falsch','wrong current password'),
@@ -684,16 +540,10 @@ const AUDIT={admin_login:t('Admin angemeldet','admin signed in'),admin_login_fai
   invite_revoked:t('Einladung zurückgezogen','invitation withdrawn'),review_made:t('Prüfzugang erstellt','review access made'),review_used:t('iPhone mit Prüf-Code gekoppelt','iPhone paired with a review code'),review_deleted:t('Prüfzugang gelöscht','review access deleted'),handoff_login:t('Handy über QR-Code angemeldet','phone signed in by QR code'),
   backup:t('Sicherung','backup'),restore:t('Wiederherstellung','restore'),watchdog:t('Wächter','watchdog'),
   audit_chain_broken:t('Änderungsprotokoll nachträglich verändert','change log changed afterwards'),chain_break_ack:t('Bruch im Änderungsprotokoll als geprüft bestätigt','break in the change log confirmed as checked'),offsite_log_failed:t('Protokoll-Kopie nicht auf den NAS gekommen','log copy did not reach the NAS')};
-$('tts.model').addEventListener('change',()=>instrHint(true));
 
 
 function kv(rows){return rows.map(([k,v])=>`<tr><td class="mut" style="width:40%">${k}</td><td><code>${esc(v)}</code> <button class="b" style="padding:1px 6px;font-size:12px" ${onAttr('copyPrev')}>${t('kopieren','copy')}</button></td></tr>`).join('')}
-async function loadInt(){const [c,v]=await Promise.all([api('/api/config').then(r=>r.json()),api('/api/tts/voices').then(r=>r.json())]);   // side by side (seiten-laden.md)
-  const host=location.hostname,asr=`http://${host}:${c.asr.port}/v1`,tts=`http://${host}:${c.tts.port}/v1`,key=c.api.key||t('beliebig, z. B. sk-local','anything, e.g. sk-local');
-  const voice=c.tts.default_voice||((v.voices||[])[0]||'ryan');
-  $('int-ep').innerHTML=kv([[t('Spracherkennung (STT)','Speech recognition (STT)'),asr+'/audio/transcriptions'],[t('Sprachausgabe (TTS)','Speech output (TTS)'),tts+'/audio/speech'],[t('API-Schlüssel','API key'),c.api.key||t('(keiner gesetzt)','(none set)')]]);
-  $('int-owui-stt').innerHTML=kv([['Speech-to-Text Engine','OpenAI'],['API Base URL',asr],['API Key',key],['STT Model',c.asr.model]]);
-  $('int-owui-tts').innerHTML=kv([['Text-to-Speech Engine','OpenAI'],['API Base URL',tts],['API Key',key],['TTS Model',c.tts.model],['TTS Voice',voice],[t('Zusätzliche TTS-Parameter (JSON, optional)','Additional TTS parameters (JSON, optional)'),JSON.stringify({temperature:c.tts.temperature,top_p:c.tts.top_p,seed:c.tts.seed})],[t('Antwort aufteilen','Response splitting'),t('Absätze (Paragraphs)','Paragraphs')]]);
+async function loadInt(){const c=await (await api('/api/config')).json();const host=location.hostname;
   const panelUrl=`http://${host}:${(c.panel&&c.panel.port)||31080}`;
   // the download follows this page (B8): served over https, the link is https too (no blocked http link on an https page);
   // the address in the watch app stays plain http, the Pebble app does not trust the self-signed certificate
@@ -701,78 +551,14 @@ async function loadInt(){const [c,v]=await Promise.all([api('/api/config').then(
   $('int-pebble').innerHTML=kv([[t('Spark-Adresse in der Uhr-App','Spark address in the watch app'),panelUrl],[t('App-Datei','App file'),siriBase+'/pebble/speech-spark.pbw']]);
   $('int-pbw').href=siriBase+'/pebble/speech-spark.pbw';
   $('int-siri').innerHTML=kv([['URL',siriBase+'/api/siri/ask'],[t('Methode','Method'),'POST'],['Header','X-Speech-Device: sd_…'],[t('Haupttext (JSON)','Request body (JSON)'),'{"text": "…"}'],[t('Antwort','Answer'),'{"answer": "…"}']]);
-  $('int-voices').textContent=v.model_kind==='voice_design'?t('VoiceDesign-Modell: die Stimme wird über die Standard-Anweisung beschrieben.','VoiceDesign model: the voice is described by the default instruction.'):((v.voices||[]).join(', ')||t('(Dienst lädt noch)','(service still loading)'));
-  const auth=c.api.key?` \\\n  -H "Authorization: Bearer ${c.api.key}"`:'';
-  const hello=t('Hallo aus der Spark.','Hello from the Spark.'),lng=t('German','English'),code=t('de','en'),fn=t('hallo','hello');
-  const akey=c.api.key||'sk-local';
-  $('int-hermes').textContent=`stt:
-  enabled: true
-  provider: openai
-  language: ${code}
-  openai:
-    base_url: ${asr}
-    api_key: ${akey}
-    model: ${c.asr.model}
-tts:
-  provider: openai
-  openai:
-    base_url: ${tts}
-    api_key: ${akey}
-    model: ${c.tts.model}
-    voice: ${voice}`;
-  $('int-openclaw').textContent=`{
-  tts: {
-    auto: "inbound",
-    provider: "openai",
-    providers: {
-      openai: {
-        baseUrl: "${tts}",
-        apiKey: "${akey}",
-        model: "${c.tts.model}",
-        speakerVoice: "${voice}",
-        responseFormat: "mp3",
-      },
-    },
-  },
-  tools: {
-    media: {
-      models: [{
-        provider: "openai",
-        model: "${c.asr.model}",
-        baseUrl: "${asr}",
-        capabilities: ["audio"],
-      }],
-      audio: { enabled: true },
-    },
-  },
-}`;
-  $('int-curl').textContent=`# ${t('Text -> Sprache','Text -> speech')} (mp3)
-curl ${tts}/audio/speech${auth} \\
-  -H "Content-Type: application/json" \\
-  -d '{"model":"qwen3-tts","input":"${hello}","voice":"${voice}","language":"${lng}"}' -o ${fn}.mp3
-
-# ${t('Sprache -> Text','Speech -> text')}
-curl ${asr}/audio/transcriptions${auth} \\
-  -F file=@${fn}.mp3 -F language=${code}`;
-  $('int-py').textContent=`from openai import OpenAI
-
-tts = OpenAI(base_url="${tts}", api_key="${c.api.key||'sk-local'}")
-stt = OpenAI(base_url="${asr}", api_key="${c.api.key||'sk-local'}")
-
-with tts.audio.speech.with_streaming_response.create(
-        model="qwen3-tts", voice="${voice}", input="${hello}") as r:
-    r.stream_to_file("${fn}.mp3")
-
-with open("${fn}.mp3", "rb") as f:
-    print(stt.audio.transcriptions.create(model="qwen3-asr", file=f, language="${code}").text)`;}
+}
 $('adminout').onclick=async()=>{if(!confirm(t('Admin in allen Browsern abmelden, auch hier?','Log the admin out in every browser, this one too?')))return;
   try{await api('/api/logout-everywhere',{method:'POST'});location.reload()}catch(e){alert(e.message)}};
-$('genkey').onclick=()=>{const a=new Uint8Array(18);crypto.getRandomValues(a);$('api.key').value='sk-'+[...a].map(x=>x.toString(16).padStart(2,'0')).join('')};
 
 let updPoll=null;
 async function loadSys(check=false){let u;try{u=await (await api('/api/update'+(check?'?check=true':''))).json()}catch(e){$('updstate').innerHTML=`<span class="err">${esc(e.message)}</span>`;return}
   const i=u.installed||{},r=u.remote||{};
-  $('sysver').innerHTML=kvp([[t('Installiert','Installed'),i.short?`${i.short} · ${new Date(i.date).toLocaleString()}`:'–'],[t('Änderung','Change'),i.subject||'–'],['Engines',i.engine||'–'],[t('Quelle','Source'),i.remote||'–'],[t('Zuletzt geprüft','Last checked'),r.checked?new Date(r.checked*1000).toLocaleTimeString():'–']].concat(u.modell?[[t('Modell-Rechner','Model computer'),!u.modell.ok?t('nicht erreichbar','not reachable'):(u.modell.version||'–')+(u.modell.update?t(' · Update läuft',' · update running'):u.modell.gleich?t(' · gleiche Version',' · same version'):t(' · andere Version, das nächste Update gleicht an',' · other version, the next update evens it out'))]]:[]).concat(u.umzug?[[t('Nach dem Umzug','After the move'),t('Noch von Hand: im Router die Weiterleitung 31443 und für Anrufe die Ports von Funktionen → Chats → „Anrufe von unterwegs“ auf diesen Rechner; in Home Assistant Wyoming auf diesen Rechner (Funktionen → Home Assistant Assist); bei jedem Lautsprecher die neue Server-Adresse (Funktionen → Eigene Lautsprecher (ESP32)); den Reverse Proxy der Apps (iPhone, Android, Passkeys) auf diesen Rechner zeigen lassen und seine Adresse unter Einstellungen → Sicherheit → Reverse Proxy prüfen.','Still by hand: in the router the forward of 31443 and, for calls, the ports of Features → Chats → "Calls when away" to this computer; in Home Assistant Wyoming to this computer (Features → Home Assistant Assist); on every speaker the new server address (Features → Own speakers (ESP32)); point the reverse proxy of the apps (iPhone, Android, passkeys) to this computer and check its address under Settings → Security → Reverse proxy.')]]:[]));
+  $('sysver').innerHTML=kvp([[t('Installiert','Installed'),i.short?`${i.short} · ${new Date(i.date).toLocaleString()}`:'–'],[t('Änderung','Change'),i.subject||'–'],[t('Quelle','Source'),i.remote||'–'],[t('Zuletzt geprüft','Last checked'),r.checked?new Date(r.checked*1000).toLocaleTimeString():'–']]);
   updBadge(r);loadBak();
   const pv=u.previous;$('updprevrow').style.display=pv&&!u.running?'flex':'none';
   if(pv)$('updprevtxt').textContent=(pv.version||pv.short||'')+(pv.subject?' · '+pv.subject:'');
@@ -795,16 +581,6 @@ function updBanner(r){const on=ADMIN&&r&&r.behind&&r.behind!==0&&r.latest;let hi
   $('updbtext').textContent=t('Update verfügbar','Update available')+(r.version?': '+r.version:'')+(r.behind>0?t(` (${r.behind} Änderung${r.behind>1?'en':''})`,` (${r.behind} change${r.behind>1?'s':''})`):'');
   $('updbx').onclick=()=>{try{localStorage.setItem('updhide',r.latest)}catch{}$('updbanner').style.display='none'}}
 $('updbgo').onclick=()=>{$('updbanner').style.display='none';goSec('sys')};
-// „Sprachmodell wechselt“ on top of every page for the admin (Dominik 2026-10-18 „2a“): step and minutes while the
-// own language model switches, starts or is measured, a jump link to Zustand → Modelle; nothing otherwise
-async function llmBanner(){if(!ADMIN||document.hidden)return;let d=null;try{const r=await api('/api/admin/modelle/lage'+(L==='en'?'?lang=en':''));if(r.ok)d=await r.json()}catch{}
-  const x=d&&d.start,b=$('llmbanner');let txt='';
-  if(x&&!x.ende)txt=x.titel+' · '+t('Schritt ','step ')+x.n+t(' von ',' of ')+x.von+': '+x.schritt_name+(x.rest_min?t(' · noch etwa ',' · about ')+x.rest_min+t(' min',' min left'):'')+t(' · Antworten pausieren',' · answers pause');
-  else if(x&&x.ergebnis==='zurueck')txt=t('Modellwechsel zurückgenommen, das Modell davor läuft wieder','Model switch taken back, the model before runs again');
-  else if(d&&d.misst)txt=t('Eine Modell-Messung läuft, das Sprachmodell pausiert','A model measurement is running, the language model pauses');
-  b.style.display=txt?'flex':'none';$('llmbtext').textContent=txt}
-$('llmbgo').onclick=()=>wayGo('Zustand → Modelle');
-setInterval(llmBanner,15000);setTimeout(llmBanner,3000);
 function updBadge(r){window.UPD=r;updBanner(r);zustand();if(CFG)glance();const on=r&&r.behind&&r.behind!==0;$('updbadge').style.display=on?'inline-block':'none';
   document.querySelectorAll('.subbadge').forEach(x=>x.style.display=on?'inline-block':'none')}
 // "Jetzt prüfen": the button shows that it is working (asking GitHub takes a few seconds), then when it checked
@@ -812,22 +588,6 @@ $('updcheck').onclick=async()=>{const b=$('updcheck');if(b.disabled)return;b.dis
   $('updstate').innerHTML=`<span class="pill">${t('Prüfe auf GitHub …','Checking GitHub …')}</span>`;
   try{await loadSys(true)}finally{b.disabled=false;b.textContent=t('Jetzt prüfen','Check now')}
   if(!$('updstate').querySelector('.err'))$('updstate').insertAdjacentHTML('beforeend',` <span class="mut">${t('Geprüft um','Checked at')} ${esc(new Date().toLocaleTimeString())}</span>`)};
-let benchPoll=null;
-// how good each value is: levels and sentences come from bench.rate(), the page only shows them
-const BENCH_CLS={top:'ok',ok:'ok',warn:'warn',bad:'bad'};
-function benchRender(r){const box=$('benchrate');if(!r){box.innerHTML='';return}
-  const v=r.verdict||{},lvl=BENCH_CLS[v.level]||'warn';
-  box.innerHTML=`<div class="bverdict" data-lvl="${lvl}"><span class="bvicon">${lvl==='ok'?'✓':'!'}</span><div><b>${esc(v.title||'')}</b>${v.detail?`<div class="mut">${esc(v.detail)}</div>`:''}</div></div>`+
-    `<table class="brate"><tbody>${(r.groups||[]).map(g=>`<tr class="bgrp"><td colspan="4">${esc(g.name)}</td></tr>`+g.rows.map(x=>
-      `<tr><td>${esc(x.label)}</td><td class="bnum">${esc(x.value)}</td><td><span class="pill ${BENCH_CLS[x.level]||''}">${esc(x.word)}</span></td><td class="bwhy">${esc(x.why)}${x.before?` <span class="bprev">· ${t('letzte Messung','last run')} ${esc(x.before)}</span>`:''}</td></tr>`).join('')).join('')}</tbody></table>`}
-async function loadBench(){let b;try{b=await (await api('/api/bench')).json()}catch(e){$('benchmsg').innerHTML=`<span class="err">${esc(e.message)}</span>`;return}
-  $('benchgo').disabled=b.running;
-  $('benchmsg').textContent=b.running?t('läuft…','running…'):b.result?t('letzte Messung: ','last measurement: ')+new Date(b.result.time*1000).toLocaleString():'';
-  $('benchout').textContent=b.running?b.log.join('\n'):(b.report||t('(noch nicht gemessen)','(not measured yet)'));
-  if(b.running)$('benchraw').open=true;else if(benchPoll)$('benchraw').open=false;benchRender(b.running?null:b.rating);
-  if(b.running&&!benchPoll)benchPoll=setInterval(loadBench,2000);
-  if(!b.running&&benchPoll){clearInterval(benchPoll);benchPoll=null}}
-$('benchgo').onclick=async()=>{try{await api('/api/bench',{method:'POST'});loadBench()}catch(e){$('benchmsg').innerHTML=`<span class="err">${esc(e.message)}</span>`}};
 // speech first (vorrang.py): today's counters and the three-way test; the verdict comes from vorrang.verdict()
 let vrPoll=null;
 function vrRender(d){const s=d.today||{},r=d.result;
@@ -1241,7 +1001,7 @@ function hinwKnopf(){return [...document.querySelectorAll('[data-hinw]')].find(b
 document.addEventListener('click',e=>{const b=e.target.closest('[data-hinw]');if(b){hinweiseAuf(b);return}
   if(HINW_BTN&&!e.target.closest('#alerts'))hinweiseAuf(null,false)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&HINW_BTN)hinweiseAuf(null,false)});
-// A page with its own bar (Zustand → Werkstatt → Entwickeln → Terminal, Dominik 2026-11-04 „nimmt alles zu viel Platz
+// A page with its own bar (Zustand → Entwickeln → Terminal, Dominik 2026-11-04 „nimmt alles zu viel Platz
 // ein“): body.mitleiste hides the alerts, the code bar and the page head above it, and the bar carries both as small
 // pills (leisteSetzen with the pills' box): „Code 10 min“ and „2 Hinweise“ (red with a "bad" one). Their popover
 // (leistePop) shows the same rows (alertRow, „Ansehen“ jumps) and „Beenden“ of the code: one source for every page
@@ -1279,7 +1039,7 @@ async function satzendeLoad(){if(!$('satzendemsg'))return;try{const d=await (awa
   $('satzendemsg').textContent=!d.n?t('Noch keine Pause gemessen.','No pause measured yet.'):`${d.n} / ${d.rows} ${t('Pausen','pauses')}${d.measuring?'':' · '+t('Messung fertig','measurement done')} · `+
     `${t('mit Zahl','with a number')} ${d.rated} · ${t('Treffer','hits')} ${d.hits} · ${t('Fehlalarme','false alarms')} ${d.false} · ${t('gespart','saved')} ${d.saved_s} s`+(d.ms!=null?` · ${d.ms} ms`:'')}catch{}}
 async function visionLoad(){if(!$('visiongo'))return;try{visionShow((await (await api('/api/admin/vision-test')).json()).last)}catch{}}
-// Einordnung mit Wahrscheinlichkeit (systemone.py): one question of the switch through the LLM-Tor's /v1/systemone
+// Einordnung mit Wahrscheinlichkeit (systemone.py): one question of the switch through System One (logprobs of the language model endpoint)
 // the label mass (how much of the probability fell on any option) and the option orders the model was asked in
 function s1Extra(r){const m=typeof r.mass==='number'?' · '+t('Label-Masse','label mass')+' '+Math.round(r.mass*100)+' %':'';
   const o=r.orders===2?' · '+t('zwei Reihenfolgen an','two orders on'):r.orders===1?' · '+t('eine Reihenfolge (zwei Reihenfolgen aus)','one order (two orders off)'):'';return m+o}
@@ -1309,7 +1069,7 @@ if($('s1bench'))$('s1bench').onclick=async()=>{try{s1BenchShow(await (await api(
   catch(e){$('s1benchmsg').innerHTML=`<span class="err">${esc(e.message)}</span>`}};
 // Bilder malen (bilder.py): one sample picture, the service's measurements (load time, seconds, memory)
 function bildTestShow(d){const m=$('bildtestmsg');if(!m)return;const r=d&&d.last,h=d&&d.health||{};
-  const st={missing:t('Bildmodell nicht installiert (sudo ./install.sh --bild 4b-q8)','picture model not installed (sudo ./install.sh --bild 4b-q8)'),off_install:t('Bildmodell nicht installiert (sudo ./install.sh --bild 4b-q8)','picture model not installed (sudo ./install.sh --bild 4b-q8)'),
+  const st={missing:t('kein Bild-Endpunkt (Einstellungen → Endpunkte)','no picture endpoint (Settings → Endpoints)'),off_install:t('kein Bild-Endpunkt (Einstellungen → Endpunkte)','no picture endpoint (Settings → Endpoints)'),
     down:t('Bild-Dienst antwortet nicht','picture service does not answer'),off:t('entladen','unloaded'),starting:t('lädt','loading'),ready:t('geladen','loaded'),busy:t('malt','painting'),error:t('Fehler','error')}[h.status]||'';
   const num=(v,u)=>v==null?'':String(v).replace('.',L==='en'?'.':',')+' '+u;
   const parts=[h.name,st,h.load_s!=null&&t('Laden ','load ')+num(h.load_s,'s'),h.last_s!=null&&t('Bild ','picture ')+num(h.last_s,'s'),h.peak_gib!=null&&t('Speicher ','memory ')+num(h.peak_gib,'GB')].filter(Boolean);
@@ -1317,28 +1077,6 @@ function bildTestShow(d){const m=$('bildtestmsg');if(!m)return;const r=d&&d.last
 async function bildTestLoad(){if(!$('bildtestgo'))return;try{bildTestShow(await (await api('/api/admin/bild-test')).json())}catch{}}
 if($('bildtestgo'))$('bildtestgo').onclick=async()=>{$('bildtestgo').disabled=true;$('bildtestmsg').textContent=t('malt ein Probebild …','painting a sample …');
   try{bildTestShow(await (await api('/api/admin/bild-test',{method:'POST'})).json())}catch(e){$('bildtestmsg').textContent=e.message}$('bildtestgo').disabled=false};
-// Musik machen (musik.py): Musik testen measures every installed model with two fixed sample songs (seconds and
-// memory at the peak, both to listen to); Funktionen → Musik machen offers only the installed models
-function musikTestShow(d){const m=$('musiktestmsg'),box=$('musiktestrows');musikModelShow(d);if(!m||!box)return;const h=d&&d.health||{},r=d&&d.last;
-  const st={missing:t('Musikmodell nicht vollständig installiert (sudo ./install.sh --musik 2b)','music model not fully installed (sudo ./install.sh --musik 2b)'),off_install:t('Musikmodell nicht installiert (sudo ./install.sh --musik 2b)','music model not installed (sudo ./install.sh --musik 2b)'),
-    down:t('Musik-Dienst antwortet nicht','music service does not answer'),off:t('entladen','unloaded'),starting:t('lädt','loading'),ready:t('geladen','loaded'),busy:t('macht Musik','making music'),error:t('Fehler','error')}[h.status]||'';
-  const num=(v,u)=>v==null?'':String(v).replace('.',L==='en'?'.':',')+' '+u;
-  const why={missing:t('nicht installiert','not installed'),memory:t('zu wenig Speicher frei','too little memory free'),engine:t('Engine-Fehler','engine error'),zeit:t('Zeit abgelaufen','timed out'),dienst:t('Dienst antwortet nicht','service does not answer'),pause:t('Wartungspause','maintenance pause')};
-  const vn={};(d&&d.variants||[]).concat(d&&d.sft_test?[d.sft_test]:[]).forEach(([k,de,en])=>vn[k]=L==='en'?en:de);
-  const inst=(h.installed||[]).map(k=>vn[k]||k).join(', ');
-  m.textContent=[inst?t('installiert: ','installed: ')+inst:h.name,st,d&&d.run?t('misst … ','measuring … ')+(d.done||0)+'/'+(d.total||2):''].filter(Boolean).join(' · ');
-  const names={};(d&&d.tests||[]).forEach(x=>names[x.n]=L==='en'?x.name.en:x.name.de);
-  box.innerHTML=(r&&r.runs||[]).map(run=>`<div class="fh"><b>${esc(vn[run.variant]||run.variant)}</b></div>`+(run.tests||[]).map(x=>`<div class="fh">${x.ok?'✓':'✗'} ${esc(names[x.n]||String(x.n))}: `+(x.ok?esc([t('fertig in ','done in ')+num(x.seconds,'s'),t('Planen ','planning ')+num(x.lm_s,'s'),t('Klang ','sound ')+num(x.synth_s,'s'),t('Speicher ','memory ')+num(x.peak_gib,'GB')].join(' · '))+`<br><audio controls preload="none" src="/api/admin/musik-test/${encodeURIComponent(run.variant)}/${x.n}.mp3?t=${r.t}"></audio>`:esc(why[x.why]||x.why))+'</div>').join('')).join('')}
-// the model select of Funktionen → Musik machen: models that are not installed can not be picked
-function musikModelShow(d){const sel=$('music.model'),msg=$('musikmodelmsg');if(!sel||!d)return;const inst=(d.health||{}).installed;if(!Array.isArray(inst))return;
-  [...sel.options].forEach(o=>{if(o.value)o.disabled=!inst.includes(o.value)});
-  if(msg)msg.textContent=sel.value&&!inst.includes(sel.value)?t('Dieses Modell ist auf dem Modell-Rechner nicht installiert (sudo ./install.sh --musik '+sel.value+').','This model is not installed on the model computer (sudo ./install.sh --musik '+sel.value+').'):t('Wählbar sind die installierten Modelle; vergleichen mit Zustand → Prüfen → „Musik testen“.','The installed models can be picked; compare them with State → Checks → „Test music“.')}
-async function musikModelLoad(){if(!$('music.model'))return;try{musikModelShow(await (await api('/api/admin/musik-test')).json())}catch{}}
-let musikTimer=null;
-async function musikTestLoad(){clearTimeout(musikTimer);if(!$('musiktestgo'))return;try{const d=await (await api('/api/admin/musik-test')).json();musikTestShow(d);
-  $('musiktestgo').disabled=!!d.run;if(d.run)musikTimer=setTimeout(musikTestLoad,3000)}catch{}}
-if($('musiktestgo'))$('musiktestgo').onclick=async()=>{$('musiktestgo').disabled=true;
-  try{musikTestShow(await (await api('/api/admin/musik-test',{method:'POST'})).json());musikTimer=setTimeout(musikTestLoad,3000)}catch(e){$('musiktestmsg').textContent=e.message;$('musiktestgo').disabled=false}};
 if($('visiongo'))$('visiongo').onclick=async()=>{$('visiongo').disabled=true;$('visionmsg').textContent=t('prüft …','checking …');
   try{visionShow((await (await api('/api/admin/vision-test',{method:'POST'})).json()).last)}catch(e){$('visionmsg').innerHTML=`<span class="err">${esc(e.message)}</span>`}$('visiongo').disabled=false};
 

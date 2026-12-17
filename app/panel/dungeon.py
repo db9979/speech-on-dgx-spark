@@ -101,7 +101,6 @@ The endpoints are in dungeon_endpunkte.py (Prüfung 15.11., Punkt 10), with thei
     POST   /api/admin/dungeon/geschichte/akt      {plan, n, hinweis}: the model writes act n again
 """
 import asyncio
-import base64
 import copy
 import gzip
 import hashlib
@@ -117,7 +116,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-from fastapi import HTTPException, Response
+from fastapi import HTTPException
 from fastapi.responses import Response
 
 import dungeon_ablage as ablage
@@ -185,7 +184,7 @@ import guard
 import profiles
 import textnorm
 import tonteile
-from common import STATE, DayCounter, load_config, model_url, no_think, read_json, write_json
+from common import STATE, DayCounter, no_think, read_json, write_json
 from core import json_body, main_loop, spawn
 
 _me = sys.modules[__name__]   # dungeon_erzaehler reads the rounds through this module
@@ -197,9 +196,6 @@ FIGUREN = os.path.join(STATE, "dungeon-figuren.json")
 EIGENE = os.path.join(STATE, "dungeon-regeln.json")
 HELDEN = "dungeon-helden.json"
 TON_DIR = os.path.join(STATE, "dungeon-ton")
-KLON_DIR = os.path.join(STATE, "dungeon-klone")   # a character's voice as clone reference (<hash of its description>.wav/.txt)
-KLON_MAX = 200             # clone references kept (the longest unused go first)
-KLON_S = (3.0, 15.0)       # seconds a piece made with VoiceDesign needs to become its character's clone reference
 KAMPAGNEN = "dungeon-kampagnen.json"
 GESCHICHTEN = os.path.join(STATE, "dungeon-geschichten.json")
 BILD_DIR = os.path.join(STATE, "dungeon-bild")
@@ -229,10 +225,7 @@ GAESTE_MAX = 4            # heroes of guests a campaign keeps for the next chapt
 TON_ZUEGE = 3             # turns read aloud a round keeps
 TON_ZEICHEN = 1800        # characters of one turn read aloud
 SAGT_MAX = 200            # characters of one hero's spoken line (what stands in quotes in the action)
-KLANG = re.compile(r"[A-Za-zÄÖÜäöüß0-9 ,.\-]{3,80}")   # a hero's voice described in words (VoiceDesign), nothing else
-TTS_AUS = ("loading", "stopped", "error", "blocked")      # the VoiceDesign engine is not up: the fixed voice stands in
-STIMMEN_S = 600           # seconds the speech output's voice list is kept before it is asked again
-DESIGN_NEU_S = 30         # while VoiceDesign is not up: the catalog asks again after this many seconds (design_up)
+STIMMEN_S = 600           # seconds the speech output's voice list is kept before it is read again
 TON_BYTES = 32 * 1024 * 1024
 HOER_BYTES = 1024 * 1024  # one recording (16 kHz mono WAV: about 30 s)
 GESCHICHTEN_MAX = 30      # the admin's stories
@@ -260,8 +253,8 @@ GESCHLECHT = {"maennlich": (("männlich", "male"), ("männlich, nenne ihn er", "
               "weiblich": (("weiblich", "female"), ("weiblich, nenne sie sie", "female, call her she"), "a woman"),
               "divers": (("divers", "non-binary"), ("divers, nenne nur den Namen, nie er oder sie", "non-binary, call them they or by the name"),
                          "an androgynous person")}
-# the voices of the speech output's own speakers that sound female (Qwen3-TTS); every other one counts as male, divers takes all
-STIMMEN_W = ("serena", "vivian", "ono_anna", "sohee")
+# the voice names that sound female (OpenAI's and Qwen3-TTS's); every other one counts as male, divers takes all
+STIMMEN_W = ("serena", "vivian", "ono_anna", "sohee", "nova", "shimmer", "coral")
 
 
 def gender(x):
@@ -511,11 +504,12 @@ _speaking = set()         # rounds whose last turn is being read aloud right now
 _bilder_jobs = {}          # rid or "h:"+hid -> the heavy job's id of a picture on its way (memory: a restart forgets it)
 _sweep = [0.0]            # last look for portraits and covers nobody keeps (_bild_sweep)
 _tts = [None]             # one TTS job of the game at a time (asyncio.Lock, made in the loop)
-_stimmen = {"t": 0.0, "v": [], "design": False, "base": False, "laeuft": False}   # the speech output's voices a hero may take, whether it can make one from a description and whether its main model clones (Base) (STIMMEN_S)
+# the speech output's voices a hero may take (the names of the Sprachausgabe endpoint, STIMMEN_S)
+_stimmen = {"t": 0.0, "v": [], "laeuft": False}
 _day = DayCounter(zuege=0, beute=0, stufen=0, ausfall=0, ausfall_halt=0, verworfen=0, abgelehnt=0, runden=0, kapitel=0, vorgelesen=0, gehoert=0, akte=0,
                   vorschlaege=0, kaeufe=0, verkaeufe=0, maerkte=0, auto=0, gemalt=0, bild_weg=0, bild_aus=0, gemeldet=0,
                   wahrheit=0, zusammengefasst=0, nachgebessert=0, daumen_hoch=0, daumen_runter=0, tisch=0, werkzeug=0, kaputt=0, geworfen=0,
-                  kann_nicht=0, kraefte=0, verborgen=0, wortliste=0, vorlesen_fehler=0, vorlesen_ersatz=0, klone=0,
+                  kann_nicht=0, kraefte=0, verborgen=0, wortliste=0, vorlesen_fehler=0, vorlesen_ersatz=0,
                   zu_boden=0, gefallen=0, ohnmacht=0, aufgestanden=0, geholfen=0, kraft_wirkt=0, widerspruch=0,
                   begegnungen=0, kaempfe=0, treffer=0, daneben=0, besiegt=0, geflohen=0, dienste=0, legenden=0,
                   rand=0, held_geflohen=0, neu_gesperrt=0, geraet=0, rettungswurf=0, gnade=0, stabil=0, verschnauft=0, geschuetzt=0, getippt=0, gegeben=0, schaden_ohne_grund=0, probe_wert_fest=0, akt_ohne_wende=0, ziel_zu_frueh=0, beute_vorab=0, beute_ort=0,
@@ -1501,7 +1495,7 @@ def fix_hero(r, h):
         if isinstance(la, list) and len(la) == GRAD_MAX else full
     six(r, h)
     h["stimme"] = h["stimme"] if isinstance(h.get("stimme"), str) and _VOICE.fullmatch(h["stimme"]) else ""
-    h["klang"] = h["klang"] if isinstance(h.get("klang"), str) and KLANG.fullmatch(h["klang"]) else ""
+    h.pop("klang", None)          # a voice from a description is gone (V01.1.540): only named voices speak
     h["geschlecht"] = gender(h.get("geschlecht"))
     if h.get("bild_neu") is not True:
         h.pop("bild_neu", None)               # the gender changed: the portrait may be painted anew at this level
@@ -1999,7 +1993,7 @@ def hero_view(r, h, lang, full=True, welt="", zug=None):
                werte=[{"id": w["id"], "name": w["name"][li], "kurz": w["name"][li][:3].upper(), "wert": h["werte"].get(w["id"], 10),
                        "mod": mod(h["werte"].get(w["id"], 10)), "gesamt": total(r, h, w["id"]), "info": (w.get("info") or ["", ""])[li]}
                       for w in r["werte"]],
-               wert_max=WERT_MAX, stimme=h.get("stimme", ""), klang=h.get("klang", ""), bild_neu=h.get("bild") != h["stufe"] or bool(h.get("bild_neu")),
+               wert_max=WERT_MAX, stimme=h.get("stimme", ""), bild_neu=h.get("bild") != h["stufe"] or bool(h.get("bild_neu")),
                rk=kampf.rk(_me, r, h), an={k: worn_view(r, h, it, lang) if it else None for k, it in h["an"].items()},
                kg=load(r, h), trag=carry(h), belastet=burdened(r, h), rabatt=rabatt(r, h), tasche_max=TASCHE,
                tasche=[item_view(r, x, lang) for x in h["tasche"]],
@@ -2515,7 +2509,7 @@ def make_round(owner, b, lang, now=None, kampagne=None):
                             "plaetze": {pid: {"h": "", "uid": owner, "held": h, "made": now, "gast": False}}}
         rd = d["runden"][rid]
         dungeon_tiefe.neu(rd, b.get("tiefe"))           # Regeltiefe (Ausdünnen 1): the host's choice, else the standard
-        if not h.get("stimme") and not h.get("klang"):
+        if not h.get("stimme"):
             h["stimme"] = voice_for(r, rd, h)
         if kampagne:
             rd.update(kid=kampagne["kid"], kapitel=kampagne["kapitel"], vorher=kampagne["vorher"])
@@ -2527,10 +2521,7 @@ def make_round(owner, b, lang, now=None, kampagne=None):
         if plan:
             rd.update(plan=plan, akt=rd.get("akt", 0), akt_zug=1)
         if (kampagne or {}).get("stimmen"):
-            rd.update(copy.deepcopy(kampagne["stimmen"]))        # a campaign keeps its narrator and its NPCs' voices
-        else:                                                    # a new story: a narrator none of the owner's last rounds had
-            stimmen.pick(rd, [v.get("erzaehler") for v in sorted(d["runden"].values(), key=lambda v: v.get("made", 0))
-                              if v["owner"] == owner and v is not rd and v.get("erzaehler")])
+            rd.update(copy.deepcopy(kampagne["stimmen"]))        # a campaign keeps its NPCs' voices
         dungeon_karte.make(r, rd, start=((kampagne or {}).get("orte") or [""])[-1])   # the chapter goes on where the last one ended
         _log(rd, "system", text=["Die Runde beginnt. Schreibt, was eure Figuren tun.", "The round begins. Write what your characters do."])
         rd["dm"] = "prolog"                   # the Dungeon Master opens it first (run_prolog), the turn waits
@@ -2739,7 +2730,7 @@ def join(rid, pid, b, uid="", now=None, geraet=""):
             _day.bump("wortliste")
             raise NameError("wortliste")
         wach = sit_down(r, h)
-        if not h.get("stimme") and not h.get("klang"):
+        if not h.get("stimme"):
             h["stimme"] = voice_for(r, rd, h)
         rand = bool(rd.get("kampf"))
         if rand:                                   # during a fight: at the edge until it is over (Punkt 1)
@@ -5079,28 +5070,15 @@ def voices(r):
     return {k: (have.get(str(s.get(k) or "").lower(), "") if have else str(s.get(k) or "")) for k in STIMMEN}
 
 
-async def ask_tts(text, voice, klang="", ref=None):
-    """One part spoken by the Spark's speech output as 16-bit mono PCM; with klang a voice made from that description
-    (VoiceDesign) instead of a named one, with ref (data URL, words) the Base model clones that recording (tests
-    replace this). The one helper is tonteile.sprich (plan open-notebook 5.3), in the foreground as before."""
-    return await tonteile.sprich(text, voice, klang, ref=ref, frist=DM_S * 2, grenze=TON_BYTES)
+async def ask_tts(text, voice):
+    """One part spoken by the Spark's speech output as 16-bit mono PCM in a voice the Sprachausgabe endpoint offers
+    (tests replace this). The one helper is tonteile.sprich (plan open-notebook 5.3), in the foreground as before."""
+    return await tonteile.sprich(text, voice, frist=DM_S * 2, grenze=TON_BYTES)
 
 
-async def spoken(text, voice, klang, s, ref=None):
-    """ask_tts within s seconds; when the VoiceDesign engine is not up (loading, stopped, error, blocked), the same
-    text once more in the fixed voice, and VoiceDesign stays out until the next look at the speech output
-    (hero_voices, STIMMEN_S). (pcm, True when the fixed voice stood in)."""
-    if ref:
-        return await asyncio.wait_for(ask_tts(text, "", "", ref=ref), s), False
-    try:
-        return await asyncio.wait_for(ask_tts(text, voice, klang), s), False
-    except RuntimeError as e:
-        why = str(e).rpartition(" ")[2]
-        if not klang or not str(e).startswith("tts 503") or why not in TTS_AUS:
-            raise
-    _stimmen.update(design=False, t=time.time())
-    print(f"dungeon: stimmen | voicedesign {why} | feste stimme", flush=True)
-    return await asyncio.wait_for(ask_tts(text, voice, ""), s), True
+async def spoken(text, voice, s):
+    """ask_tts within s seconds."""
+    return await asyncio.wait_for(ask_tts(text, voice), s)
 
 
 def _pcm(b):
@@ -5144,18 +5122,17 @@ def hero_lines(r, rd, turn):
     out = []
     for e in rd["log"]:
         h = (rd["plaetze"].get(e.get("pid")) or {}).get("held") if e["art"] == "aktion" and e.get("n") == turn else None
-        line = says(e["text"]) if h and (h.get("stimme") or h.get("klang")) else ""
+        line = says(e["text"]) if h and h.get("stimme") else ""
         if line and not bad_words(r, rd, line):
-            out.append((h.get("stimme", ""), line, h.get("klang", "") if _stimmen["design"] else ""))
+            out.append((h["stimme"], line))
     return out
 
 
-def _npc_voice(r, rd, name, design, sex=""):
-    """(fixed voice, description) of an NPC: by its gender the NPC voice or the female one; with VoiceDesign its own.
-    sex sets the gender (maennlich, weiblich, offen) over the one its name would give (speak_parts: kept, pronoun or
-    offen)."""
+def _npc_voice(r, rd, name, sex=""):
+    """The fixed voice of an NPC: by its gender the NPC voice or the female one. sex sets the gender (maennlich,
+    weiblich, offen) over the one its name would give (speak_parts: kept, pronoun or offen)."""
     v = voices(r)
-    return (v["npc_w"] if rd and stimmen.weiblich(rd, name, sex) else v["npc"]), (stimmen.npc(rd, name, sex) if design else "")
+    return v["npc_w"] if rd and stimmen.weiblich(rd, name, sex) else v["npc"]
 
 
 def voice_for(r, rd, h):
@@ -5170,44 +5147,34 @@ def voice_for(r, rd, h):
 
 
 def speak_parts(r, story_text, npc, helden=(), rd=None):
-    """What a turn reads aloud: first what the heroes said in their own voices, then the narration in the narrator's
-    voice, every quote in it in the voice of who says it (vortrag.rede: an NPC, a hero, else the NPC voice, never the
-    narrator's, Punkt 17 of 2026-10-24), then each NPC line not already in the text (vortrag.in_text), without its name. With VoiceDesign the narrator is the
-    round's own with the scene's mood and every NPC has its own (dungeon_stimmen.py); without, the fixed voices of the
-    rules, NPCs by their gender."""
+    """What a turn reads aloud, as (voice, text): first what the heroes said in their own voices, then the narration in
+    the narrator's voice, every quote in it in the voice of who says it (vortrag.rede: an NPC, a hero, else the NPC
+    voice, never the narrator's, Punkt 17 of 2026-10-24), then each NPC line not already in the text
+    (vortrag.in_text), without its name. The fixed voices of the rules, NPCs by their gender."""
     v = voices(r)
-    design = bool(rd) and _stimmen["design"]
     heroes = {p["held"]["name"].lower(): p["held"] for _, p in seated(rd)} if rd else {}
     names = [n["name"] for n in npc] + list((rd or {}).get("npc_stimmen") or {}) + list(heroes)
     parts = list(helden)
-    weisen = 0
-    for wer, text, quoted, sex, um in vortrag.rede(story_text, names, lambda n: stimmen.sex(rd or {}, n)):
+    for wer, text, quoted, sex, _um in vortrag.rede(story_text, names, lambda n: stimmen.sex(rd or {}, n)):
         h = heroes.get(wer)
         if not quoted:
-            parts.append((v["erzaehler"], text, stimmen.narrator(rd) if design else ""))
-            continue
-        art = stimmen.weise(um) if design else ""          # how it is spoken: fixed words onto the speaker's description
-        if h and (h.get("stimme") or h.get("klang")):
-            fest, klang = h.get("stimme", "") or v["npc"], h.get("klang", "") if design else ""
+            parts.append((v["erzaehler"], text))
+        elif h and h.get("stimme"):
+            parts.append((h["stimme"], text))
         else:
             # the gender only from fixed traits: the NPC's kept one, else the pronoun after the quote (or the quote it
             # goes on), else none: the NPC voice as a person, never a guess by the name (Dominik 2026-10-25 „die stimme
             # war weiblich obwohl er genannt ist“)
             g = (stimmen.sex(rd or {}, wer) if wer else "") or sex or "offen"
-            fest, klang = _npc_voice(r, rd, wer or "?", design, g)
-        parts.append((fest, text, klang + ", " + art if klang and art else klang))
-        weisen += bool(klang and art)
-    if design:
-        print(f"dungeon: sprechweise | {weisen}", flush=True)
+            parts.append((_npc_voice(r, rd, wer or "?", g), text))
     for n in npc:                                # a line not in the text: in the NPC's voice, never with its name
         if not vortrag.in_text(n["sagt"], story_text):
-            fest, klang = _npc_voice(r, rd, n["name"], design)
-            parts.append((fest, n["sagt"], klang))
+            parts.append((_npc_voice(r, rd, n["name"]), n["sagt"]))
     out, n = [], 0
-    for voice, text, klang in parts:
+    for voice, text in parts:
         if n + len(text) > TON_ZEICHEN:
             break
-        out.append((voice, text, klang))
+        out.append((voice, text))
         n += len(text)
     return out
 
@@ -5215,78 +5182,16 @@ def speak_parts(r, story_text, npc, helden=(), rd=None):
 TEIL_S = 40               # seconds one piece read aloud may take
 
 
-async def _piece(text, voice, klang):
+async def _piece(text, voice):
     """One piece read aloud: the voice asked for, once more, then the speech output's own voice. (pcm, how) with how
-    "ok", "nochmal" or "ersatz"; None when even that failed (the piece is left out, the rest goes on).
-    With a Base model (Dominik 2026-10-24 „Beides, je nach Modell“) a character made from a description speaks as its
-    clone: its first piece made with VoiceDesign becomes the reference (klon_keep), every later one clones it, twice,
-    then VoiceDesign again; with CustomVoice nothing changes."""
-    ref = await asyncio.to_thread(klon_of, klang) if klang and _stimmen["base"] else None
-    tries = ([(ref, "ok"), (ref, "nochmal"), (None, "nochmal")] if ref else [(None, "ok"), (None, "nochmal")]) \
-        + ([("ersatz", "ersatz")] if voice or klang else [])
-    for r, how in tries:
-        v, k = ("", "") if r == "ersatz" else (voice, klang)
+    "ok", "nochmal" or "ersatz"; None when even that failed (the piece is left out, the rest goes on)."""
+    for v, how in [(voice, "ok"), (voice, "nochmal")] + ([("", "ersatz")] if voice else []):
         try:
-            pcm, statt = await spoken(text, v, k, TEIL_S, ref=r if isinstance(r, tuple) else None)
+            pcm = await spoken(text, v, TEIL_S)
         except Exception:
             continue
-        pcm = _pcm(pcm)
-        if klang and _stimmen["base"] and not ref and r is None and not statt:
-            await asyncio.to_thread(klon_keep, klang, pcm, text)
-        return pcm, "ersatz" if statt else how
+        return _pcm(pcm), how
     return None
-
-
-def _klon_file(klang):
-    return os.path.join(KLON_DIR, hashlib.sha256(klang.encode()).hexdigest()[:24])
-
-
-def klon_of(klang):
-    """The clone reference of the character with this description: (data URL of its WAV, the words in it), None before
-    its first piece; a use keeps it from being dropped first."""
-    f = _klon_file(klang)
-    try:
-        with open(f + ".wav", "rb") as x:
-            wav = x.read()
-        with open(f + ".txt", encoding="utf-8") as x:
-            words = x.read()
-        os.utime(f + ".wav")
-    except OSError:
-        return None
-    return "data:audio/wav;base64," + base64.b64encode(wav).decode(), words
-
-
-def klon_keep(klang, pcm, text):
-    """A piece made with VoiceDesign as its character's clone reference, when it is KLON_S long; at most KLON_MAX kept,
-    the longest unused go."""
-    import begleiter
-    s = len(pcm) / 48000                       # 16-bit mono at 24 kHz
-    if not KLON_S[0] <= s <= KLON_S[1] or not str(text).strip():
-        return False
-    os.makedirs(KLON_DIR, mode=0o700, exist_ok=True)
-    f = _klon_file(klang)
-    for ext, data in ((".txt", str(text).strip().encode()), (".wav", begleiter.wav_of(pcm))):
-        with open(f + ext + ".neu", "wb") as x:
-            x.write(data)
-        os.chmod(f + ext + ".neu", 0o600)
-        os.replace(f + ext + ".neu", f + ext)
-    alle = sorted((os.path.getmtime(os.path.join(KLON_DIR, n)), n[:-4]) for n in os.listdir(KLON_DIR) if n.endswith(".wav"))
-    for _, n in alle[:max(0, len(alle) - KLON_MAX)]:
-        for ext in (".wav", ".txt"):
-            try:
-                os.remove(os.path.join(KLON_DIR, n + ext))
-            except FileNotFoundError:
-                pass
-    _day.bump("klone")
-    print(f"dungeon: vorlesen | klon | neu | {round(s, 1)} s", flush=True)
-    return True
-
-
-def klone_count():
-    try:
-        return sum(1 for n in os.listdir(KLON_DIR) if n.endswith(".wav"))
-    except FileNotFoundError:
-        return 0
 
 
 def _ton_set(rid, **kw):
@@ -5321,8 +5226,8 @@ async def speak_turn(rid, n, parts):
     one piece at a time on the Spark (the TTS slows down with many at once); every piece a second try, then the fixed
     voice, else left out. Kept for the last TON_ZUEGE turns. Never raises; the clock goes on at the end.
     The reading counts as speech for the panel (vorrang.mark, before the first piece, at each one and at the end):
-    the speech output may run on the model computer, whose own mark the panel does not see, and the scene picture,
-    the music and all other background work would otherwise run on its GPU at the same time and slow every
+    the speech output runs behind an endpoint in the network, whose own mark the panel does not see, and the scene
+    picture, the music and all other background work would otherwise run there at the same time and slow every
     sentence (Dominik 2026-10-25 „erzähler macht nach jeden satz eine lange pause“)."""
     import begleiter
     import verbrauch
@@ -5336,13 +5241,13 @@ async def speak_turn(rid, n, parts):
         if wartung.paused("tts"):
             why = "pause"
             return
-        pieces = [(voice, x, klang) for i, (voice, text, klang) in enumerate(parts) for x in vortrag.saetze(text, first=i == 0)]
+        pieces = [(voice, x) for i, (voice, text) in enumerate(parts) for x in vortrag.saetze(text, first=i == 0)]
         await asyncio.to_thread(_ton_set, rid, n=n)
-        for voice, text, klang in pieces:
+        for voice, text in pieces:
             t1 = time.perf_counter()
             async with _tts_lock():
                 vorrang.mark()
-                got = await _piece(text, voice, klang)
+                got = await _piece(text, voice)
             vorrang.mark()
             ms = round((time.perf_counter() - t1) * 1000)
             if not got:
@@ -5388,56 +5293,30 @@ async def speak_turn(rid, n, parts):
 
 
 async def hero_voices():
-    """The voices a hero may take: the speech output's list, asked at most every STIMMEN_S (in the background, a
-    seat never waits for it)."""
+    """The voices a hero may take: the names the Sprachausgabe endpoint offers (Einstellungen → Endpunkte), read at
+    most every STIMMEN_S."""
     if _stimmen["laeuft"] or time.time() - _stimmen["t"] < STIMMEN_S:
         return
-    _stimmen["laeuft"] = True
-    try:
-        import admin
-        v = await admin.tts_voices()
-        _stimmen["v"] = [x for x in v.get("voices") or [] if isinstance(x, str) and x and _VOICE.fullmatch(x)][:60]
-        _stimmen["design"] = v.get("voicedesign") is True
-        _stimmen["base"] = v.get("model_kind") == "base"
-    except Exception:
-        pass
-    finally:
-        _stimmen.update(t=time.time(), laeuft=False)
-
-
-async def design_up():
-    """Whether voices from a description (VoiceDesign) run, for the catalog of people and its sample (Dominik
-    2026-10-27 „stimmprobe nahm bei jedem charakter das standard model“): while not, the speech output is asked again
-    after DESIGN_NEU_S, not only after STIMMEN_S and only from a round's view."""
-    if not _stimmen["design"] and time.time() - _stimmen["t"] >= DESIGN_NEU_S:
-        _stimmen["t"] = 0.0
-        await hero_voices()
-    return _stimmen["design"]
+    import endpunkte
+    _stimmen["v"] = [x for x in endpunkte.stimmen() if isinstance(x, str) and x and _VOICE.fullmatch(x)][:60]
+    _stimmen["t"] = time.time()
 
 
 PROBE = ("Ich bin bereit. Wohin führt uns der Weg?", "I am ready. Where does the road lead us?")
 
 
-async def probe(voice, lang, klang="", fest=""):
-    """A short fixed sentence in one of the heroes' voices (or one made from klang), as (WAV, True when the fixed
-    voice stood in for klang); kept per voice so trying it again costs nothing. fest: the voice for klang while
-    VoiceDesign is not up (the narrator's of the rules; else the speech output's own)."""
-    if klang and not KLANG.fullmatch(klang) or not klang and voice not in _stimmen["v"]:
+async def probe(voice, lang):
+    """A short fixed sentence in one of the heroes' voices, as WAV; kept per voice so trying it again costs nothing."""
+    if voice not in _stimmen["v"]:
         raise ValueError("stimme")
-    ersatz = bool(klang) and not _stimmen["design"]
-    if ersatz:
-        voice, klang = fest, ""
     li = 1 if lang == "en" else 0
-    f = os.path.join(TON_DIR, "probe-" + hashlib.sha256(f"{voice}|{klang}|{li}".encode()).hexdigest()[:16] + ".wav")
+    f = os.path.join(TON_DIR, "probe-" + hashlib.sha256(f"{voice}|{li}".encode()).hexdigest()[:16] + ".wav")
     if os.path.exists(f):
         with open(f, "rb") as x:
-            return x.read(), ersatz
+            return x.read()
     import begleiter
     async with _tts_lock():
-        pcm, statt = await spoken(PROBE[li], fest if klang else voice, klang, DM_S)
-        wav = begleiter.wav_of(_pcm(pcm))
-    if statt:
-        return wav, True       # never kept under the described voice
+        wav = begleiter.wav_of(_pcm(await spoken(PROBE[li], voice, DM_S)))
 
     def keep():
         os.makedirs(TON_DIR, mode=0o700, exist_ok=True)
@@ -5447,15 +5326,12 @@ async def probe(voice, lang, klang="", fest=""):
         os.replace(f + ".neu", f)
     await asyncio.to_thread(keep)
     print("dungeon: stimmprobe | neu", flush=True)
-    return wav, ersatz
+    return wav
 
 
-def _probe_out(wav, ersatz):
-    """The sample as WAV; X-Stimme: fest when the fixed voice stood in for a described one (the seat says so)."""
-    h = {"Cache-Control": "no-store"}
-    if ersatz:
-        h["X-Stimme"] = "fest"
-    return Response(wav, media_type="audio/wav", headers=h)
+def _probe_out(wav):
+    """The sample as WAV."""
+    return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 def _tts_lock():
@@ -5518,11 +5394,10 @@ async def ask_asr(wav, lang, prompt=""):
     """Text of a recording through the Spark's speech recognition (tests replace this); prompt: names to expect."""
     import httpx
     import verbrauch
-    from core import api_headers
-    cfg = load_config()
+    import sprachweg
     async with httpx.AsyncClient(timeout=httpx.Timeout(DM_S, connect=5)) as c:
-        r = await c.post(model_url("asr", "/v1/audio/transcriptions", cfg), files={"file": ("aktion.wav", wav)},
-                         data={"language": lang, "response_format": "json", **({"prompt": prompt} if prompt else {})}, headers=api_headers())
+        r = await c.post(sprachweg.asr_url(), files={"file": ("aktion.wav", wav)}, data=sprachweg.asr_form(lang, prompt),
+                         headers=sprachweg.asr_kopf())
     verbrauch.heard("Dungeon-Master", r)
     r.raise_for_status()
     return str(r.json().get("text", ""))
@@ -6160,8 +6035,7 @@ def view(rid, pid, now=None):
                         for k, q in sorted(rd["plaetze"].items(), key=lambda x: x[1].get("made", 0)) if q.get("wartet")],
             "meine_aktion": rd["offen"].get(pid, {}).get("text", ""), "plaetze": plaetze,
             "max": r["grenzen"]["spieler"], "log": [e for e in rd["log"] if shown(e, pid)][-LOG_ZEIGEN:], "until": rd["until"], "poll": POLL_S, "stand": stand,
-            "text_max": TEXT_MAX, "werte": {w["id"]: w["name"][li] for w in r["werte"]}, "stimmen": list(_stimmen["v"]), "stimmen_w": [x for x in _stimmen["v"] if x.lower() in STIMMEN_W], "stimme_design": _stimmen["design"],
-            **stimmen.view(rd, lang, host),
+            "text_max": TEXT_MAX, "werte": {w["id"]: w["name"][li] for w in r["werte"]}, "stimmen": list(_stimmen["v"]), "stimmen_w": [x for x in _stimmen["v"] if x.lower() in STIMMEN_W],
             "angebote": offers_for(r, rd, pid, lang), "tausch_teile": TAUSCH_TEILE,
             "markt": market_view(r, rd, me.get("held"), lang), "boden": [item_view(r, x, lang) for x in rd.get("boden") or []], "boden_gold": rd.get("boden_gold", 0),
             "akt": min(rd.get("akt", 0) + 1, len(rd["plan"]["akte"])) if rd.get("plan") else 0,
@@ -6443,11 +6317,9 @@ def hero_act(rid, pid, b):
             if b["wert"] == KON:                       # a better bonus counts for every level, as in D&D
                 relife(r, h)
         elif was == "stimme":
-            klang = re.sub(r"\s+", " ", str(b.get("klang") or "")).strip()
-            if b.get("stimme") not in [""] + _stimmen["v"] or klang and not (_stimmen["design"] and KLANG.fullmatch(klang)) \
-                    or klang and bad_words(r, rd, klang):
+            if b.get("stimme") not in [""] + _stimmen["v"]:
                 raise ValueError("stimme")
-            h["stimme"], h["klang"] = b["stimme"], klang
+            h["stimme"] = b["stimme"]
         elif was == "geschlecht":                 # the hero sheet: a new gender, the portrait may be painted anew
             if not gender(b.get("geschlecht")):
                 raise ValueError("geschlecht")
@@ -6455,8 +6327,8 @@ def hero_act(rid, pid, b):
                 h["geschlecht"] = b["geschlecht"]
                 h["bild_neu"] = True              # the old portrait stays until the new one is painted
                 print("dungeon: held | geschlecht | geaendert", flush=True)
-                neu = voice_for(r, rd, h) if h.get("stimme") and not h.get("klang") and not voice_fits(h["stimme"], h["geschlecht"]) else ""
-                if neu:                           # Review 27.10. Z12: a voice of the other gender, not described by the player
+                neu = voice_for(r, rd, h) if h.get("stimme") and not voice_fits(h["stimme"], h["geschlecht"]) else ""
+                if neu:                           # Review 27.10. Z12: a voice of the other gender
                     h["stimme"] = neu
                     print("dungeon: held | stimme | nach geschlecht", flush=True)
         elif was == "faehigkeit":
@@ -6660,7 +6532,6 @@ def for_live():
             "beute": t["beute"], "stufen": t["stufen"], "ausfall": t["ausfall"], "ausfall_halt": t["ausfall_halt"], "verworfen": t["verworfen"],
             "abgelehnt": t["abgelehnt"], "kampagnen": sum(len(campaigns(u)) for u in profiles.user_ids()),
             "kapitel": t["kapitel"], "schreibt": len(_summing), "vorgelesen": t["vorgelesen"], "liest": len(_speaking), "vorlesen_fehler": t["vorlesen_fehler"], "vorlesen_ersatz": t["vorlesen_ersatz"],
-            "klone": klone_count(), "klone_neu": t["klone"],
             "gehoert": t["gehoert"], "geschichten": len(plans()), "akte": t["akte"], "vorschlaege": t["vorschlaege"],
             "maerkte_offen": sum(1 for v in rs if v.get("markt")), "maerkte": t["maerkte"], "kaeufe": t["kaeufe"], "verkaeufe": t["verkaeufe"],
             "auto": t["auto"], "gemalt": t["gemalt"], "bild_weg": t["bild_weg"], "bild_aus": t["bild_aus"], "bild_wartet": len(_bilder_jobs),

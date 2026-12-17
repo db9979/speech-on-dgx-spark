@@ -24,7 +24,9 @@ import httpx
 
 from urllib.parse import urlsplit
 
-from common import load_config, model_url
+import endpunkte
+import sprachweg
+from common import load_config
 import live
 import laufend
 import notaus
@@ -45,9 +47,7 @@ def settings():
     ch = c.get("chat", {})
     return {"on": bool(ch.get("wyoming", False)), "port": int(ch.get("wyoming_port") or 31003),
             "allow": allowed(ch.get("wyoming_allow", "")), "voice": str(ch.get("wyoming_voice") or ""),
-            "asr_url": model_url("asr", "", c), "tts_url": model_url("tts", "", c),
-            "language": c["asr"].get("default_language") or "auto",
-            "default_voice": c["tts"].get("default_voice") or ""}
+            "language": (c.get("asr") or {}).get("default_language") or "auto"}
 
 
 def allowed(text):
@@ -124,7 +124,7 @@ async def write_event(writer, kind, data=None, payload=b""):
     await writer.drain()
 
 
-ATTR = {"name": "Speech on DGX Spark", "url": "https://github.com/db9979/speech-on-dgx-spark"}
+ATTR = {"name": "Speech", "url": "https://github.com/db9979/speech-on-dgx-spark"}
 
 
 def info(s, voices):
@@ -168,73 +168,45 @@ def pcm_of(wav):
 
 
 async def transcribe(s, wav, language):
-    from core import api_headers
     import wartung
     if wartung.paused("asr"):   # Wartungspause of the speech recognition: Home Assistant gets no text
         print("wyoming: wartungspause spracherkennung, kein text", flush=True)
         return ""
     lang = language or s["language"]
     async with httpx.AsyncClient(timeout=300) as c:
-        r = await c.post(s["asr_url"] + "/v1/audio/transcriptions", files={"file": ("ha.wav", wav)},
-                         data={"language": lang or "auto", "response_format": "json"}, headers=api_headers())
+        r = await c.post(sprachweg.asr_url(), files={"file": ("ha.wav", wav)}, data=sprachweg.asr_form(lang or "auto"),
+                         headers=sprachweg.asr_kopf())
     verbrauch.heard("Home Assistant Assist", r)
     r.raise_for_status()
     return str(r.json().get("text", "")).strip()
 
 
 async def synthesize(s, text, voice):
-    from core import api_headers
     import wartung
     if wartung.paused("tts"):   # Wartungspause of the speech output: the short sentence from its file (esp32.pause_clip)
         import esp32
         from textnorm import guess_language
         print("wyoming: wartungspause sprachausgabe, satz aus datei", flush=True)
         return 24000, 2, 1, esp32.pause_clip(guess_language(text) == "English", text)
-    body = {"input": text[:2000], "response_format": "pcm"}
-    v = voice or s["voice"] or s["default_voice"]
-    if v:
-        body["voice"] = v
+    body = sprachweg.tts_body(text[:2000], voice=voice or s["voice"])
+    if not body["input"]:
+        return 24000, 2, 1, b""
     async with httpx.AsyncClient(timeout=300) as c:
-        r = await c.post(s["tts_url"] + "/v1/audio/speech", json=body, headers=api_headers())
+        r = await c.post(sprachweg.tts_url(), json=body, headers=sprachweg.tts_kopf())
     r.raise_for_status()
     if r.content[:4] == b"RIFF":
         verbrauch.spoken("Home Assistant Assist", wav=r.content)
     else:
         verbrauch.spoken("Home Assistant Assist", len(r.content))
-    # raw PCM as the engine makes it (Qwen3-TTS: 24 kHz, 16 bit, mono); a WAV is read as one
+    # raw PCM as OpenAI sends it (24 kHz, 16 bit, mono); a WAV is read as one
     return pcm_of(r.content) if r.content[:4] == b"RIFF" else (24000, 2, 1, r.content)
 
 
-VOICES_TTL = 600         # seconds a read voice list is kept
-VOICES_WAIT = 0.5        # longest wait for the list while answering "describe" (HA gives up after 1 s)
-_voices = {"at": None, "list": [], "task": None}     # at: time.monotonic() of the last read, None = never
-
-
-async def _read_voices(s):
-    from core import api_headers
-    try:
-        async with httpx.AsyncClient(timeout=5) as c:
-            r = await c.get(s["tts_url"] + "/v1/voices", headers=api_headers())
-        got = [v for v in (r.json() or {}).get("voices", []) if isinstance(v, str)][:60]
-    except (httpx.HTTPError, ValueError, AttributeError):
-        print("wyoming: voices not read", flush=True)
-        return
-    _voices["list"], _voices["at"] = got, time.monotonic()
-
-
-async def voices(s):
-    """The voices for "describe". Home Assistant waits 1 second for the answer and then marks the Spark as
-    unreachable, so the list comes from memory; a busy voice engine is asked in the background, waited for
-    at most VOICES_WAIT seconds."""
-    t = _voices["task"]
-    if t and t.get_loop() is not asyncio.get_running_loop():
-        t = _voices["task"] = None                 # left from another event loop (tests), never finishes
-    if (_voices["at"] is None or time.monotonic() - _voices["at"] > VOICES_TTL) and not (t and not t.done()):
-        t = _voices["task"] = asyncio.ensure_future(_read_voices(s))
-    if t and not t.done() and not _voices["list"]:
-        await asyncio.wait([t], timeout=VOICES_WAIT)
-    first = s["voice"] or s["default_voice"]
-    return ([first] if first else []) + [v for v in _voices["list"] if v != first][:40]
+def voices(s):
+    """The voices for "describe": the names the Sprachausgabe endpoint offers (Einstellungen → Endpunkte), the
+    admin's Wyoming voice first; from the stored list, so Home Assistant (it waits 1 second) gets it at once."""
+    first = endpunkte.stimme_fuer(s["voice"])
+    return ([first] if first else []) + [v for v in endpunkte.stimmen() if v != first][:40]
 
 
 async def handle(reader, writer):
@@ -309,7 +281,7 @@ async def _session(reader, writer, peer, s):
             if notaus.blocks("gespraech"):
                 break
             if kind == "describe":
-                await write_event(writer, "info", info(s, await voices(s)))
+                await write_event(writer, "info", info(s, voices(s)))
             elif kind == "transcribe":
                 language = str(data.get("language") or "")[:8]
             elif kind == "audio-start":

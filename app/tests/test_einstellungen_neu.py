@@ -700,12 +700,12 @@ class Frame(unittest.TestCase):
                     await pg.evaluate("goSec('apps')")
                     await pg.wait_for_selector(".atile[data-sw] .atstate")
                     n = await pg.evaluate("document.querySelectorAll('#apps .atile').length")
-                    self.assertGreaterEqual(n, 8)
-                    self.assertFalse(await pg.is_visible("#int-curl"))
+                    self.assertGreaterEqual(n, 5)   # the speech services' own addresses, curl and Python went with the model computer (V01.1.540)
+                    self.assertFalse(await pg.is_visible("#int-pebble"))
                     tall = await pg.evaluate("document.documentElement.scrollHeight")
                     self.assertLess(tall, 1500)   # was about 4000 px
-                    await pg.evaluate("$('int-curl').closest('.atile').querySelector('.atbtn').click()")
-                    self.assertTrue(await pg.is_visible("#int-curl"))
+                    await pg.evaluate("$('int-pebble').closest('.atile').querySelector('.atbtn').click()")
+                    self.assertTrue(await pg.is_visible("#int-pebble"))
                     self.assertEqual(await pg.evaluate("document.querySelectorAll('#apps .atile.open').length"), 1)
                     self.assertEqual(errors, [])
                 finally:

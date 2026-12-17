@@ -1,17 +1,14 @@
-"""Wartungspause (plan plaene/wartungspause.md, Dominik 2026-10-14 „1b 2c 3a 4a 5a 6a“): while the language model
-(the own one), the speech recognition or the speech output is updated, the Spark pauses on purpose instead of failing.
+"""Wartungspause (plan plaene/wartungspause.md, Dominik 2026-10-14 „1b 2c 3a 4a 5a 6a“): while the service behind an
+endpoint (Einstellungen → Endpunkte: the language model, the speech recognition, the speech output, pictures or music)
+is updated, the Spark pauses on purpose instead of failing.
 
 An admin starts it under Zustand → Wartungspause (or on the Spark: sudo speech-spark pause llm 30) for one or more parts
 (PARTS) and at most MAX_MIN minutes. While it holds:
 - a question that needs the language model gets a fixed sentence at once (chat.LLM_GONE "llm_pause"), never the model's
   time-out; the Weiche and System One do not ask the model either;
 - background work that asks the model waits (vorrang.quiet) and runs afterwards, one after the other;
-- the Dienst-Wächter sends no outage note for a paused part and the watchdog (health.watch_once) restarts nothing of it;
+- the Dienst-Wächter sends no outage note for a paused part;
 - Zustand and the Live view show the part as "Pause".
-Automatic (chat.wartung_auto, Funktionen → Wartungspause → "Automatisch bei Neustart", off): the loop looks at the
-systemd units of the parts (WATCH); when one restarts or switches (activating, or started anew since the last look)
-and it was not our own watchdog nor our own update, the part pauses for AUTO_MIN minutes, by "automatisch". Such a
-pause ends as soon as the part answers OK_N times in a row, not only at the end of its time.
 Speakers (P2): with the speech output paused an ESP32 speaker and Home Assistant (Wyoming) play the short sentence
 from a file the loop made earlier (esp32.pause_clip, CLIP_DAYS), else a short tone; with the speech recognition
 paused a speaker says the sentence at once instead of listening.
@@ -19,11 +16,10 @@ It ends with "Weiter" (Zustand, sudo speech-spark weiter) or by itself: at the e
 paused parts; once they answer OK_N times in a row the pause ends. Do they not answer, the pause stays, the admins get
 one push and from then on the Dienst-Wächter counts it as an outage again (overdue).
 
-Models on another computer (plan Raspberry-Pi split, B4c): a pause there (its `speech-spark pause`, `modelle messen`,
-a switch) pauses the same parts here too, as long as its time runs; its status brings it (steuer.cached, kept fresh
-by the loop), so a question never waits for that computer. "Weiter" here ends both. The automatic looks at the
-model units there through the Wärter. On the model computer itself the shell command writes the pause without the
-panel's switch: the panel decides with its own switch whether it counts.
+Notbetrieb: the endpoint a part uses now (its Ersatz while the main one is gone, endpunkte.eintrag) has not answered
+for endpunkte.GONE seconds; the part counts as paused (the fixed sentence at once, background work waits), but the
+Dienst-Wächter reports it (not quiet). Hören and Sprechen go on while this device's stand-in hears or speaks
+(notbetrieb.hoert, notbetrieb.spricht).
 
 It is no safety switch: it never lifts or eases a Notaus, the Notaus always goes first. A damaged file means no pause
 (the Spark goes on as usual). STATE/wartung.json is run time state (backup.STATE_LOCAL). Journal lines start with
@@ -39,8 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # common.py, also as a script (speech-spark pause)
 import features  # noqa: E402
 import guard  # noqa: E402
-import steuer  # noqa: E402
-from common import WARTUNG_FILE, load_config, model_side, write_json  # noqa: E402
+from common import WARTUNG_FILE, load_config, write_json  # noqa: E402
 
 FILE = WARTUNG_FILE
 # the parts that can pause: id -> (Dienst-Wächter id, name de, name en)
@@ -52,34 +47,20 @@ MIN_MIN, MAX_MIN = 5, 240
 MORE = 15                      # "+15 min"
 OK_N = 2                       # good checks in a row before the pause ends by itself
 EVERY = 15                     # seconds between two looks of the loop
-CHANNELS = ("panel", "app", "kommandozeile", "automatisch")
-AUTO_MIN = 30                  # an automatic pause: at most this long before it counts as overdue
-AUTO_GRACE = 180               # a restart by our own watchdog this many seconds ago is no update (health._restarts)
-MOVING = ("activating", "deactivating", "reloading")
+CHANNELS = ("panel", "app", "kommandozeile")
 CLIP_DAYS = 1                  # the speakers' sentence is made anew once a day (voice or model may have changed)
 # the short sentence (no minutes): when the time is over and for the speakers' file
 SHORT = ("Ich werde gerade aktualisiert und bin gleich wieder da.", "I am being updated right now and will be back shortly.")
-# Notbetrieb (plan Raspberry-Pi split B5): the model computer does not answer (off, restarting); its own file too
+# Notbetrieb: the endpoint does not answer (off, restarting); its own file too
 NOTBETRIEB = ("Der Spark macht gerade Pause.", "The Spark is taking a break right now.")
-# Mischbetrieb (mischbetrieb.py, Dominik 2026-11-18 „1a“): another project has the model computer's GPU and no foreign model
-# service answers now
-MISCHBETRIEB = ("Mein Sprachmodell ist gerade abgeschaltet, weil der Spark für ein anderes Projekt rechnet. Bitte später "
-                "noch einmal.", "My language model is switched off right now because the Spark is working for another "
-                "project. Please try again later.")
 
 _cache = {"key": None, "state": None}
 _seen = {"since": None, "bad": False}   # what the loop already wrote into the journal
 _n = {"asked": 0, "held": 0, "oks": 0}  # this pause: answered with the sentence, background work held, good checks
-_units = {}                             # unit -> (state, entered) at the last look of the automatic
 
 
 def admin_on(c=None):
     return features.admin_on("wartung", c)
-
-
-def auto_on(c=None):
-    """Funktionen → Wartungspause → "Automatisch bei Neustart" (chat.wartung_auto, below chat.wartung)."""
-    return features.admin_on("wartungauto", c)
 
 
 def _empty():
@@ -98,27 +79,9 @@ def _clean(d):
             "overdue": d.get("overdue") is True, "told": d.get("told") is True}
 
 
-def _fern(now=None):
-    """The model computer's pause while its time runs (from its last status, never asked here), else None."""
-    try:
-        if not steuer.remote():
-            return None
-        p = _clean((steuer.cached() or {}).get("pause") or {})
-    except Exception:
-        return None
-    return p if p and p["on"] and (time.time() if now is None else now) < p["until"] else None
-
-
 def state(now=None):
-    """The pause here, together with the model computer's (fern=True) when the models run there."""
-    s = _local()
-    f = _fern(now)
-    if not f:
-        return s
-    if not s["on"]:
-        return dict(f, fern=True, overdue=False, told=False)
-    return dict(s, parts=[p for p in PARTS if p in s["parts"] or p in f["parts"]], until=max(s["until"], f["until"]),
-                fern=True)
+    """The pause as the file says."""
+    return _local()
 
 
 def _local():
@@ -152,63 +115,39 @@ def _pause(part):
         return False
 
 
+def _weg(part):
+    """The endpoint this part uses now has not answered for endpunkte.GONE seconds (never set: not gone)."""
+    try:
+        import endpunkte
+        e = endpunkte.eintrag(part)
+        return bool(e) and endpunkte.weg_url(e["url"])
+    except Exception:
+        return False
+
+
 def notbetrieb():
-    """Notbetrieb: the models run on another computer that has not answered lately (steuer.weg); every part counts
-    as paused (the fixed sentence at once, background work waits), but the Dienst-Wächter reports it (not quiet)."""
-    try:
-        return steuer.weg()
-    except Exception:
-        return False
-
-
-def _fremd_antwortet():
-    """A foreign model service answers for the language model now (llm.fremd: „Für alle“, or „Ersatz“ while the model
-    computer is gone or in Mischbetrieb): then the own model's pause, Notbetrieb or Mischbetrieb do not hold the chat."""
-    try:
-        import llm
-        return llm.fremd(load_config().get("chat", {})) is not None
-    except Exception:
-        return False
-
-
-def mischbetrieb():
-    """The model computer is in Mischbetrieb (steuer.mischbetrieb): its own language model is off on purpose."""
-    try:
-        return steuer.mischbetrieb()
-    except Exception:
-        return False
-
-
-def stimme_frei():
-    """Mischbetrieb's Speicher-Wache stopped Hören and Sprechen on the model computer for a while (steuer.stimme_frei)."""
-    try:
-        return steuer.stimme_frei()
-    except Exception:
-        return False
+    """Notbetrieb: the language model's, the speech recognition's or the speech output's endpoint is gone; the
+    Dienst-Wächter reports it (not quiet)."""
+    return any(_weg(p) for p in ("llm", "asr", "tts"))
 
 
 def paused(part):
-    """True while this part (llm, asr, tts, bild) is paused and the admin switch is on, or in Notbetrieb; there the
-    speech recognition goes on when this computer's Parakeet hears (notbetrieb.hoert, chat.notbetrieb_asr), the speech
-    output when its Piper voice speaks (notbetrieb.spricht, chat.notbetrieb_tts). The
-    language model also while the model computer is in Mischbetrieb; never while a foreign model service answers."""
-    if part == "llm" and _fremd_antwortet():
-        return False
+    """True while this part (llm, asr, tts, bild, musik) is paused and the admin switch is on, or its endpoint is gone;
+    there the speech recognition goes on when this computer's Parakeet hears (notbetrieb.hoert, chat.notbetrieb_asr),
+    the speech output when its Piper voice speaks (notbetrieb.spricht, chat.notbetrieb_tts)."""
     if _pause(part):
         return True
-    if part == "llm" and mischbetrieb():
-        return True
-    if part in ("asr", "tts") and (stimme_frei() or notbetrieb()):
+    if not _weg(part):
+        return False
+    if part in ("asr", "tts"):
         import notbetrieb as nb
         return not (nb.hoert() if part == "asr" else nb.spricht())
-    return notbetrieb()
+    return True
 
 
 def quiet(part):
-    """The Dienst-Wächter and the watchdog leave the part alone: paused on purpose and its time not yet over, the
-    language model off on purpose in Mischbetrieb, or Hören and Sprechen while its Speicher-Wache gave their memory away."""
-    return ((_pause(part) and not state()["overdue"]) or (part == "llm" and mischbetrieb())
-            or (part in ("asr", "tts") and stimme_frei()))
+    """The Dienst-Wächter leaves the part alone: paused on purpose and its time not yet over."""
+    return _pause(part) and not state()["overdue"]
 
 
 def left_min(now=None):
@@ -222,8 +161,6 @@ def sentence(en=False, now=None):
     _n["asked"] += 1
     if not state()["on"] and notbetrieb():
         return NOTBETRIEB[1 if en else 0]
-    if not _pause("llm") and mischbetrieb():
-        return MISCHBETRIEB[1 if en else 0]
     m = left_min(now)
     if state()["overdue"] or m < 1:
         return SHORT[1 if en else 0]
@@ -289,19 +226,12 @@ def more(minutes=MORE, now=None):
 
 
 def end(why, now=None):
-    """Ends the pause (why: weiter, geprueft, schalter_aus) and, with "weiter", the model computer's too. Returns the
-    minutes it lasted, None when none ran."""
+    """Ends the pause (why: weiter, geprueft, schalter_aus, abgelaufen). Returns the minutes it lasted, None when none
+    ran."""
     now = time.time() if now is None else now
-    s, f = _local(), _fern(now)
-    if f and why == "weiter":
-        d = steuer.call("weiter")
-        ok = isinstance(d, dict) and d.get("ok") is True
-        print(f"wartung: modell-rechner weiter {'ok' if ok else 'fehler'}", flush=True)
-        if ok:
-            with steuer._lock:
-                steuer._status.update(t=0.0)       # its next status is asked fresh
+    s = _local()
     if not s["on"]:
-        return int((now - f["since"]) // 60) if f and why == "weiter" else None
+        return None
     try:
         os.remove(FILE)
     except FileNotFoundError:
@@ -339,14 +269,9 @@ async def tell_admins(title, body):
 
 async def tick(now=None, answers=_answers):
     """One look of the loop: a pause started by the shell command goes into the journal, the switch off ends it, its
-    time over (an automatic pause: as soon as its units stopped starting): the parts are looked at, OK_N good looks in a
-    row end it; not answering when the time is over: the pause stays, one push."""
+    time over: the parts are looked at, OK_N good looks in a row end it; not answering when the time is over: the pause
+    stays, one push."""
     now = time.time() if now is None else now
-    try:            # models on another computer: its status (with its pause) stays fresh without a question waiting
-        if steuer.remote():
-            await asyncio.to_thread(steuer.status)
-    except Exception as e:
-        print("wartung: modell-rechner status fehlgeschlagen", type(e).__name__, flush=True)
     s = _local()
     if not s["on"]:
         return None
@@ -357,11 +282,8 @@ async def tick(now=None, answers=_answers):
         _seen["since"] = s["since"]
         _n.update(asked=0, held=0, oks=0)
         print(f"wartung: an {_names(s['parts'])} {s['channel']} {max(0, int((s['until'] - s['since']) // 60))} min", flush=True)
-    auto = s["channel"] == "automatisch"
-    if now < s["until"] and not auto:
+    if now < s["until"]:
         return "pause"
-    if auto and now < s["until"] and any((_units.get(u) or ("",))[0] in MOVING for p in s["parts"] for u in watched()[p]):
-        return "pause"   # still starting (as the automatic saw it a moment ago): no check yet
     cfg = load_config()
     good = True
     for p in s["parts"]:
@@ -390,92 +312,15 @@ async def tick(now=None, answers=_answers):
     return "wartet"
 
 
-# ---------------------------------------------------------------- automatic (P2)
-def watched():
-    """{part: [systemd units]} the automatic looks at."""
-    from common import OWN_LLM_UNITS, UNITS
-    return {"llm": [OWN_LLM_UNITS["llm"], OWN_LLM_UNITS["llmtor"]],
-            "asr": [UNITS["asr"], UNITS["asr-engine"]],
-            "tts": [UNITS["tts"], UNITS["tts-engine"], UNITS["tts-klon"]] + _design_fest()}
-
-
-def _design_fest():
-    """The VoiceDesign unit, when it always runs: on demand (tts.voicedesign_leerlauf_min > 0) its start for a request
-    is no restart, like the image understanding and the helper model of the language model (never in the list)."""
-    from common import UNITS, load_config
-    m = load_config().get("tts", {}).get("voicedesign_leerlauf_min", 5)
-    return [UNITS["tts-design"]] if m == 0 else []
-
-
-def _look(unit):
-    """(ActiveState, when it last became active) of a unit, None when it is not installed. A model unit on another
-    computer: from its Wärter's status."""
-    import core
-    if steuer._remote_unit(unit):
-        u = ((steuer.status() or {}).get("einheiten") or {}).get(unit) or {}
-        return None if u.get("state") in (None, "unknown") else (u["state"], str(u.get("eintritt", "")))
-    code, out = core.run(["systemctl", "show", unit, "-p", "LoadState,ActiveState,ActiveEnterTimestampMonotonic"])
-    props = dict(x.split("=", 1) for x in out.splitlines() if "=" in x)
-    if code != 0 or props.get("LoadState") != "loaded":
-        return None
-    return props.get("ActiveState", ""), props.get("ActiveEnterTimestampMonotonic", "")
-
-
-def _ours(unit, now):
-    """Did our own watchdog restart it just now (health.py)? Then it is no update but a repair."""
-    try:
-        import health
-        return any(now - t < AUTO_GRACE for t in health._restarts.get(unit, []))
-    except Exception:
-        return False
-
-
-def restarted(look=_look, now=None):
-    """The parts with a unit that restarts or switches since the last look ([] at the first look: only noted)."""
-    now = time.time() if now is None else now
-    hit = []
-    for part, units in watched().items():
-        for u in units:
-            cur, old = look(u), _units.get(u)
-            _units[u] = cur
-            if cur is None or old is None:
-                continue
-            if (cur[0] in MOVING or (cur[0] == "active" and cur[1] != old[1])) and not _ours(u, now):
-                if part not in hit:
-                    hit.append(part)
-    return hit
-
-
-async def auto_tick(now=None, look=_look):
-    """One look of the automatic: a restarting part pauses by itself for AUTO_MIN minutes. Returns the parts paused."""
-    now = time.time() if now is None else now
-    if not auto_on():
-        _units.clear()
-        return []
-    import update
-    hit = await asyncio.to_thread(restarted, look, now)
-    if not hit:
-        return []
-    if update.update_running():
-        print("wartung: automatisch ignoriert eigenes_update", _names(hit), flush=True)
-        return []
-    if state()["on"]:
-        print("wartung: automatisch ignoriert pause_laeuft", _names(hit), flush=True)
-        return []
-    start(hit, AUTO_MIN, "automatisch", "automatisch", now)
-    print(f"wartung: automatisch erkannt {_names(hit)} neustart", flush=True)
-    return hit
-
-
 # ---------------------------------------------------------------- the speakers' sentence (P2)
 async def clips_tick(now=None):
     """Keeps the speakers' file of the short sentence fresh while the speech output works (esp32.pause_clip)."""
     c = load_config().get("chat", {})
-    if not (admin_on() or steuer.remote()) or paused("tts") or not (c.get("esp32") or c.get("wyoming")):   # only with speakers or Assist
+    if paused("tts") or not (c.get("esp32") or c.get("wyoming")):   # only with speakers or Assist
         return False
     import esp32
     import notbetrieb
-    if notbetrieb.spricht():   # the Pi-Stimme speaks now: the files keep the voice of the model computer
+    if notbetrieb.spricht():   # the Pi-Stimme speaks now: the files keep the voice of the Sprachausgabe
         return False
     now = time.time() if now is None else now
     made = await esp32.make_pause_clips(now)
@@ -485,7 +330,7 @@ async def clips_tick(now=None):
 async def loop():
     while True:
         await asyncio.sleep(EVERY)
-        for step in (auto_tick, clips_tick, tick):
+        for step in (clips_tick, tick):
             try:
                 await step()
             except Exception as e:
@@ -498,7 +343,6 @@ def view(now=None):
     s = state()
     out = {"on": admin_on(), "paused": s["on"], "parts": s["parts"], "since": s["since"] or None, "until": s["until"] or None,
            "left": left_min(now), "overdue": s["overdue"], "channel": s["channel"], "by": _by_name(s["by"]),
-           "fern": s.get("fern", False),
            "asked": _n["asked"] if s["on"] else 0, "held": _n["held"] if s["on"] else 0,
            "choices": {"parts": [[k, v[1], v[2]] for k, v in PARTS.items()], "minutes": list(MINUTES), "more": MORE}}
     return out
@@ -507,7 +351,7 @@ def view(now=None):
 def _by_name(by):
     if by in ("", "main", "admin"):
         return "Admin" if by else ""
-    if by in ("kommandozeile", "automatisch"):
+    if by == "kommandozeile":
         return by.capitalize()
     try:
         import profiles
@@ -523,7 +367,7 @@ def for_live(now=None):
     if not s["on"] or not admin_on():
         return {"on": False}
     return {"on": True, "parts": s["parts"], "left": left_min(now), "overdue": s["overdue"],
-            "asked": _n["asked"], "held": _n["held"], "fern": s.get("fern", False)}
+            "asked": _n["asked"], "held": _n["held"]}
 
 
 # ---------------------------------------------------------------- API (admin)
@@ -566,7 +410,7 @@ async def post_wartung(request: Request):
             guard.log("wartung", by=_who(request), detail="Wartungspause an: " + _names(state()["parts"]))
     except ValueError as e:
         print("wartung: abgelehnt", str(e)[:20], flush=True)
-        raise HTTPException(400, {"parts": "Teil: llm, asr, tts oder bild", "minutes": f"Minuten: {MIN_MIN} bis {MAX_MIN}",
+        raise HTTPException(400, {"parts": "Teil: llm, asr, tts, bild oder musik", "minutes": f"Minuten: {MIN_MIN} bis {MAX_MIN}",
                                   "off": "Es läuft keine Wartungspause."}.get(str(e), "ungültig"))
     return view()
 
@@ -583,17 +427,12 @@ def post_weiter(request: Request):
 
 
 # ---------------------------------------------------------------- shell command (sudo speech-spark pause|weiter)
-USAGE = "speech-spark pause [llm|asr|tts|bild|alles][,…] [Minuten]  ·  speech-spark weiter  ·  speech-spark pause status"
+USAGE = "speech-spark pause [llm|asr|tts|bild|musik|alles][,…] [Minuten]  ·  speech-spark weiter  ·  speech-spark pause status"
 
 
 def cli(args, now=None):
-    """Runs as the panel's service user (speech-spark.sh). Returns (exit code, German line).
-    On the model computer no panel loop looks at the parts at the end of the time (tick), so a pause there ends with
-    its time: one left behind by an aborted `modelle messen` would otherwise block every later pause and its end."""
+    """Runs as the panel's service user (speech-spark.sh). Returns (exit code, German line)."""
     now = time.time() if now is None else now
-    s = _local()
-    if s["on"] and now >= s["until"] and model_side():
-        end("abgelaufen", now)
     if args[:1] == ["status"]:
         s = state()
         if not s["on"]:
@@ -605,7 +444,7 @@ def cli(args, now=None):
         if mins is not None:
             guard.log("wartung", by="kommandozeile", detail="Wartungspause beendet")
         return 0, "Keine Wartungspause lief." if mins is None else f"Wartungspause beendet nach {mins} min."
-    if not admin_on() and not model_side():   # on the model computer the panel's own switch decides
+    if not admin_on():
         print("wartung: kommandozeile abgelehnt schalter_aus", flush=True)
         return 1, "Die Wartungspause ist aus. Einschalten unter Funktionen → Wartungspause."
     what = args[0] if args else "llm"

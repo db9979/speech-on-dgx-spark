@@ -1,34 +1,33 @@
 """System-Updates (Zustand → System-Updates, Dominik 2026-11-04 „1a 2a 3a 4a“, pictures 06:42 „Ok“).
 
-One card under Zustand → Überblick (Bereiche, next to Geräte-Updates) and its page with one column per computer: the
-panel's computer (the Pi) and, when the models run apart, the model computer (tars). Admins only, no tool for the
-model, never for guests; off until the admin switches Funktionen → System-Updates on.
+One card under Zustand → Überblick (Bereiche, next to Geräte-Updates) and its page with the column of this computer
+(the one with the panel; the endpoints are other people's computers or the admin's own, updated there). Admins only,
+no tool for the model, never for guests; off until the admin switches Funktionen → System-Updates on.
 
-1. Betriebssystem: every CHECK_EVERY (and „Jetzt prüfen“) each computer's root unit speech-spark-systemupdate asks
+1. Betriebssystem: every CHECK_EVERY (and „Jetzt prüfen“) this computer's root unit speech-spark-systemupdate asks
    its sources and simulates the run (../sysupdate.py: how many, how many for security, package name old → new).
    „Jetzt einspielen“ (fresh code) writes the wish einspielen; the panel starts it only after a pause of PAUSE_S
    without speech („Wartet, Sprache läuft“, „Nicht mehr warten“ takes the wish back). The run itself is fixed in
    sysupdate.py and speech-spark.sh (own sources only, never a removal, firmware and drivers held back, lowest
    priority); it shows „läuft · n von m“. A restart happens only on the admin's word: „Jetzt neu starten“ (fresh
    code) or „Heute Nacht“ (fresh code, in the night window, only while nobody talks).
-2. OpenCode and Python packages: the pinned OpenCode (werkstatt.OPENCODE_VERSION, the one source) against the
+2. OpenCode and Python packages: the pinned OpenCode (entwickeln.OPENCODE_VERSION, the one source) against the
    newest version on npm (metadata only, nothing downloaded), and OSV warnings for the locked Python packages
    (app/requirements-*.lock: names and versions only go out). „Von Claude prüfen lassen“ keeps a check request with a
    fixed text to hand to a Claude thread; nothing is ever installed from here: it comes with the next Spark update.
-3. Firmware and drivers (the Pi's EEPROM, NVIDIA driver and DGX OS): shown only; by hand with the guide
-   the guide „Firmware von Hand“ at the bottom of Zustand → System-Updates → Einzelheiten.
-4. Zeitpunkt: per computer „Nachts einspielen (03–05 Uhr)“ (own switches, off): only the operating system, never
+3. Firmware and drivers (the Pi's EEPROM): shown only; by hand with the guide „Firmware von Hand“ at the bottom of Zustand → System-Updates → Einzelheiten.
+4. Zeitpunkt: „Nachts einspielen (03–05 Uhr)“ (own switch, off): only the operating system, never
    firmware, never a restart without the admin; after the Spark's own night update (update.night_once), never while
    it runs, never while somebody talks.
 
     STATE/system-updates.json  {"checked", "wartet": {rolle: t}, "nacht": {rolle: day}, "neustart_nacht": {rolle: day},
                                 "osv": {...}, "opencode": {...}, "pruefbitte": {...}}
-    GET    /api/admin/sysup                 both computers, packages, OSV, OpenCode, the check request
-    POST   /api/admin/sysup/pruefen         check now (both computers, OSV, OpenCode), at most every CHECK_GAP
+    GET    /api/admin/sysup                 this computer, packages, OSV, OpenCode, the check request
+    POST   /api/admin/sysup/pruefen         check now (this computer, OSV, OpenCode), at most every CHECK_GAP
     POST   /api/admin/sysup/einspielen      {"rechner"}: the fixed run (fresh code), after a pause in speech
     POST   /api/admin/sysup/nicht-warten    {"rechner"}: take back a waiting run and a restart planned for tonight
     POST   /api/admin/sysup/neustart        {"rechner", "wann": "jetzt"|"nacht"}: restart (fresh code), only when needed
-    POST   /api/admin/sysup/nacht           {"rechner", "an"}: the switch „Nachts einspielen“ of one computer (code, like
+    POST   /api/admin/sysup/nacht           {"rechner", "an"}: the switch „Nachts einspielen“ (code, like
                                             every switch that lets root act by itself: admin.SENSITIVE)
     POST   /api/admin/sysup/pruefbitte      the check request for a Claude thread (a fixed text, nothing installed)
     DELETE /api/admin/sysup/pruefbitte      removes it
@@ -50,7 +49,7 @@ import notaus  # noqa: E402
 import osv  # noqa: E402
 import schwachstellen_stand  # noqa: E402
 import sysupdate  # noqa: E402
-from common import STATE, load_config, model_local, read_json, run, write_json  # noqa: E402
+from common import STATE, load_config, read_json, run, write_json  # noqa: E402
 from core import admin_code, admin_code_fresh, auth, json_body  # noqa: E402
 
 router = APIRouter()
@@ -71,8 +70,8 @@ LOCKS = ("requirements-panel.lock",)
 LOCK_LINE, OSV_ID = osv.PIN, osv.OSV_ID
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROLLEN = sysupdate.ROLLEN
-NAMEN = {"panel": ("Panel", "Panel"), "modelle": ("Modelle", "Models")}
-FALLBACK = {"panel": ("Panel-Rechner", "Panel computer"), "modelle": ("Modell-Rechner", "Model computer")}
+NAMEN = {"panel": ("Panel", "Panel")}
+FALLBACK = {"panel": ("Panel-Rechner", "Panel computer")}
 WARUM = {"aus": "System-Updates sind aus (Funktionen → System-Updates).",
          "rechner": "Diesen Rechner gibt es hier nicht.",
          "laeuft": "Auf diesem Rechner läuft schon ein Update.",
@@ -80,7 +79,6 @@ WARUM = {"aus": "System-Updates sind aus (Funktionen → System-Updates).",
          "nichts": "Es gibt nichts einzuspielen.",
          "nicht_noetig": "Ein Neustart ist gerade nicht nötig.",
          "start": "Ließ sich nicht starten. Auf dem Rechner: sudo speech-spark update, dann noch einmal.",
-         "weg": "Der Modell-Rechner antwortet gerade nicht.",
          "notaus": "Der Notaus hält das gerade an."}
 
 
@@ -89,7 +87,7 @@ def admin_on(c=None):
 
 
 def nacht_an(rolle, c=None):
-    return features.admin_on("systemnachtpanel" if rolle == "panel" else "systemnachtmodelle", c)
+    return rolle == "panel" and features.admin_on("systemnachtpanel", c)
 
 
 def _file():
@@ -112,9 +110,8 @@ def _change(fn):
         return out
 
 
-def rollen(cfg=None):
-    cfg = load_config() if cfg is None else cfg
-    return ["panel"] if model_local(cfg) else ["panel", "modelle"]
+def rollen():
+    return list(ROLLEN)
 
 
 def talking_ago(now=None):
@@ -135,22 +132,9 @@ def _unit_hier():
     return run(["systemctl", "is-active", sysupdate.UNIT])[1].strip() in ("active", "activating", "deactivating", "reloading")
 
 
-STAND_CACHE = 15          # seconds the model computer's state is reused (notes on top and Live ask often)
-_stand = {}
-
-
-def stand(rolle, frisch=False, now=None):
-    """One computer's state (checked: names and versions in a fixed character set); None when it does not answer."""
-    if rolle == "panel":
-        return dict(sysupdate.lesen(), unit=_unit_hier())
-    now = time.time() if now is None else now
-    t, d = _stand.get(rolle, (0.0, None))
-    if frisch or not 0 <= now - t < STAND_CACHE:
-        import steuer
-        r = steuer.call("systemupdate")
-        d = sysupdate.fremd(r) if isinstance(r, dict) else None
-        _stand[rolle] = (now, d)
-    return d
+def stand(rolle="panel", frisch=False, now=None):
+    """This computer's state (checked: names and versions in a fixed character set)."""
+    return dict(sysupdate.lesen(), unit=_unit_hier())
 
 
 def laeuft():
@@ -171,14 +155,9 @@ def _starten_hier():
 
 
 def tun(rolle, was):
-    """The wish for one computer's root unit: here written and started, there through the Wärter's fixed command."""
-    if rolle == "panel":
-        sysupdate.wunsch(was, "panel")
-        ok = _starten_hier()
-    else:
-        import steuer
-        r = steuer.call("systemupdate_tun", [was])
-        ok = isinstance(r, dict) and r.get("ok") is True
+    """The wish for this computer's root unit: written, then the unit started."""
+    sysupdate.wunsch(was, rolle)
+    ok = _starten_hier()
     print(f"systemupdate: {was} {rolle} {'gestartet' if ok else 'fehler'}", flush=True)
     return ok
 
@@ -200,25 +179,15 @@ def gepinnt():
 
 
 def opencode_version():
-    import werkstatt
-    return werkstatt.OPENCODE_VERSION
+    import entwickeln
+    return entwickeln.OPENCODE_VERSION
 
 
 def opencode_hier():
-    """Whether the OpenCode program is really on this computer: Entwickeln auf dem Pi (install.sh --entwickeln,
-    entwickeln.OPENCODE) or the Werkstatt (install.sh --werkstatt, werkstatt.OPENCODE; on one computer both can be
-    here). The real file, never a switch."""
+    """Whether the OpenCode program is really on this computer (Entwickeln auf dem Pi, install.sh --entwickeln,
+    entwickeln.OPENCODE). The real file, never a switch."""
     import entwickeln
-    import werkstatt
-    return any(os.path.isfile(p) and os.access(p, os.X_OK) for p in (entwickeln.OPENCODE, werkstatt.OPENCODE))
-
-
-def opencode_da(rolle, s=None):
-    """Whether OpenCode is installed on the panel's computer (here) or the model computer (its Wärter's state s,
-    sysupdate.fremd: the Werkstatt's program there); the version is the one pin for both."""
-    if rolle == "panel":
-        return opencode_hier()
-    return isinstance(s, dict) and s.get("opencode") is True
+    return os.path.isfile(entwickeln.OPENCODE) and os.access(entwickeln.OPENCODE, os.X_OK)
 
 
 async def check_osv(c=None):
@@ -280,14 +249,14 @@ def pruefbitte_text(d=None):
     d = _read() if d is None else d
     import core
     pb = d.get("pruefbitte") if isinstance(d.get("pruefbitte"), dict) else {}
-    zeilen = [f"Prüfbitte System-Updates (Speech on DGX Spark {core.app_version()}, {time.strftime('%Y-%m-%d', time.localtime(pb.get('t') or time.time()))}).",
+    zeilen = [f"Prüfbitte System-Updates (Speech {core.app_version()}, {time.strftime('%Y-%m-%d', time.localtime(pb.get('t') or time.time()))}).",
               "Bitte in einem Claude-Thread prüfen und neu pinnen; der Spark spielt nichts davon selbst ein, es kommt mit dem nächsten Spark-Update.",
               "Ablauf: Version und Prüfsumme neu pinnen, Selbsttests, CHANGELOG, Push über die Warteschlange (Richtlinie Teil 10)."]
     for n, w in sorted((pb.get("python") or {}).items()):
         zeilen.append(f"- Python {n} {w['v']} (app/requirements-*.lock): {', '.join(w['ids'])}")
     oc = pb.get("opencode") or {}
     if oc:
-        zeilen.append(f"- OpenCode {oc['alt']} → {oc['neu']} (app/werkstatt.py OPENCODE_VERSION und OPENCODE_SHA512)")
+        zeilen.append(f"- OpenCode {oc['alt']} → {oc['neu']} (app/entwickeln.py OPENCODE_VERSION und OPENCODE_SHA512)")
     return "\n".join(zeilen)
 
 
@@ -315,7 +284,7 @@ def _rechner(rolle, d, c, lang):
     name = f"{host} ({NAMEN[rolle][i]})" if host else FALLBACK[rolle][i]
     out = {"rolle": rolle, "name": name, "da": s is not None, "nacht": nacht_an(rolle, c),
            "wartet": int(d["wartet"].get(rolle) or 0), "neustart_nacht": d["neustart_nacht"].get(rolle) == _tag(),
-           "opencode": opencode_da(rolle, s)}
+           "opencode": opencode_hier()}
     if s:
         out.update({k: v for k, v in s.items() if k != "opencode"})
     return out
@@ -337,7 +306,7 @@ def overview(lang="de", now=None):
     pak = gepinnt()
     alt = opencode_version()
     return {"on": True, "checked": int(d.get("checked") or 0), "next": int((d.get("checked") or now) + CHECK_EVERY),
-            "rechner": [_rechner(r, d, c, lang) for r in rollen(cfg)],
+            "rechner": [_rechner(r, d, c, lang) for r in rollen()],
             "osv": {"t": int(osv.get("t") or 0), "fehler": osv.get("fehler") is True, "n": len(pak),
                     "warn": [{"n": n, "v": w["v"], "ids": w["ids"]} for n, w in sorted((osv.get("warn") or {}).items())]},
             "opencode": {"alt": alt, "neu": oc.get("neu") or "", "t": int(oc.get("t") or 0), "fehler": oc.get("fehler") is True,
@@ -368,8 +337,7 @@ def _spark_nebenan():
 async def pruefen_alle(now=None):
     now = time.time() if now is None else now
     _change(lambda d: d.update(checked=int(now)))
-    cfg = load_config()
-    for r in rollen(cfg):
+    for r in rollen():
         await asyncio.to_thread(tun, r, "pruefen")
     if notaus.blocks("internet"):
         print("systemupdate: internet abgelehnt notaus", flush=True)
@@ -553,9 +521,6 @@ async def admin_einspielen(request: Request):
         print("systemupdate: einspielen abgelehnt notaus", flush=True)
         raise HTTPException(409, WARUM["notaus"])
     s = await asyncio.to_thread(stand, r, True)
-    if s is None:
-        print("systemupdate: einspielen abgelehnt weg", flush=True)
-        raise HTTPException(503, WARUM["weg"])
     if s["unit"] or s["lauf"]["laeuft"]:
         print("systemupdate: einspielen abgelehnt laeuft", flush=True)
         raise HTTPException(409, WARUM["laeuft"])
@@ -598,9 +563,6 @@ async def admin_neustart(request: Request):
         print("systemupdate: neustart abgelehnt wann", flush=True)
         raise HTTPException(400, "wann: jetzt oder nacht")
     s = await asyncio.to_thread(stand, r, True)
-    if s is None:
-        print("systemupdate: neustart abgelehnt weg", flush=True)
-        raise HTTPException(503, WARUM["weg"])
     if not s["neustart"]:
         print("systemupdate: neustart abgelehnt nicht noetig", flush=True)
         raise HTTPException(409, WARUM["nicht_noetig"])
@@ -620,7 +582,7 @@ async def admin_neustart(request: Request):
     return {"neustart": True, "rechner": r}
 
 
-NACHT_KEY = {"panel": "system_updates_night_panel", "modelle": "system_updates_night_models"}
+NACHT_KEY = {"panel": "system_updates_night_panel"}
 
 
 @router.post("/api/admin/sysup/nacht", dependencies=[Depends(auth), Depends(admin_code)])

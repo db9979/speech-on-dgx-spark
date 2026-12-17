@@ -1,4 +1,4 @@
-# Speech on DGX Spark: Hinweise für Claude
+# Speech: Hinweise für Claude
 
 Verbindlich ist die **Coding-Richtlinie**: [docs/de/richtlinien.md](docs/de/richtlinien.md) (englisch: [docs/en/guidelines.md](docs/en/guidelines.md)), dazu die **Sicherheits-Checkliste** [docs/de/sicherheits-checkliste.md](docs/de/sicherheits-checkliste.md) ([docs/en/security-checklist.md](docs/en/security-checklist.md)) mit ihrem Teil „Stand der Technik“. Vor jeder Änderung den Kopf der Richtlinie bis einschließlich Teil 0 lesen, die anderen Teile nach der Tabelle „Lesen nach Bedarf“ dort, wenn die Änderung ihren Bereich berührt (Kopf und diese Datei zusammen höchstens 15 KB, `test_richtlinie`); diese Datei ist nur die Kurzfassung.
 

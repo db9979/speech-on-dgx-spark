@@ -3,25 +3,21 @@ weiterhin komplett funktioniert“): what the Spark needs to keep running in the
 
 Zustand → Überblick → „Ohne Internet“ → „Jetzt prüfen“ (POST /api/admin/offline/check, admin, rate limit "offline")
 looks once, only reading, at:
-- Sprachmodell, Hören, Sprechen: do they answer (dienstwacht.probe, like the Dienst-Wächter). They load only from their
-  own disk: the engines with HF_HUB_OFFLINE (engine.sh, modelle.py's Docker recipe, the Notbetrieb unit), the speech
-  servers after modelle.ohne_netz(); test_offline keeps every loader so;
-- the clocks: this computer's (common.uhr: set by a time server?), the time server in the home network
-  (watch.zeitserver, one SNTP question to UDP 123 after netguard.resolve at the home level, nothing else is sent) and,
-  when the models run on another computer, its clock against this one (steuer.uhr_vergleich): its Wärter takes a
-  request only within tarswart.WINDOW seconds, so two clocks drifting apart without the internet stop every command;
+- the endpoints (Einstellungen → Endpunkte): does each one that is set answer (endpunkte.STATUS, the look every few
+  seconds); they are addresses in the home network, so they keep answering without the internet;
+- the clocks: this computer's (common.uhr: set by a time server?) and the time server in the home network
+  (watch.zeitserver, one SNTP question to UDP 123 after netguard.resolve at the home level, nothing else is sent);
 - the names the Spark is reached by from outside (chat.verbund_domain and the name this page was opened with): do
   they point into the home network? Without the internet a name that points out is not found, and the apps lose the
   Spark unless the router knows the name (a local DNS entry);
 - what pauses without the internet (dienstwacht: watched services on public addresses, functions that need it).
 
 The answer carries fixed words, numbers and the Spark's own names; the journal one line "offline: pruefung" with the
-counts. alerts() puts a hint on top of the admin pages while the model computer refuses because of the time, which
-otherwise looks as if it were gone (Notbetrieb).
+counts.
 
 watch.zeitserver: one private IPv4 address (the FRITZ!Box: Heimnetz → Netzwerk → Zeitsynchronisation). install.sh
-writes it for systemd-timesyncd or chrony on each computer, with the usual servers behind it; the model computer gets
-it with the speech settings (common.SYNC_SECTIONS "watch"). Checked the same way here, in admin.py and in install.sh.
+writes it for systemd-timesyncd or chrony, with the usual servers behind it. Checked the same way here, in admin.py
+and in install.sh.
 """
 import asyncio
 import ipaddress
@@ -33,11 +29,11 @@ import time
 from fastapi import APIRouter, Depends, Request
 
 import dienstwacht
+import endpunkte
 import features
 import guard
 import netguard
-import steuer
-from common import load_config, model_local, uhr
+from common import load_config, uhr
 from core import auth
 
 router = APIRouter()
@@ -45,10 +41,8 @@ router = APIRouter()
 NTP_PORT, NTP_WAIT = 123, 1.5   # one SNTP question, this long for the answer
 NTP_1970 = 2208988800           # seconds from 1900 (NTP) to 1970
 UHR_OK = 2.0                    # two clocks this close count as the same
-UHR_WARN = 30.0                 # from here on the Wärter's window (60 s) comes close
 NAME_WAIT = 3.0                 # a name lookup may take this long without the internet
 NAME = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
-MODELS = ("qwen", "asr", "tts")
 
 
 def zeitserver(v):
@@ -128,7 +122,7 @@ def _ab(s):
     return f"{abs(s):.0f} s" if abs(s) >= 10 else f"{abs(s):.1f} s"
 
 
-def uhr_rows(cfg, hier=None, server=None, modell=None):
+def uhr_rows(cfg, hier=None, server=None):
     """The clock rows from what was measured (kept apart for the tests: no time of day, no network)."""
     rows = []
     hier = uhr() if hier is None else hier
@@ -150,42 +144,23 @@ def uhr_rows(cfg, hier=None, server=None, modell=None):
         lvl = "ok" if abs(ab) < UHR_OK else "warn"
         rows.append(_row("zeitserver", lvl, f"Zeitserver im Heimnetz ({zs}) antwortet in {ms} ms, Abstand zur Uhr hier {_ab(ab)}.",
                          f"Time server in the home network ({zs}) answers in {ms} ms, {_ab(ab)} from the clock here.", "zeit"))
-    if model_local(cfg):
-        return rows
-    if modell is None:
-        rows.append(_row("modelluhr", "warn", "Uhr des Modell-Rechners: nicht gelesen (antwortet nicht oder ältere Version).",
-                         "Clock of the model computer: not read (no answer or an older version).", "modelle"))
-    elif modell.get("abgelehnt"):
-        rows.append(_row("modelluhr", "bad", "Uhr des Modell-Rechners weicht über 60 s ab: er nimmt keine Befehle vom Panel an.",
-                         "Clock of the model computer is more than 60 s off: it takes no commands from the panel.", "zeit"))
-    else:
-        ab = modell["ab"]
-        lvl = "ok" if abs(ab) < UHR_OK else ("warn" if abs(ab) < UHR_WARN else "bad")
-        ntp = {True: ("von einem Zeitserver gestellt", "set by a time server"),
-               False: ("läuft frei", "runs freely"), None: ("", "")}[modell.get("ntp")]
-        rows.append(_row("modelluhr", lvl,
-                         f"Uhr des Modell-Rechners: {_ab(ab)} {'vor' if ab >= 0 else 'nach'}" + (f", {ntp[0]}." if ntp[0] else "."),
-                         f"Clock of the model computer: {_ab(ab)} {'ahead' if ab >= 0 else 'behind'}" + (f", {ntp[1]}." if ntp[1] else "."),
-                         "zeit"))
     return rows
 
 
-async def _models(cfg):
+def endpunkt_rows(now=None):
+    """One row per endpoint kind that is set: answers or not (the last look, endpunkte.STATUS)."""
     rows = []
-    act = dienstwacht.active(cfg=cfg)
-    for sid in MODELS:
-        if sid not in act:
+    for art in endpunkte.ARTEN:
+        e = endpunkte.eintrag(art)
+        if e is None:
             continue
-        key, p = next(iter(act[sid].items()))
-        try:
-            ok = (await dienstwacht.probe(sid, key, p, cfg)).ok
-        except Exception:   # noqa: BLE001 - a check never fails because of one service
-            ok = False
-        de, en = dienstwacht.SVC[sid][:2]
-        rows.append(_row(sid, "ok" if ok else "bad",
-                         f"{de}: antwortet, lädt nur aus dem eigenen Speicher." if ok else f"{de}: antwortet nicht.",
-                         f"{en}: answers, loads only from its own disk." if ok else f"{en}: does not answer.", "modelle"))
-    return rows, act
+        de, en = endpunkte.NAMEN[art]
+        ok = (endpunkte.STATUS.get(e["url"]) or {}).get("ok") is True and not endpunkte.weg_url(e["url"], now)
+        rows.append(_row(art, "ok" if ok else "bad",
+                         f"{de}: antwortet, im Heimnetz auch ohne Internet." if ok else f"{de}: antwortet nicht.",
+                         f"{en}: answers, at home also without the internet." if ok else f"{en}: does not answer.",
+                         "endpunkte"))
+    return rows
 
 
 async def _paused(cfg, act):
@@ -193,7 +168,7 @@ async def _paused(cfg, act):
     c = cfg.get("chat") or {}
     names = []
     for sid, parts in act.items():
-        if sid in MODELS or sid == "inet" or sid not in dienstwacht.SVC:
+        if sid == "inet" or sid not in dienstwacht.SVC:
             continue
         for key, p in parts.items():
             host = dienstwacht._host(sid, p)
@@ -244,9 +219,9 @@ async def check(request, cfg=None):
     t0 = time.monotonic()
     zs = zeitserver((cfg.get("watch") or {}).get("zeitserver"))
     server_task = asyncio.to_thread(sntp, zs) if zs else asyncio.sleep(0, None)
-    modell_task = asyncio.to_thread(steuer.uhr_vergleich, cfg) if not model_local(cfg) else asyncio.sleep(0, None)
-    (models, act), server, modell, names = await asyncio.gather(_models(cfg), server_task, modell_task, _addresses(request, cfg))
-    rows = models + uhr_rows(cfg, server=server, modell=modell) + names + await _paused(cfg, act)
+    act = dienstwacht.active(cfg=cfg)
+    server, names = await asyncio.gather(server_task, _addresses(request, cfg))
+    rows = endpunkt_rows() + uhr_rows(cfg, server=server) + names + await _paused(cfg, act)
     count = {k: sum(r["level"] == k for r in rows) for k in ("ok", "warn", "bad")}
     ms = int((time.monotonic() - t0) * 1000)
     print(f"offline: pruefung | {count['ok']} ok {count['warn']} warnung {count['bad']} fehler | {ms} ms", flush=True)
@@ -259,11 +234,3 @@ async def admin_check(request: Request):
     guard.limit(request, "offline", admin=True)
     return await check(request)
 
-
-def alerts(now=None):
-    """A hint on top of the admin pages while the model computer refuses because of the time (steuer.uhr_abgelehnt)."""
-    if not steuer.uhr_abgelehnt(now):
-        return []
-    return [{"kind": "uhr", "level": "bad", "go": "Einstellungen → Spark → Betrieb → Zeitserver im Heimnetz",
-             "text": "Die Uhren von Panel- und Modell-Rechner gehen über 60 Sekunden auseinander: der Modell-Rechner nimmt "
-                     "keine Befehle an und wirkt wie weg. Abhilfe: ein Zeitserver im Heimnetz für beide Rechner."}]

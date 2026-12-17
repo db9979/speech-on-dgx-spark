@@ -190,7 +190,7 @@ class Live(unittest.TestCase):
         for path in glob.glob(os.path.join(os.path.dirname(live.__file__), "*.py")):
             with open(path, encoding="utf-8") as f:
                 names |= set(re.findall(r'"function":\s*\{\s*"name":\s*"([a-z_]+)"', f.read()))
-        names -= {"get_time"}
+        names -= {"get_time", "uhrzeit"}   # the test tools of the live check and of the endpoint check (endpunkteseite)
         # tool steps the panel writes itself (a running job: .now("tool", …), its steps, live.job(why, tool, …)):
         # each needs a target too, else a new job would stand nowhere in the picture (Dominik 2026-10-12)
         own = set()
@@ -263,38 +263,43 @@ class Live(unittest.TestCase):
                 notaus._auto_seen.update(before)
 
     def test_services_state(self):
-        """Hören, Sprechen and the language model carry a dot: running, loading, not answering, off; a change and a
-        watchdog restart are events (point 10 of the list, Dominik 2026-10-10)."""
+        """Hören, Sprechen and the language model carry a dot: running, loading, not answering, off (no endpoint); a
+        change is an event (point 10 of the list, Dominik 2026-10-10). Hören and Sprechen take it from their endpoints."""
         reset()
         set_logs(live=True)
         try:
             live._svc.clear()
-            cfg = {"asr": {"enabled": True}, "tts": {"enabled": True}}
-            live.services({"asr": {"status": "ok", "queue": {"waiting": 2, "running": 1}}, "tts": {"status": "loading"}}, cfg, now=1000)
+            import endpunkte
+            import notbetrieb
+            gesetzt, weg = {"asr", "tts"}, set()
+            p = [unittest.mock.patch.object(endpunkte, "eingerichtet", lambda art: art in gesetzt),
+                 unittest.mock.patch.object(endpunkte, "weg", lambda art: art in weg),
+                 unittest.mock.patch.object(notbetrieb, "hoert", lambda cfg=None, now=None: False),
+                 unittest.mock.patch.object(notbetrieb, "spricht", lambda cfg=None, now=None: False)]
+            for x in p:
+                x.start()
+                self.addCleanup(x.stop)
+            cfg = {}
+            live.services({"asr": {"status": "ok", "queue": {"waiting": 2, "running": 1}}, "tts": None}, cfg, now=1000)
             self.assertEqual(live.snapshot(now=1001)["svc"]["asr"], {"st": "ok", "word": "läuft", "ago": 1, "wait": 2, "run": 1})
-            live.services({"asr": None, "tts": {"status": "loading"}}, cfg, now=1003)
+            weg.add("asr")
+            live.services({"asr": None, "tts": None}, cfg, now=1003)
             live.llm_seen(False, "llm_down", now=1004)
             d = live.snapshot(now=1010)
-            self.assertEqual({k: v["st"] for k, v in d["svc"].items()}, {"asr": "down", "tts": "load", "qwen": "down"})
+            self.assertEqual({k: v["st"] for k, v in d["svc"].items()}, {"asr": "down", "tts": "ok", "qwen": "down"})
             self.assertEqual(d["svc"]["asr"]["word"], "antwortet nicht")
-            live.services({"asr": None, "tts": None}, {"asr": {"enabled": True}, "tts": {"enabled": False}}, now=1011)
-            self.assertEqual(live.snapshot(now=1012)["svc"]["tts"]["st"], "off")
-            # Mischbetrieb gave Hören and Sprechen away on purpose (Dominik 2026-12-01): off with who does it, never red
-            import notbetrieb
-            import steuer
-            with unittest.mock.patch.object(steuer, "stimme_frei", lambda now=None: True), \
-                    unittest.mock.patch.object(notbetrieb, "hoert", lambda cfg=None, now=None: True), \
-                    unittest.mock.patch.object(notbetrieb, "spricht", lambda cfg=None, now=None: False):
-                live.services({"asr": None, "tts": {"status": "error"}}, cfg, now=1011)
+            gesetzt.discard("tts")
+            live.services({"asr": None, "tts": None}, cfg, now=1011)
+            self.assertEqual((live.snapshot(now=1012)["svc"]["tts"]["st"], live.snapshot(now=1012)["svc"]["tts"]["word"]),
+                             ("off", "kein Endpunkt"))
+            # the endpoint is gone, this device's Parakeet hears instead (notbetrieb.py): said with fixed words
+            with unittest.mock.patch.object(notbetrieb, "hoert", lambda cfg=None, now=None: True):
+                live.services({"asr": None, "tts": None}, cfg, now=1011)
             d = live.snapshot(now=1012)["svc"]
-            self.assertEqual((d["asr"]["st"], d["asr"]["word"]), ("off", "Mischbetrieb: der Panel-Rechner hört"))
-            self.assertEqual((d["tts"]["st"], d["tts"]["word"]), ("off", "aus im Mischbetrieb"))
-            live.services({"asr": None, "tts": None}, {"asr": {"enabled": True}, "tts": {"enabled": False}}, now=1011)
-            live.restarted("ASR", "antwortet seit 300 s nicht", True)
+            self.assertEqual((d["asr"]["st"], d["asr"]["word"]), ("down", "antwortet nicht · der Panel-Rechner hört"))
             texts = [e["text"] for e in live.snapshot(now=1013)["events"] if e["area"] == "Dienste"]
             self.assertIn("Hören: antwortet nicht", texts)
             self.assertIn("Sprachmodell: antwortet nicht", texts)
-            self.assertTrue(any(t.startswith("ASR neu gestartet") for t in texts))
             # Vorrang für Personen (stufe.py): a star at the request
             import stufe
             from types import SimpleNamespace

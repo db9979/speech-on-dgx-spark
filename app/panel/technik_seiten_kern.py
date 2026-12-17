@@ -4,35 +4,30 @@ from technik_seiten import S
 
 SEITEN = {
     "llm": {
-        "stand": "3a6b7cbf5a",
+        "stand": "5fe594ceec",
         "bezug": {
             "chat.chat": ["s1"], "chat._answer": ["s2", "s4", "s6"], "llm.model": ["s3"], "llm.known_model": ["s3"], "llm.url": ["s1"], "llm.complete": ["s1"],
             "chat.sampling": ["s4"], "chat.first_within": ["s8"], "chat.ContextFull": ["s7"],
             "chat.llm_error_code": ["s12"], "chat.LLM_GONE": ["s12"], "chat.prompt_sizes": ["s11"],
             "stufe.wait_turn": ["s5"], "vorrang.run": ["s1"], "wartung.paused": ["s1w"], "wartung.sentence": ["s1w"], "wartung.MAX_MIN": ["s1w"],
             "verbrauch.llm": ["s11"], "verbrauch.over": ["s5"], "verbrauch.warn": ["s11"],
-            "wartung.auto_tick": ["s1w"], "wartung.AUTO_MIN": ["s1w"],
+            "endpunkte.url": ["s2"], "endpunkte.weg": ["s1w"], "notbetrieb.antwort": ["s1w"],
         },
-        "kurz": ("Das Sprachmodell schreibt die Antworten: das eigene hinter dem LLM-Tor. Das "
-                 "Panel spricht es an der eingestellten Adresse über die OpenAI-Schnittstelle an, gestreamt, und sorgt "
-                 "dafür, dass Sprache immer vor Hintergrundarbeit kommt. Adresse, Schlüssel und Modellname stehen nur in llm.py; "
-                 "jede Hintergrundaufgabe fragt über llm.complete. Mit Funktionen → Hilfsmodell "
-                 "schreibt die Aufträge aus llm.HELFER_JOBS erst das kleine Hilfsmodell, sonst sofort das große. Mit Funktionen → "
-                 "Fremde Modell-Dienste fragt llm.fremd stattdessen ein geprüftes Modell im Heimnetz (für alle oder als "
-                 "Ersatz, solange der Modell-Rechner weg ist); die eigenen Prüfungen bleiben beim eigenen (llm.eigen).",
-                 "The language model writes the answers: the own one behind the LLM-Tor. The panel "
-                 "talks to it at the configured address through the OpenAI interface, streamed, and makes sure speech "
-                 "always comes before background work. Address, key and model name live only in llm.py; every "
-                 "background job asks through llm.complete. With Features → Helper model the small "
-                 "helper model writes the jobs in llm.HELFER_JOBS first, else the big one at once. With Features → Foreign "
-                 "model services llm.fremd asks a checked model in the home network instead (for everyone or as a "
-                 "fallback while the model computer is gone); the own checks stay with the own one (llm.eigen)."),
-        "warum": ("Die GPU teilt sich das Modell mit der Sprachausgabe. Wartet eine Person, darf kein Lernen oder "
-                  "Aufräumen im Hintergrund die Antwort bremsen. Und ein hängendes oder fehlendes Modell soll einen "
-                  "klaren Satz ergeben, keine Minuten Stille.",
-                  "The GPU is shared between the model and speech output. While a person waits, no learning or tidying "
-                  "in the background may slow the answer. And a hanging or missing model should give a clear sentence, "
-                  "not minutes of silence."),
+        "kurz": ("Das Sprachmodell schreibt die Antworten. Es läuft hinter einem OpenAI-kompatiblen Endpunkt im "
+                 "Heimnetz (Einstellungen → Endpunkte). Das Panel spricht es dort gestreamt an und sorgt dafür, dass "
+                 "Sprache immer vor Hintergrundarbeit kommt. Adresse, Schlüssel und Modellname holt nur llm.py aus "
+                 "endpunkte.py; jede Hintergrundaufgabe fragt über llm.complete. Mit Funktionen → Hilfsmodell schreibt "
+                 "die Aufträge aus llm.HELFER_JOBS erst das Hilfsmodell (eigener Endpunkt oder Modellname), sonst sofort "
+                 "das Sprachmodell.",
+                 "The language model writes the answers. It runs behind an OpenAI-compatible endpoint in the home "
+                 "network (Settings → Endpoints). The panel talks to it there, streamed, and makes sure speech always "
+                 "comes before background work. Only llm.py takes address, key and model name from endpunkte.py; every "
+                 "background job asks through llm.complete. With Features → Helper model the helper model (own "
+                 "endpoint or model name) writes the jobs in llm.HELFER_JOBS first, else the language model at once."),
+        "warum": ("Wartet eine Person, darf kein Lernen oder Aufräumen im Hintergrund die Antwort bremsen. Und ein "
+                  "hängendes oder fehlendes Modell soll einen klaren Satz ergeben, keine Minuten Stille.",
+                  "While a person waits, no learning or tidying in the background may slow the answer. And a hanging "
+                  "or missing model should give a clear sentence, not minutes of silence."),
         "ablauf": [
             S("s1", "start", ("Sprache zuerst", "Speech first"),
               ("vorrang.mark bei jedem Stück", "vorrang.mark with every piece"),
@@ -47,56 +42,45 @@ SEITEN = {
               ("Hat ein Admin das Sprachmodell für ein Update angehalten, fragt das Panel es gar nicht erst: die Antwort "
                "ist sofort ein fester Satz mit der Restzeit, auch die Weiche und System One fragen nicht. "
                "Hintergrundarbeit am Modell wartet, bis die Pause endet, und zählt das nicht als Abbruch. Am Ende der "
-               "Zeit endet die Pause erst, wenn das Modell {wartung.OK_N}-mal hintereinander antwortet. Mit „Automatisch bei "
-               "Neustart“ pausiert das Panel selbst, sobald ein Dienst des Sprachmodells neu startet oder umschaltet (höchstens "
-               "{wartung.AUTO_MIN} min), und macht weiter, sobald das Modell wieder antwortet. Läuft das Modell auf einem "
-               "anderen Rechner, der nicht antwortet (Notbetrieb, steuer.weg), gilt dasselbe mit dem Satz „Der Spark macht "
-               "gerade Pause.“; der Dienst-Wächter meldet den Ausfall trotzdem. Mit Funktionen → Notbetrieb mit Parakeet "
-               "hört dann Parakeet auf dem Panel-Rechner, und feste Befehle (Home Assistant, Uhrzeit, Erinnerungen) "
-               "gehen ohne Modell (notbetrieb.antwort). Im Mischbetrieb des Modell-Rechners (steuer.mischbetrieb: ein "
-               "anderes Projekt hat die GPU) ist das eigene Modell mit Absicht aus: fester Satz, kein Ausfall-Alarm. "
-               "Antwortet ein fremder Modell-Dienst (llm.fremd), hält keine dieser Pausen die Frage an.",
+               "Zeit endet die Pause erst, wenn das Modell {wartung.OK_N}-mal hintereinander antwortet. Antwortet der "
+               "Endpunkt des Sprachmodells nicht (endpunkte.weg), gilt dasselbe mit dem Satz „Der Spark macht gerade "
+               "Pause.“; der Dienst-Wächter meldet den Ausfall trotzdem. Mit Funktionen → Notbetrieb mit Parakeet hört "
+               "dann Parakeet auf diesem Rechner, und feste Befehle (Home Assistant, Uhrzeit, Erinnerungen) gehen ohne "
+               "Modell (notbetrieb.antwort).",
                "When an admin paused the language model for an update, the panel does not ask it at all: the answer is "
                "a fixed sentence with the time left at once, the Weiche and System One do not ask either. Background "
                "work on the model waits until the pause ends and does not count that as a cancel. At the end of the "
-               "time the pause only ends once the model answers {wartung.OK_N} times in a row. With “Automatically on "
-               "restart” the panel pauses by itself as soon as a language model service restarts or switches (at most "
-               "{wartung.AUTO_MIN} min) and goes on once the model answers again. When the model runs on another "
-               "computer that does not answer (emergency mode, steuer.weg), the same holds with the sentence “The Spark "
-               "is taking a break right now.”; the Dienst-Wächter still reports the outage. With Features → Emergency "
-               "mode with Parakeet, Parakeet on the panel computer then hears, and fixed commands (Home Assistant, time, "
-               "reminders) work without a model (notbetrieb.antwort). In Mischbetrieb of the model computer "
-               "(steuer.mischbetrieb: another project has the GPU) the own model is off on purpose: a fixed sentence, "
-               "no outage alarm. While a foreign model service answers (llm.fremd), none of these pauses holds the "
-               "question."),
+               "time the pause only ends once the model answers {wartung.OK_N} times in a row. When the language "
+               "model's endpoint does not answer (endpunkte.weg), the same holds with the sentence “The Spark is taking "
+               "a break right now.”; the Dienst-Wächter still reports the outage. With Features → Emergency mode with "
+               "Parakeet, Parakeet on this computer then hears, and fixed commands (Home Assistant, time, reminders) "
+               "work without a model (notbetrieb.antwort)."),
               ("stop", "ja", ("„Ich werde gerade aktualisiert …“", "„I am being updated right now …“"))),
             S("s2", "schritt", ("Verbindung für diese Antwort", "Connection for this answer"),
               ("Zeitlimit {chat.TIMEOUT_RANGE.0} bis {chat.TIMEOUT_RANGE.1} s", "time limit {chat.TIMEOUT_RANGE.0} to {chat.TIMEOUT_RANGE.1} s"),
               ("Jede Antwort hat eine eigene Verbindung mit dem eingestellten Zeitlimit (ein Wert außerhalb gilt nicht) "
-               "und fünf Sekunden zum Verbinden. Ist ein Schlüssel eingetragen, geht er als Bearer mit. Das Modell ist "
-               "ein fester eigener Dienst und läuft nicht über den Wächter.",
+               "und fünf Sekunden zum Verbinden. Die Adresse kommt bei jeder Runde aus endpunkte.url: nur eine "
+               "eingetragene Adresse im Heimnetz, die netguard erlaubt, sonst der Ersatz. Ist ein Schlüssel "
+               "eingetragen, geht er als Bearer mit.",
                "Every answer has its own connection with the configured time limit (a value outside does not count) and "
-               "five seconds to connect. When a key is set, it goes along as Bearer. The model is a fixed own service "
-               "and does not go through the guard.")),
+               "five seconds to connect. The address comes from endpunkte.url at every round: only a set address in "
+               "the home network that netguard allows, else the stand-in. When a key is set, it goes along as "
+               "Bearer.")),
             S("s3", "schritt", ("Modellname", "Model name"),
               ("eingestellt oder /models", "configured or /models"),
-              ("Ist kein Modell eingestellt, fragt das Panel /models und nimmt den ersten Namen, alle {llm.MODELS_TTL} "
-               "Sekunden neu. Das eigene LLM-Tor nennt dort immer denselben Namen „sprachmodell“, egal welches Modell "
-               "läuft; welches wirklich läuft, fragt es die Engine selbst und gibt es im Feld „modell“ mit. Das zeigen "
-               "Live, Steuerzentrale, Gehäuse und Rechner-Blick (llm.known_model), nie nur die Einstellung.",
-               "When no model is configured, the panel asks /models and takes the first name, again every "
-               "{llm.MODELS_TTL} seconds. The own LLM-Tor always names the same „sprachmodell“ there, whatever model "
-               "runs; which one really runs it asks the engine itself and sends along in the field „modell“. Live, "
-               "control centre, case display and computer view show that (llm.known_model), never only the setting.")),
+              ("Steht am Endpunkt kein Modellname, fragt das Panel /models und nimmt den ersten Namen, alle "
+               "{llm.MODELS_TTL} Sekunden neu. Live, Steuerzentrale und Gehäuse zeigen diesen Namen (llm.known_model).",
+               "When the endpoint names no model, the panel asks /models and takes the first name, again every "
+               "{llm.MODELS_TTL} seconds. Live, control centre and case display show that name (llm.known_model).")),
             S("s4", "schritt", ("Anfrage bauen", "Build the request"),
               ("stream, max_tokens, Temperatur, Denken aus", "stream, max_tokens, temperature, thinking off"),
               ("Die Anfrage streamt, mit Länge, Temperatur, top_p, top_k und presence_penalty aus den Einstellungen "
-               "(0 = Standard des Servers; der Qualitätstest vergleicht mit der Qwen-Empfehlung). Denken ist "
+               "(0 = Standard des Endpunkts). Denken ist "
                "aus, außer „Vorher nachdenken“ ist an. Während der Werkzeugwahl gilt die eigene Temperatur dafür. Der "
                "Server meldet am Ende immer, wie viel er gelesen und geschrieben hat und wie viel aus seinem "
                "Zwischenspeicher kam.",
                "The request streams, with length, temperature, top_p, top_k and presence_penalty from the settings (0 = "
-               "the server's default; the quality test compares with Qwen's recommendation). Thinking is "
+               "the endpoint's default). Thinking is "
                "off unless „Think first“ is on. While a tool is chosen its own temperature applies. The server always "
                "reports at the end how much it read and wrote and how much came from its cache.")),
             S("s5", "frage", ("Wartet jemand mit Vorrang?", "Someone with priority waiting?"),
@@ -190,12 +174,12 @@ SEITEN = {
             ("{stufe.WAIT_RANGE.1} s", ("längste Wartezeit für Vorrang", "longest wait for priority"), "stufe.WAIT_RANGE"),
             ("{stufe.FIRST_MAX} s", ("so lange hält eine Antwort mit Vorrang höchstens auf", "a priority answer holds up at most this long"), "stufe.FIRST_MAX"),
             ("{wartung.MIN_MIN} bis {wartung.MAX_MIN} min", ("Dauer einer Wartungspause", "length of a maintenance pause"), "wartung.MAX_MIN"),
-            ("{wartung.AUTO_MIN} min", ("längste automatische Pause, bevor sie als Ausfall zählt", "longest automatic pause before it counts as an outage"), "wartung.AUTO_MIN"),
         ],
         "einstellen": [
-            ("Einstellungen → Sprachmodell: Adresse, Schlüssel und Modell; dazu Vorher nachdenken, Temperatur und Länge "
-             "einer Antwort.",
-             "Settings → Language model: Address, Key and Model; also Think first, Temperature and Length of an answer."),
+            ("Einstellungen → Endpunkte: Sprachmodell, Hilfsmodell und Bildverständnis (Adresse, Schlüssel, Modell, Ersatz).",
+             "Settings → Endpoints: language model, helper model and image understanding (address, key, model, stand-in)."),
+            ("Einstellungen → Sprachmodell: Vorher nachdenken, Temperatur und Länge einer Antwort.",
+             "Settings → Language model: Think first, Temperature and Length of an answer."),
             ("Einstellungen → Sprachmodell, unter Erweitert: Zeitlimit für eine Antwort.",
              "Settings → Language model, under Advanced: Time limit for an answer."),
             ("Funktionen → Vorrang für Personen: ausgewählte Profile bekommen ihre Antwort zuerst.",
@@ -206,8 +190,6 @@ SEITEN = {
              "je Profil für Tag, Woche und Monat.",
              "Features → Usage counter: counts tokens per model, task and profile; below it the quota per profile for "
              "day, week and month."),
-            ("Funktionen → Wartungspause → Automatisch bei Neustart: pausiert von selbst, wenn das Sprachmodell neu startet.",
-             "Features → Maintenance pause → Automatically on restart: pauses by itself when the language model restarts."),
         ],
         "sehen": [
             ("Zustand → Logs → Erweitert → Gespräch: pro Runde gelesene Tokens, davon aus dem Zwischenspeicher, und "
@@ -220,18 +202,14 @@ SEITEN = {
              "Below the answer (Show steps and approvals): the tools of the rounds with name, ✓/⚠ and time."),
             ("Zustand → Prüfen → Vorrang für Sprache: ob die Sprachausgabe flüssig bleibt, während das Modell rechnet.",
              "Status → Checks → Speech first: whether speech output stays smooth while the model computes."),
-            ("Spark teilen: Läuft das Panel auf einem anderen Rechner, stehen Sprachmodell, Spracherkennung, Sprachausgabe "
-             "und Bilder auf dem Modell-Rechner (Zustand → Live, Kasten „Modell-Rechner“); das Panel erreicht sie nur über "
-             "das TLS-Tor mit festem Zertifikat und steuert sie über den Wärter.",
-             "Spark split: when the panel runs on another computer, language model, speech recognition, speech output "
-             "and pictures are on the model computer (Status → Live, box \"Model computer\"); the panel reaches them only "
-             "through the TLS-Tor with a pinned certificate and controls them through the Wärter."),
+            ("Einstellungen → Endpunkte: ob der Endpunkt des Sprachmodells antwortet und wie schnell.",
+             "Settings → Endpoints: whether the language model's endpoint answers and how fast."),
         ],
         "code": [
             ("chat.chat", ("setzt „Sprache läuft“ bei jedem Stück", "sets „speech is running“ with every piece")),
             ("chat._answer", ("Verbindung, Anfrage, Runden (llm_round), Fehlerfälle", "connection, request, rounds (llm_round), errors")),
             ("llm.model", ("Modellname aus Einstellung oder /models, alle MODELS_TTL Sekunden neu", "model name from settings or /models, again every MODELS_TTL seconds")),
-            ("llm.known_model", ("das Modell, das wirklich läuft (Feld „modell“ des LLM-Tors)", "the model that really runs (the LLM-Tor's field „modell“)")),
+            ("llm.known_model", ("der Name des Modells am Endpunkt", "the name of the model at the endpoint")),
             ("llm.url", ("die eine Adresse des Sprachmodells", "the one address of the language model")),
             ("llm.complete", ("Aufruf jeder Hintergrundaufgabe, wartet in vorrang", "the call of every background job, waits in vorrang")),
             ("chat.sampling", ("top_p, top_k und presence_penalty", "top_p, top_k and presence_penalty")),
@@ -244,7 +222,9 @@ SEITEN = {
             ("vorrang.mark", ("Marke „Sprache läuft“", "mark „speech is running“")),
             ("vorrang.run", ("Hintergrundarbeit weicht der Sprache; innen ohne zweites Warten", "background work gives way to speech; inside without a second wait")),
             ("wartung.paused", ("Wartungspause: das Modell wird nicht gefragt", "maintenance pause: the model is not asked")),
-            ("wartung.auto_tick", ("Wartungspause von selbst, wenn das Sprachmodell neu startet", "maintenance pause by itself when the language model restarts")),
+            ("endpunkte.url", ("Adresse im Heimnetz, Wächter, Ersatz", "address in the home network, guard, stand-in")),
+            ("endpunkte.weg", ("antwortet der Endpunkt nicht mehr?", "does the endpoint not answer any more?")),
+            ("notbetrieb.antwort", ("feste Befehle ohne Modell", "fixed commands without a model")),
             ("wartung.sentence", ("der feste Satz mit der Restzeit", "the fixed sentence with the time left")),
             ("verbrauch.llm", ("zählt Tokens einer Runde", "counts the tokens of a round")),
             ("verbrauch.over", ("welche Grenze ist voll: Tag, Woche oder Monat?", "which limit is full: day, week or month?")),
@@ -256,7 +236,7 @@ SEITEN = {
     },
     # ------------------------------------------------------------------ Wissen: how a question finds passages
     "wissen": {
-        "stand": "ede403a172",
+        "stand": "366426b270",
         "bezug": {
             "lokal.MAX_HITS": ["s5"], "wissen.search": ["s1", "s8", "s9"], "documents.search": ["s5", "s6"],
             "documents._terms": ["s5"], "documents.match_docs": ["s4"], "docembed.query": ["s3"],
@@ -308,7 +288,7 @@ SEITEN = {
             "hoerstueck_diskussion.schritt": ["s13"], "hoerstueck_diskussion.pruefe_plan": ["s13"],
             "hoerstueck_diskussion.pruefe_kapitel": ["s13"], "hoerstueck_diskussion.gespraech_ok": ["s13"],
             "hoerstueck_diskussion.guete": ["s13"], "hoerstueck_diskussion.zusatz": ["s13"],
-            "hoerstueck_diskussion.klang_von": ["s13"], "hoerstueck_diskussion.pause_ms": ["s13"],
+            "hoerstueck.stimme_von": ["s13"], "hoerstueck_diskussion.pause_ms": ["s13"],
             "hoerstueck_diskussion.rueckmeldungen": ["s13"],
             "hoerstueck_diskussion.paare": ["s13"], "hoerstueck_diskussion.bogen": ["s13"],
             "hoerstueck_diskussion.fassungen": ["s13"], "hoerstueck_diskussion.aenderung": ["s13"],
@@ -411,13 +391,11 @@ SEITEN = {
             S("s3", "schritt", ("Bedeutungsvektor der Frage", "Meaning vector of the question"),
               ("höchstens {docembed.QUERY_TIMEOUT} s warten", "wait at most {docembed.QUERY_TIMEOUT} s"),
               ("Mit Bedeutungssuche rechnet ein kleines Vektormodell (eigener Prozess, nur Prozessor) den Vektor der "
-               "Frage. Es startet nur bei mindestens {docembed.MIN_FREE_GIB} GiB freiem Speicher (auf einem Panel-Rechner "
-               "{docembed.MIN_FREE_PANEL_GIB} GiB) und endet nach "
+               "Frage. Es startet nur bei mindestens {docembed.MIN_FREE_GIB} GiB freiem Speicher und endet nach "
                "{docembed.IDLE_STOP|min} Minuten ohne Arbeit. Kommt kein Vektor, sucht der Spark nur im Volltext, "
                "ohne Fehler.",
                "With meaning search a small vector model (own process, processor only) computes the question's "
-               "vector. It starts only with at least {docembed.MIN_FREE_GIB} GiB free memory (on a panel computer "
-               "{docembed.MIN_FREE_PANEL_GIB} GiB) and ends after "
+               "vector. It starts only with at least {docembed.MIN_FREE_GIB} GiB free memory and ends after "
                "{docembed.IDLE_STOP|min} minutes without work. Without a vector the Spark searches full text only, "
                "without an error."),
               ("info", ("kein Vektor", "no vector"), ("nur Volltext", "full text only"))),
@@ -554,7 +532,6 @@ SEITEN = {
             ("{documents.HEAD_WEIGHT}", ("Gewicht der Kontextzeile", "weight of the context line"), "documents.HEAD_WEIGHT"),
             ("{docembed.QUERY_TIMEOUT} s", ("längstes Warten auf den Fragevektor", "longest wait for the question vector"), "docembed.QUERY_TIMEOUT"),
             ("{docembed.MIN_FREE_GIB} GiB", ("freier Speicher, damit das Vektormodell startet", "free memory for the vector model to start"), "docembed.MIN_FREE_GIB"),
-            ("{docembed.MIN_FREE_PANEL_GIB} GiB", ("dasselbe auf einem Panel-Rechner (Spark teilen)", "the same on a panel computer (Spark teilen)"), "docembed.MIN_FREE_PANEL_GIB"),
             ("{lokal.MAX_HITS}", ("Treffer höchstens bei „Erst lokal suchen“", "hits at most with „Look locally first“"), "lokal.MAX_HITS"),
             ("{lokal.MAX_HIT_CHARS}", ("Zeichen je Treffer bei „Erst lokal suchen“, um die Suchwörter", "characters per hit with „Look locally first“, around the search words"), "lokal.MAX_HIT_CHARS"),
             ("{lokal.MAX_WEB_CHARS}", ("Zeichen höchstens aus der Websuche des Panels bei „Erst lokal suchen“", "characters at most from the panel's web search with „Look locally first“"), "lokal.MAX_WEB_CHARS"),
@@ -979,9 +956,8 @@ SEITEN = {
                  "Wahl; unter {hoerstueck.ZEILEN_MIN} Zeilen entsteht keins. In der ruhigen Kette nach den "
                  "Auswertungen spricht hoerstueck.zeile je Schritt genau eine Zeile über tonteile.sprich mit Stufe "
                  "„hinten“ und Vorrang-Schlüssel (common.signed_low), durch vorrang.run: echte Sprache bricht ab, die "
-                 "Zeile kommt wieder. Lädt VoiceDesign erst (es läuft nach Bedarf), wartet die Zeile 30 Sekunden und kommt "
-                 "wieder; erst nach 10 Minuten ohne VoiceDesign, oder sofort, wenn es nicht starten kann, sprechen die "
-                 "festen Stimmen für den Rest des Stücks, und das Drehbuch nennt den Grund (hoerstueck.ERSATZ). "
+                 "Zeile kommt wieder. Die Stimmen sind die drei des Admins, Namen, die der Endpunkt Sprachausgabe anbietet; "
+                 "ältere Stücke behalten ihren Hinweis unter dem Drehbuch (hoerstueck.ERSATZ). "
                  "hoerstueck.zusammen setzt die Teile mit Pausen zusammen, merkt sich den Beginn "
                  "jeder Zeile (das Panel und die App heben beim Abspielen die Zeile hervor), ffmpeg schreibt Opus und "
                  "hoerstueck.m4a eine AAC-Kopie für den Player des iPhones und Telegram (beide nehmen kein Ogg). "
@@ -1028,9 +1004,8 @@ SEITEN = {
                  "hoerstueck_diskussion.rundheit misst das fertige Drehbuch mit festen Zahlen (Wert von 10, in Live "
                  "nur Zahlen). Die Sprechweise setzt das Panel nach der Art des Beitrags "
                  "(hoerstueck_diskussion.sprechweise), ein Wort einer festen Liste; zur Sprachausgabe geht nur der feste englische Zusatz des Panels "
-                 "(hoerstueck_diskussion.zusatz, als art von tonteile.sprich: bei VoiceDesign an der Beschreibung der "
-                 "Rolle, sonst als instructions), die Stimmen sind feste Beschreibungen je Rolle "
-                 "(hoerstueck_diskussion.klang_von, „▶ Probe“ nur für den Admin). Pausen nach festen Regeln "
+                 "(hoerstueck_diskussion.zusatz, als art von tonteile.sprich, als instructions), die Stimmen sind die "
+                 "Namen des Sprachausgabe-Endpunkts, die der Admin je Rolle wählt (hoerstueck.stimme_von). Pausen nach festen Regeln "
                  "(hoerstueck_diskussion.pause_ms), kurze Rückmeldungen aus einer festen Liste nur mitten in einer "
                  "langen Erklärung, das Wort nach Regel (hoerstueck_diskussion.rueckmeldungen), je Stimme einmal gesprochen und behalten. Die Hörprobe des Admins "
                  "ist eine Diskussion mit nur zwei Kapiteln und höchstens {hoerstueck.PROBE_ZEICHEN} Zeichen, sofort, "
@@ -1045,9 +1020,8 @@ SEITEN = {
                  "chosen length; below {hoerstueck.ZEILEN_MIN} lines none is made. In the quiet chain after the "
                  "analyses hoerstueck.zeile speaks exactly one line per step through tonteile.sprich with the stage "
                  "„last“ and the priority key (common.signed_low), through vorrang.run: real speech cancels, the line "
-                 "comes again. While VoiceDesign is still loading (it runs on demand) the line waits 30 seconds and comes "
-                 "again; only after 10 minutes without VoiceDesign, or at once when it cannot start, the fixed voices "
-                 "speak for the rest of the piece, and the script names the reason (hoerstueck.ERSATZ). "
+                 "comes again. The voices are the admin's three, names the speech output endpoint offers; older pieces "
+                 "keep their note under the script (hoerstueck.ERSATZ). "
                  "hoerstueck.zusammen puts the parts together with pauses, keeps the start of every line "
                  "(the panel and the app mark the line while it plays), ffmpeg writes Opus and hoerstueck.m4a an AAC "
                  "copy for the iPhone's player and Telegram (neither takes Ogg). hoerstueck.melden sends „Hörstück "
@@ -1094,9 +1068,9 @@ SEITEN = {
                  "hoerstueck_diskussion.rundheit measures the finished script with fixed numbers (a value of 10, in "
                  "Live only numbers). The panel sets the way of speaking by the kind of contribution "
                  "(hoerstueck_diskussion.sprechweise), a word of a fixed list; only the panel's fixed English addition goes to the speech output "
-                 "(hoerstueck_diskussion.zusatz, as art of tonteile.sprich: with VoiceDesign at the role's description, "
-                 "else as instructions), the voices are fixed descriptions per role (hoerstueck_diskussion.klang_von, "
-                 "„▶ Probe“ only for the admin). Pauses by fixed rules (hoerstueck_diskussion.pause_ms), short reactions "
+                 "(hoerstueck_diskussion.zusatz, as art of tonteile.sprich, "
+                 "as instructions), the voices are the names of the speech output endpoint the admin picks per role "
+                 "(hoerstueck.stimme_von). Pauses by fixed rules (hoerstueck_diskussion.pause_ms), short reactions "
                  "of a fixed list only inside a long explanation, the word by rule "
                  "(hoerstueck_diskussion.rueckmeldungen), spoken once per voice and kept. The admin's sample "
                  "is a discussion of only two chapters and at most {hoerstueck.PROBE_ZEICHEN} characters, at once, never "
@@ -1451,7 +1425,7 @@ SEITEN = {
             ("hoerstueck_diskussion.gespraech_ok", ("Gesprächssatz ohne Zahl, nur Wörter der Stellen oder der Liste", "talk sentence without a number, only words of the places or the list")),
             ("hoerstueck_diskussion.guete", ("feste Gütemessung je Kapitel", "fixed measure per chapter")),
             ("hoerstueck_diskussion.zusatz", ("Sprechweise: nur der feste Zusatz des Panels", "way of speaking: only the panel's fixed addition")),
-            ("hoerstueck_diskussion.klang_von", ("feste Stimmbeschreibung je Rolle", "fixed voice description per role")),
+            ("hoerstueck.stimme_von", ("Stimme je Rolle: ein Name des Sprachausgabe-Endpunkts", "voice per role: a name of the speech output endpoint")),
             ("hoerstueck_diskussion.pause_ms", ("Pausen nach festen Regeln", "pauses by fixed rules")),
             ("hoerstueck_diskussion.rueckmeldungen", ("kurze Rückmeldungen aus fester Liste", "short reactions of a fixed list")),
             ("hoerstueck_diskussion.paare", ("Frage und Antwort von zwei Stimmen, Frage ohne Antwort fällt weg", "question and answer by two voices, a question without an answer goes")),
@@ -1493,13 +1467,13 @@ SEITEN = {
 
     # ------------------------------------------------------------------ Betrieb: Logs und Live
     "betrieb": {
-        "stand": "8a5018c6e0",
+        "stand": "8af2db4af3",
         "bezug": {
             "dienstwacht.FAIL_N": ["s5"], "dienstwacht.REPEAT": ["s5"], "backup.KEEP": ["s9"],
             "tracelog.safe": ["s3"], "tracelog.Rec": ["s3", "s6"], "tracelog.finish": ["s8", "s9"],
             "tracelog.shown": ["s10"], "live.step": ["s4"], "logfilter.parse": ["s11"],
             "logfilter.summary": ["s12"], "dienstwacht.round_once": ["s5"], "systemupdates.tick": ["s5"], "backup.create": ["s9"],
-            "modellblick.messen": ["s4"], "modellgenau.probe": ["s4"],
+            "endpunkte.tick": ["s4"],
             "regeln": ["s4", "s5", "s9"], "regel:Live": ["s4"], "regel:Anfrage-Verlauf": ["s9"],
             "regel:Journal": ["s5"], "regel:Dienst-Wächter": ["s5"], "regel:Sicherungen": ["s9"],
         },
@@ -1553,14 +1527,14 @@ SEITEN = {
               ("jede beginnt mit einem Bereichswort", "each starts with an area word"),
               ("Unabhängig davon schreibt jedes Modul seine Zeilen ins Journal des Spark. Jede Zeile beginnt mit einem "
                "Wort aus logfilter.AREAS ({logfilter.AREAS|anzahl} Bereiche), Profile nur über profiles.log_name. "
-               "Ein Selbsttest prüft beides. Der Dienst-Wächter fragt beim Sprachmodell das, das gerade antwortet "
-               "(auch einen fremden Modell-Dienst); was mit Absicht aus ist (Mischbetrieb, Wartungspause), zeigt er "
-               "grau als „aus im Mischbetrieb“ oder „Wartungspause“, ein Ausfall von vorher endet dann ohne Meldung.",
+               "Ein Selbsttest prüft beides. Der Dienst-Wächter fragt beim Sprachmodell den Endpunkt, der gerade "
+               "antwortet (auch den Ersatz); was mit Absicht aus ist (Wartungspause), zeigt er grau als „Wartungspause“, "
+               "ein Ausfall von vorher endet dann ohne Meldung.",
                "Independently each module writes its lines into the Spark's journal. Every line starts with a word "
                "from logfilter.AREAS ({logfilter.AREAS|anzahl} areas), profiles only through profiles.log_name. A "
-               "self-test checks both. For the language model the service watch asks the one that answers now (a "
-               "foreign model service too); what is off on purpose (Mischbetrieb, maintenance pause) it shows grey as "
-               "„off in Mischbetrieb“ or „maintenance pause“, and an outage from before then ends without a note.")),
+               "self-test checks both. For the language model the service watch asks the endpoint that answers "
+               "now (the stand-in too); what is off on purpose (maintenance pause) it shows grey as „maintenance "
+               "pause“, and an outage from before then ends without a note.")),
             S("s6", "schritt", ("Ende und Bewertung", "End and verdict"),
               ("langsam ab {tracelog.SLOW_S} s", "slow from {tracelog.SLOW_S} s"),
               ("Am Ende bekommt der Datensatz seinen Zustand: Fehler, wenn ein Fehlerwort gesetzt ist, langsam, wenn "
@@ -1653,9 +1627,9 @@ SEITEN = {
              "Settings → Backup: create a backup by hand or restore one."),
         ],
         "sehen": [
-            ("Zustand → System-Updates: Betriebssystem, OpenCode, Python-Pakete und Firmware beider Rechner; nur Namen, "
+            ("Zustand → System-Updates: Betriebssystem, OpenCode, Python-Pakete und Firmware dieses Rechners; nur Namen, "
              "Versionen und Zahlen. Eingespielt wird nur mit frischem Code, nach {systemupdates.PAUSE_S} s ohne Sprache.",
-             "Status → System updates: operating system, OpenCode, Python packages and firmware of both computers; only "
+             "Status → System updates: operating system, OpenCode, Python packages and firmware of this computer; only "
              "names, versions and numbers. Installed only with a fresh code, after {systemupdates.PAUSE_S} s without speech."),
             ("Zustand → Logs → Anfragen: der Weg jeder Anfrage mit Werkzeugen und Zeiten.",
              "Status → Logs → Requests: the way of every request with tools and times."),
@@ -1665,12 +1639,12 @@ SEITEN = {
              "Status → Live: running requests, guard decisions and services as a picture."),
             ("Zustand → Dienste: was der Dienst-Wächter prüft und die Ausfälle der letzten Tage.",
              "Status → Services: what the service watch looks at and the outages of the last days."),
-            ("Zustand → Modell-Rechner genau: Anfragen je Dienst mit Art, Stufe, Sekunden und Tokens (nie Inhalt), "
-             "Chat-Modell innen (vLLM), GPU mit Drosselgrund, Speicher je Dienst, Verlauf und Ereignisse; ohne Pi "
-             "misst das Panel selbst.",
-             "Status → Model computer in detail: requests per service with kind, stage, seconds and tokens (never "
-             "content), the chat model inside (vLLM), the GPU with its throttle reason, memory per service, "
-             "history and events; without a Pi the panel looks itself."),
+            ("Einstellungen → Endpunkte: alle {endpunkte.LOOK_S} s ein Blick auf jeden Endpunkt (GET /models, nur ob "
+             "und wie schnell er antwortet); nach {endpunkte.GONE} s ohne Antwort gilt er als weg und der Ersatz "
+             "übernimmt. Eine Journal-Zeile „endpunkt:“ beim Gehen und Wiederkommen.",
+             "Settings → Endpoints: every {endpunkte.LOOK_S} s a look at every endpoint (GET /models, only whether and "
+             "how fast it answers); after {endpunkte.GONE} s without an answer it counts as gone and the stand-in "
+             "takes over. One journal line „endpunkt:“ when it goes and comes back."),
         ],
         "mehr": [
             (("Dienst-Wächter", "Service watch"), [
@@ -1703,55 +1677,6 @@ SEITEN = {
                  "The probes go through the guard but do not count on the live list and never trigger the automatic "
                  "kill switch."),
             ]),
-            (("Modell-Rechner genau", "Model computer in detail"), [
-                ("Alle 3 s schaut modellblick.messen auf dem Rechner mit den Modellen nur bei den eigenen Diensten auf "
-                 "127.0.0.1 nach, je höchstens {modellblick.TIMEOUT_S} s und zusammen höchstens {modellblick.FRIST_S} s: "
-                 "Zustand je Dienst, die Warteschlangen (common.PrioGate.bild: Art, Stufe, Sekunden, Tokens), die Zähler "
-                 "jeder vLLM-Engine aus /metrics, warum die GPU drosselt und den Speicher je Dienst. Mit Pi schickt der "
-                 "Wärter das in seinem Zustand mit, ohne Pi fragt das Panel selbst. modellgenau.pruefen nimmt nur bekannte "
-                 "Schlüssel, Zahlen im Bereich und feste Wörter.",
-                 "Every 3 s modellblick.messen looks on the computer with the models only at its own services on "
-                 "127.0.0.1, each at most {modellblick.TIMEOUT_S} s and together at most {modellblick.FRIST_S} s: the "
-                 "state per service, the queues (common.PrioGate.bild: kind, stage, seconds, tokens), the counters of "
-                 "every vLLM engine from /metrics, why the GPU throttles and the memory per service. With a Pi the "
-                 "Wärter sends it with its status, without a Pi the panel asks itself. modellgenau.pruefen takes only "
-                 "known keys, numbers in range and fixed words."),
-                ("Die Spark-Konsole (konsole.py, Port {konsole.PORT}) zeigt dieselbe Seite als „Modell genau“, "
-                 "ein Detail ihres Überblicks, und dort eine Kachel zum Chat-Modell (modellgenau.fuer_live über /api/status); ihr Prozess misst "
-                 "im Hintergrund mit, gekoppelt wie allein. Panel und Konsole laden dieselben Dateien modellgenau.js, "
-                 "modellgenau.css und zeichnen.js.",
-                 "The Spark-Konsole (konsole.py, port {konsole.PORT}) shows the same page as „Model in detail“, "
-                 "a detail of its overview, and there a tile about the chat model (modellgenau.fuer_live through /api/status); its "
-                 "process measures in the background, paired or alone. Panel and console load the same files "
-                 "modellgenau.js, modellgenau.css and zeichnen.js."),
-                ("Das LLM-Tor bittet die Engine bei jedem Stream um die Zähler in jedem Stück (continuous_usage_stats) "
-                 "und gibt dem Programm nur, was es selbst verlangt hat. Ereignisse folgen festen Regeln (Zustand "
-                 "gewechselt, Warteschlange voll, länger als {modellgenau.WARTEN_LANG_S} s gewartet, KV-Cache ab "
-                 "{modellgenau.KV_VOLL} %, Drosseln wegen Wärme oder Leistung, Probeantwort) mit je einer Zeile "
-                 "„rechner: ereignis …“.",
-                 "The LLM-Tor asks the engine for the counters in every piece of a stream (continuous_usage_stats) and "
-                 "gives the program only what it asked for itself. Events follow fixed rules (state changed, queue "
-                 "full, waited longer than {modellgenau.WARTEN_LANG_S} s, KV cache from {modellgenau.KV_VOLL} %, "
-                 "throttling from heat or power, test answer) with one line „rechner: ereignis …“ each."),
-                ("Das LLM-Tor merkt sich die letzten {llm_tor.FERTIG_MAX} fertigen Anfragen mit Ergebnis (fertig, "
-                 "abgebrochen, Zeit abgelaufen, Fehler) und dem Namen eines Spark-Clients; geht ein Gerät mitten in der "
-                 "Antwort weg, schließt es den Stream zur Engine, und vLLM hört auf. Laufen Anfragen, aber die Engine "
-                 "liest und schreibt {llm_tor.HAENGT_S} s lang kein Token, meldet es „hängt“. Rechnet die Engine "
-                 "{modellgenau.OHNE_AUFTRAG_N} Blicke lang mehr Anfragen, als das Tor kennt, ist das ein Ereignis; die "
-                 "Ablehnungen von GPU-Speicher zählt modellblick.nvrm aus dem Kernel-Log, höchstens alle "
-                 "{modellblick.NVRM_S} s, ohne eine Zeile zu behalten. Die Notbremse (memory.notbremse, aus) greift nur, "
-                 "wo CPU und GPU einen Speicher teilen: unter der Grenze nimmt das Tor nichts Neues an und beendet alle "
-                 "{llm_tor.BREMSE_S} s die älteste gestreamte Antwort, bis {llm_tor.BREMSE_LUFT_GIB} GiB mehr frei sind.",
-                 "The LLM-Tor keeps the last {llm_tor.FERTIG_MAX} finished requests with their result (done, cancelled, "
-                 "timed out, error) and the name of a Spark client; when a device leaves in the middle of an answer it "
-                 "closes the stream to the engine and vLLM stops. When requests run but the engine reads and writes no "
-                 "token for {llm_tor.HAENGT_S} s, it reports „hängt“. When the engine computes more requests than the "
-                 "gate knows for {modellgenau.OHNE_AUFTRAG_N} looks, that is an event; modellblick.nvrm counts the GPU "
-                 "memory refusals in the kernel log, at most every {modellblick.NVRM_S} s, without keeping a line. "
-                 "The emergency brake (memory.notbremse, off) acts only where CPU and GPU share one memory: below the "
-                 "limit the gate takes nothing new and ends the oldest streamed answer every {llm_tor.BREMSE_S} s until "
-                 "{llm_tor.BREMSE_LUFT_GIB} GiB more are free."),
-            ]),
             (("Sicherung", "Backup"), [
                 ("Einmal am Tag packt das Panel in einer Pause users/, voices/, config.json, das Panel-Passwort und die "
                  "Dateien aus backup.STATE_FILES. Der Schlüssel state/secret.key und die Anmeldeschlüssel sind nicht "
@@ -1774,10 +1699,9 @@ SEITEN = {
             ("logfilter.summary", ("Zähler und fester Hinweis", "counts and fixed hint")),
             ("dienstwacht.round_once", ("eine Runde Proben und Meldungen", "one round of probes and notes")),
             ("backup.create", ("eine Sicherung packen", "pack one backup")),
-            ("modellblick.messen", ("ein Blick auf den Modell-Rechner, nur 127.0.0.1", "one look at the model computer, only 127.0.0.1")),
-            ("modellgenau.probe", ("Raten, Verlauf und Ereignisse alle 3 s", "rates, history and events every 3 s")),
+            ("endpunkte.tick", ("ein Blick auf jeden Endpunkt", "one look at every endpoint")),
         ],
-        "tests": ["test_modellgenau", "test_tracelog", "test_live", "test_logfilter", "test_log_luecken", "test_dienstwacht", "test_hardening",
+        "tests": ["test_tracelog", "test_live", "test_logfilter", "test_log_luecken", "test_dienstwacht", "test_hardening",
                   "test_panel"],
         "heute": [],
     },

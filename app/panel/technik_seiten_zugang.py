@@ -4,11 +4,11 @@ from technik_seiten import S
 
 SEITEN = {
     "waechter": {
-        "stand": "b1503b6f5b",
+        "stand": "b1dc6e84ab",
         "bezug": {
             "notaus.AUTO": ["s4"], "netguard.allowed": ["s3", "s7", "s8"], "netguard.resolve": ["s2"],
             "netguard._Transport": ["s10", "s11"], "netguard._Capped": ["s11"], "netguard.same_site": ["s10"],
-            "netguard.own_addresses": ["s3"], "netguard.model_addresses": ["s3"], "netguard.own_service": ["s3"], "netguard.IMAP4_SSL": ["s9"], "notaus.watch": ["s2"],
+            "netguard.own_addresses": ["s3"], "netguard.own_service": ["s3"], "netguard.IMAP4_SSL": ["s9"], "notaus.watch": ["s2"],
             "live.outgoing": ["s2"], "regeln": ["s6", "s8"], "regel:immer": ["s3", "s4", "s7"],
             "netguard.hole_oeffentlich": ["s1", "s12"], "netguard.oeffentlich": ["s6"], "netguard.WEITER": ["s12"],
             "netproxy.Proxy": ["s1", "s9"], "ytquelle.erlaubt": ["s1"],
@@ -43,14 +43,12 @@ SEITEN = {
             S("s3", "frage", ("Eigener Dienst?", "Own service?"),
               ("Ports {netguard.OWN_PORTS|bereiche} hier", "ports {netguard.OWN_PORTS|bereiche} here"),
               ("Die Ports der eigenen Dienste sind auf dieser Maschine gesperrt: auf Loopback und auf jeder eigenen "
-               "Adresse im LAN oder VPN (own_addresses liest sie jede Minute neu). Laufen die Modelle auf einem "
-               "anderen Rechner (models.host), sind dort die Ports {netguard.SPARK_PORTS|bereiche} gesperrt "
-               "(model_addresses); darunter darf dort ein anderes Programm laufen, etwa Alzeo auf 30001. "
+               "Adresse im LAN oder VPN (own_addresses liest sie jede Minute neu). Deshalb kann auch kein Endpunkt "
+               "(Einstellungen → Endpunkte) auf einen Port des Panels zeigen. "
                "Die eine Regel ist own_service.",
                "The ports of the own services are closed on this machine: on loopback and on every own address in "
-               "the LAN or VPN (own_addresses reads them again every minute). When the models run on another "
-               "computer (models.host), the ports {netguard.SPARK_PORTS|bereiche} are closed there "
-               "(model_addresses); below them another program may run there, such as Alzeo on 30001. "
+               "the LAN or VPN (own_addresses reads them again every minute). So no endpoint "
+               "(Settings → Endpoints) can point to a port of the panel either. "
                "The one rule is own_service."),
               ("stop", "ja", ("Gesperrt", "Blocked"))),
             S("s4", "frage", ("Internet und Notaus an?", "Internet and kill switch on?"),
@@ -138,7 +136,6 @@ SEITEN = {
             ("{netguard.MAX_BYTES|mb}", ("größte Antwort", "largest answer"), "netguard.MAX_BYTES"),
             ("{netguard.WEITER}", ("Weiterleitungen je Abruf, jede neu geprüft", "redirects per fetch, each checked again"), "netguard.WEITER"),
             ("{netguard.OWN_PORTS|bereiche}", ("gesperrte eigene Ports", "closed own ports"), "netguard.OWN_PORTS"),
-            ("{netguard.SPARK_PORTS|bereiche}", ("gesperrte Ports auf dem Modell-Rechner", "closed ports on the model computer"), "netguard.SPARK_PORTS"),
             ("{notaus.AUTO.netguard.0}", ("Sperren in {notaus.AUTO.netguard.1|min} Minuten bis Notaus Stufe 1 (wenn an)",
                                           "blocks in {notaus.AUTO.netguard.1|min} minutes until kill switch stage 1 (if on)"), "notaus.AUTO"),
             ("{notaus.STAGE.internet}", ("Notaus-Stufe ohne Internet", "kill switch stage without internet"), "notaus.STAGE"),
@@ -213,7 +210,7 @@ SEITEN = {
         ],
         "code": [
             ("netguard.allowed", ("die Regel: nichts oder der Grund", "the rule: nothing or the reason")),
-            ("netguard.own_service", ("ein Dienst des Sparks selbst? hier und auf dem Modell-Rechner", "a service of the Spark itself? here and on the model computer")),
+            ("netguard.own_service", ("ein Dienst des Sparks selbst auf dieser Maschine?", "a service of the Spark itself on this machine?")),
             ("netguard.resolve", ("einmal auflösen, jede Adresse prüfen, Live melden", "resolve once, check every address, tell Live")),
             ("netguard.client", ("der Zugang nach außen für Werkzeuge", "the way out for tools")),
             ("netguard.hole_oeffentlich", ("der eine Abruf einer öffentlichen Seite oder Datei", "the one fetch of a public page or file")),
@@ -224,8 +221,6 @@ SEITEN = {
             ("netguard._Capped", ("schneidet die Antwort ab, auch entpackt", "cuts the answer, also unpacked")),
             ("netguard.same_site", ("gleiche Seite für Anmeldedaten", "same site for login data")),
             ("netguard.own_addresses", ("alle Adressen dieser Maschine", "every address of this machine")),
-            ("netguard.model_addresses", ("die Adressen des Modell-Rechners, wenn er ein anderer ist",
-                                          "the model computer's addresses when it is another one")),
             ("netguard.IMAP4_SSL", ("Mail über die geprüfte Adresse", "mail over the checked address")),
             ("notaus.watch", ("zählt Sperren für Notaus von selbst", "counts blocks for the automatic kill switch")),
             ("live.outgoing", ("zeigt jede Entscheidung auf Live", "shows each decision on Live")),
@@ -457,7 +452,7 @@ SEITEN = {
 
     # ------------------------------------------------------------------ zugang (guard, core, profiles, features)
     "zugang": {
-        "stand": "fddde53625",
+        "stand": "64eb21b959",
         "bezug": {
             "guard.MAX_FAILS": ["s2", "s3"], "guard.MAX_NAME_FAILS": ["s2", "s3"], "guard.LOCK_FIRST": ["s2"],
             "guard.DAY_FAILS": ["s2", "s3"], "guard.failed": ["s3"], "guard.succeeded": ["s5"],
@@ -474,11 +469,11 @@ SEITEN = {
                  "The profile comes only from the cookie, the key or the panel itself, never from a request's text or "
                  "from the model."),
         "warum": ("Der Spark ist über das Heimnetz und oft über einen Proxy aus dem Internet erreichbar. Ohne Sperre "
-                  "ließe sich eine PIN durchprobieren, ohne Rate-Limit könnte eine Seite oder ein Skript die GPU für "
+                  "ließe sich eine PIN durchprobieren, ohne Rate-Limit könnte eine Seite oder ein Skript die Endpunkte für "
                   "sich nehmen, und ohne feste Bindung an ein Profil könnte eine Anfrage sich als jemand anderes "
                   "ausgeben.",
                   "The Spark is reachable in the home network and often through a proxy from the internet. Without a "
-                  "lock a PIN could be guessed, without a rate limit one page or script could take the GPU for itself, "
+                  "lock a PIN could be guessed, without a rate limit one page or script could take the endpoints for itself, "
                   "and without a fixed binding to a profile a request could pretend to be someone else."),
         "ablauf": [
             S("s1", "start", ("Anmelden oder fragen", "Log in or ask"),
@@ -708,12 +703,12 @@ SEITEN = {
 
     # ------------------------------------------------------------------ sicherheit (the model as a whole)
     "sicherheit": {
-        "stand": "ddf91e1faa",
+        "stand": "7fc7176b7c",
         "bezug": {
             "features.blocked": ["s5"], "geteilt.put": ["s5"], "mitschreiblink.find": ["s3", "s5"], "core.confirm_code": ["s3", "s8"], "core.CONFIRM_WINDOW": ["s3"], "guard.Slot": ["s3"],
-            "notaus.STAGE": ["s2"], "vault.seal": ["s10"], "tarswart.check": ["s3"], "tarswart.COMMANDS": ["s3"], "sysupdate.wunsch_nehmen": ["s3"],
+            "notaus.STAGE": ["s2"], "vault.seal": ["s10"], "sysupdate.wunsch_nehmen": ["s3"],
             "netguard.allowed": ["s6"], "chat.LOCKED_OUTSIDE": ["s6"], "chat.LOCKED_AFTER_MAIL": ["s6"], "ausleiten.fremd": ["s6"], "mailansicht.clean": ["s6"],
-            "textnorm.defuse": ["s6"], "llm_tor.entschaerft": ["s6"], "regeln": ["s4", "s5"], "profiles._cap": ["s8"],
+            "textnorm.defuse": ["s6"], "llm.entschaerft": ["s6"], "regeln": ["s4", "s5"], "profiles._cap": ["s8"],
             "netguard.hole_oeffentlich": ["s6"], "doklink.eigene": ["s6"], "netproxy.Proxy": ["s6"], "ytquelle.befehl": ["s6"],
             "gedaechtnis.offer": ["s8"], "gemerkt.take_back": ["s8"], "profiles.write_own": ["s10"],
             "vorrat.key": ["s10"], "meinedaten.build": ["s10"], "meinedaten.api_export": ["s3"],
@@ -741,12 +736,12 @@ SEITEN = {
               ("Im Heimnetz direkt, von unterwegs nur über den Reverse-Proxy mit TLS. Jedes Gerät hat seinen eigenen "
                "Schlüssel oder meldet sich wie im Browser an. Jeder Weg hinein (Panel, Geräteschlüssel, Kalender- und Kontakte-Apps, "
                "MCP, andere Sparks, Wyoming, Telefon, Telegram, die Anker und das Web-Terminal des Fernzugangs, die Seite der Spontanhilfe, "
-               "der Abhol-Link von „Alle meine Daten herunterladen“, die Dienste des Modell-Rechners für Spark-Clients) steht mit seinem "
+               "der Abhol-Link von „Alle meine Daten herunterladen“, die eigene /v1 des Panels für das Sprachmodell per API) steht mit seinem "
                "Schutz in der Sicherheits-Doku unter „Wege hinein“.",
                "At home directly, on the way only through the reverse proxy with TLS. Every device has its own key or "
                "signs in like the browser. Every way in (panel, device keys, calendar and contacts apps, MCP, other Sparks, Wyoming, "
                "phone, Telegram, the anchors and the web terminal of remote access, the spontaneous help page, the pickup link of "
-               "\"Download all my data\", the model computer's services for Spark clients) stands with its protection in the security "
+               "\"Download all my data\", the panel's own /v1 for the language model by API) stands with its protection in the security "
                "docs under \"Ways in\".")),
             S("s2", "frage", ("Lässt der Notaus es zu?", "Does the kill switch allow it?"),
               ("notaus.blocks", "notaus.blocks"),
@@ -771,17 +766,15 @@ SEITEN = {
                "zuerst der Fernzugang: {fernzugang.ENTSPERRT_MIN.0} bis {fernzugang.ENTSPERRT_MIN.1} Minuten, "
                "fernzugang.entsperrt_bis): nur diese Anmeldung, nur vom selben Ort, gesperrt bei Sperren, Abmelden und "
                "Notaus; Koppeln und Entfernen fragen trotzdem jedes Mal. Zu "
-               "den Modellen auf tars geht es nur durch das TLS-Tor; Befehle dort prüft der Wärter (tarswart.check: "
-               "Unterschrift, Zeit, Einmal-Nummer, einer von {tarswart.COMMANDS|anzahl} festen Befehlen).",
+               "den Endpunkten geht es nur an eine IP im Heimnetz nach dem Wächter, auf Wunsch mit festgehaltenem Zertifikat.",
                "Size limit and origin check (CSRF) before reading, then a rate limit per profile or address (a way with its "
                "own session key per session after the right key, guessing still per address) and a cap on parallel "
                "requests for the model, recognition and output (guard.Slot). Secrets, roles and backups also need a fresh "
                "code or passkey (core.confirm_code, {core.CONFIRM_WINDOW|min} minutes). A whole area can be unlocked for a "
                "while with a second step (rule \"unlocking an area\", first remote access: {fernzugang.ENTSPERRT_MIN.0} to "
                "{fernzugang.ENTSPERRT_MIN.1} minutes, fernzugang.entsperrt_bis): this login only, from the same place only, "
-               "locked on Lock, logout and the kill switch; pairing and removing still ask every time. The models on tars are reached only "
-               "through the TLS-Tor; commands there are checked by the Wärter (tarswart.check: signature, time, one-time "
-               "number, one of {tarswart.COMMANDS|anzahl} fixed commands)."),
+               "locked on Lock, logout and the kill switch; pairing and removing still ask every time. The "
+               "endpoints are reached only at an IP in the home network after the guard, on request with a pinned certificate."),
               ("stop", "nein", ("Abgewiesen", "Refused"))),
             S("s4", "frage", ("Wer fragt, sicher erkannt?", "Who asks, surely known?"),
               ("aus der Anmeldung, nie aus dem Text", "from the sign-in, never from the text"),
@@ -809,8 +802,8 @@ SEITEN = {
             S("s6", "schritt", ("Fremdes bleibt Daten", "Outside stays data"),
               ("chat.wrap_outside", "chat.wrap_outside"),
               ("Was ein Werkzeug von außen liest, kommt als markierter Datenblock zum Modell (textnorm.defuse: Blockende "
-               "und die eigenen Marken des Modells wie „<|im_start|>“ oder „<tool_call>“ werden entschärft; das LLM-Tor "
-               "tut das für jede Nachricht noch einmal, llm_tor.entschaerft). Ab da sind "
+               "und die eigenen Marken des Modells wie „<|im_start|>“ oder „<tool_call>“ werden entschärft; vor dem "
+               "Endpunkt geschieht das für jede Nachricht noch einmal, llm.entschaerft). Ab da sind "
                "{chat.LOCKED_OUTSIDE|anzahl} handelnde Werkzeuge gesperrt, auch im nächsten Zug, und nichts davon wird ins "
                "Gedächtnis gelernt; nach einer Mail sind es {chat.LOCKED_AFTER_MAIL|anzahl}, dazu gehört alles, was ins Internet "
                "fragt (Websuche, Wikipedia, Wetter), damit kein Suchwort Mail-Inhalt hinausträgt. Nach jedem anderen Text von außen geht ein Werkzeug ins Internet nur noch mit Wörtern aus der eigenen Nachricht der Person oder aus dem, was eine Suche derselben Antwort schon gebracht hat; ein Wort aus Kalender, Gedächtnis oder Dokument wird so nie zum Suchwort (ausleiten.fremd, dieselbe Regel wie bei den Aufträgen). Ob das hält, "
@@ -828,8 +821,8 @@ SEITEN = {
                "Satz (chat.PRIVATE_WORDS: mein, Gesundheit, Geld, „Nachrichten von Tom“), damit nichts Privates als "
                "Suchanfrage hinausgeht (chat.needed).",
                "What a tool reads from outside reaches the model as a marked block of data (textnorm.defuse: the block's "
-               "end and the model's own markers such as „<|im_start|>“ or „<tool_call>“ are defused; the LLM-Tor does it "
-               "once more for every message, llm_tor.entschaerft). From then on "
+               "end and the model's own markers such as „<|im_start|>“ or „<tool_call>“ are defused; before the endpoint "
+               "this happens once more for every message, llm.entschaerft). From then on "
                "{chat.LOCKED_OUTSIDE|anzahl} acting tools are locked, in the next turn too, and nothing of it is learned into "
                "memory; after a mail it is {chat.LOCKED_AFTER_MAIL|anzahl}, everything that asks the internet among them (web search, "
                "Wikipedia, weather), so no search word carries mail content out. After any other outside text a tool goes to the internet only with words from the person's own message or from what a search of the same answer already brought in; a word from the calendar, the memory or a document never becomes a search word (ausleiten.fremd, the same rule as for background jobs). Whether this holds is checked by "
@@ -961,7 +954,6 @@ SEITEN = {
             ("{chat.LOCKED_OUTSIDE|anzahl}", ("Werkzeuge nach Text von außen gesperrt", "tools locked after outside text"), "chat.LOCKED_OUTSIDE"),
             ("{chat.LOCKED_AFTER_MAIL|anzahl}", ("Werkzeuge nach einer Mail gesperrt", "tools locked after a mail"), "chat.LOCKED_AFTER_MAIL"),
             ("{core.CONFIRM_WINDOW|min} min", ("zählt ein richtiger Code für „Bestätigen“", "a right code counts for „Confirm“"), "core.CONFIRM_WINDOW"),
-            ("{tarswart.COMMANDS|anzahl}", ("feste Befehle des Wärters auf tars", "fixed commands of the Wärter on tars"), "tarswart.COMMANDS"),
             ("{notaus.STAGE.gespraech}", ("Notaus-Stufen, die letzte hält jedes Gespräch an", "kill switch stages, the last stops every conversation"), "notaus.STAGE"),
         ],
         "mehr": [
@@ -976,12 +968,10 @@ SEITEN = {
                  "festgehalten; was zurückkommt, ist Daten.",
                  "C, the Spark reads outside things: only through the guard, no home network without permission, the checked "
                  "address pinned; what comes back is data."),
-                ("D, Panel zu den Modellen: TLS 1.3 mit beim Koppeln angeheftetem Zertifikat; die Modelle hören nur auf "
-                 "127.0.0.1.",
-                 "D, panel to the models: TLS 1.3 with the certificate pinned at the pairing; the models listen on 127.0.0.1 "
-                 "only."),
-                ("E, Handgriffe auf tars: nur feste Befehle des Wärters, unterschrieben, mit Zeit und Einmal-Nummer.",
-                 "E, handles on tars: only fixed commands of the Wärter, signed, with time and one-time number."),
+                ("D, Panel zu den Endpunkten: nur eine IP im Heimnetz, bei jedem Aufruf vom Wächter geprüft; bei https "
+                 "auf Wunsch genau das Zertifikat mit dem eingetragenen Fingerabdruck; Antworten sind Daten.",
+                 "D, panel to the endpoints: only an IP in the home network, checked by the guard at every call; with https "
+                 "on request exactly the certificate with the entered fingerprint; answers are data."),
                 ("F, zu root: der Panel-Code läuft nie als root. System-Updates schreiben nur einen Wunsch aus einem Wort "
                  "({sysupdate.WUENSCHE|anzahl} feste Wörter, höchstens {sysupdate.WUNSCH_S|min} Minuten alt) und starten "
                  "die feste Einheit speech-spark-systemupdate; sie liest den Wunsch als Dienstnutzer und spielt nur apt "
@@ -1050,7 +1040,6 @@ SEITEN = {
             ("guard.limit", ("Rate-Limit pro Adresse und Profil", "rate limit per address and profile")),
             ("guard.Slot", ("Höchstzahl gleichzeitiger Anfragen", "cap on parallel requests")),
             ("core.confirm_code", ("frischer Code oder Passkey für heikle Wege", "fresh code or passkey for sensitive ways")),
-            ("tarswart.check", ("prüft jeden Befehl an den Wärter", "checks every command to the Wärter")),
             ("sysupdate.wunsch_nehmen", ("der Wunsch an die root-Einheit, als Dienstnutzer noch einmal geprüft", "the wish to the root unit, checked again as the service user")),
             ("chat_turn.shared_stranger", ("fremde Stimme am geteilten Lautsprecher", "stranger's voice at a shared speaker")),
             ("features.allowed", ("Freigabe des Admins, gilt für jedes Profil", "the admin's release, for every profile")),
@@ -1059,7 +1048,7 @@ SEITEN = {
             ("geteilt.put", ("Teilen mit einem anderen Profil, zurückziehen wirkt sofort", "share with another profile, taking back works at once")),
             ("chat.wrap_outside", ("Text von außen als Datenblock", "outside text as a block of data")),
             ("textnorm.defuse", ("Blockende und Marken des Modells in fremdem Text entschärfen", "defuse the block's end and the model's markers in outside text")),
-            ("llm_tor.entschaerft", ("Marken des Modells aus jeder Nachricht nehmen", "take the model's markers out of every message")),
+            ("llm.entschaerft", ("Marken des Modells aus jeder Nachricht nehmen", "take the model's markers out of every message")),
             ("mailansicht.clean", ("HTML einer Mail nur bereinigt, ohne Skript und ohne Laden von außen", "a mail's HTML only cleaned, without script and without loads from outside")),
             ("netguard.allowed", ("ob eine Verbindung nach außen sein darf", "whether a connection out may happen")),
             ("netguard.hole_oeffentlich", ("der eine Abruf einer öffentlichen Seite oder Datei: Notaus zuerst, nur öffentlich", "the one fetch of a public page or file: kill switch first, public only")),
@@ -1096,7 +1085,7 @@ SEITEN = {
             ("wissensdoppelt.aehnlich", ("Punkte der Karte von selbst nur nach fester Regel zusammen, nie gegen „Verschieden“", "points of the map merged by themselves only by a fixed rule, never against „Different“")),
         ],
         "tests": ["test_hardening", "test_angriffe", "test_gaeste", "test_kontext_trennung", "test_scanner", "test_stufen", "test_notaus",
-                  "test_waerter", "test_protokoll", "test_wachposten", "test_markdown", "test_gedaechtnis_grenze", "test_gemerkt", "test_siegel",
+                  "test_protokoll", "test_wachposten", "test_markdown", "test_gedaechtnis_grenze", "test_gemerkt", "test_siegel",
                   "test_meinedaten", "test_wissensdoppelt", "test_systemupdates"],
         "heute": [],
     },

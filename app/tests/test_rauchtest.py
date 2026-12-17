@@ -1,6 +1,7 @@
 """Smoke test of an update (install.sh runs only this file when the version passed GitHub's whole test run):
 every module loads with the packages of this Spark, the panel starts and answers, and app/restart-map knows
-every file the ASR and TTS front ends run from (an update restarts them only when one of those changed).
+every file the Notbetrieb services and the Steuerzentrale run from (an update restarts them only when one of those
+changed).
 Short on purpose: the whole self-test already ran on GitHub for exactly this commit."""
 import ast
 import glob
@@ -16,10 +17,8 @@ import panel  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 APP = helpers.APP
-# the scripts each front end starts (both kinds: the proxy in front of an engine, the transformers server)
-ENTRY = {"asr": ("asr_proxy.py", "asr_server.py"), "tts": ("tts_proxy.py", "tts_server.py"), "bild": ("bild_server.py",),
-         "musik": ("musik_server.py",), "llmtor": ("llm_tor.py",), "tlstor": ("tlstor.py",), "waerter": ("tarswart.py",),
-         "notasr": ("asr_proxy.py",), "nottts": ("pistimme.py",), "schirm": ("steuerzentrale.py",)}
+# the scripts each service of the restart map starts (Notbetrieb mit Parakeet, Pi-Stimme, Steuerzentrale)
+ENTRY = {"notasr": ("asr_proxy.py",), "nottts": ("pistimme.py",), "schirm": ("steuerzentrale.py",)}
 SAFE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./-]*")
 
 
@@ -62,7 +61,7 @@ class Smoke(unittest.TestCase):
         for path in sorted(glob.glob(os.path.join(APP, "panel", "*.py"))):
             with self.subTest(module=os.path.basename(path)):
                 importlib.import_module(os.path.basename(path)[:-3])
-        for name in ("common", "textnorm", "tempo", "parakeet", "asr_proxy", "tts_proxy", "llm_tor", "einordnung", "modelle", "pistimme"):
+        for name in ("common", "textnorm", "parakeet", "asr_proxy", "einordnung", "modelle", "pistimme", "smartturn", "bildpruefung"):
             with self.subTest(module=name):
                 importlib.import_module(name)
 
@@ -75,7 +74,7 @@ class Smoke(unittest.TestCase):
 
 
 class RestartMap(unittest.TestCase):
-    """install.sh restarts the ASR / TTS front end in an update only when a file listed here changed."""
+    """install.sh restarts notasr, nottts and schirm in an update only when a file listed here changed."""
 
     def test_map_knows_every_file_the_front_ends_run_from(self):
         m = restart_map()
@@ -88,7 +87,7 @@ class RestartMap(unittest.TestCase):
 
     def test_listed_files_exist_and_stay_inside_app(self):
         for svc, files in restart_map().items():
-            self.assertIn(svc, ENTRY, "install.sh only knows asr, tts, bild, musik, llmtor, tlstor, waerter, notasr and schirm")
+            self.assertIn(svc, ENTRY, "install.sh only knows notasr, nottts and schirm")
             for f in files:
                 self.assertTrue(SAFE.fullmatch(f) and ".." not in f, f)
                 self.assertTrue(os.path.isfile(os.path.join(APP, f)), f"app/restart-map: {f} does not exist")

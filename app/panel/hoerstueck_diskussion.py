@@ -257,12 +257,11 @@ _stimmen = {}
 PAUSEN = {"frage": 200, "einwand": 120, "gleich": 250, "kapitel": 900, "fazit": 700, "rueck": 150, "sonst": 300}
 RUECK_ANTEIL = 0.1                  # short reactions („mhm“) at most this share of the lines
 RUECK_REGELN = ("antwort", "einwand", "sonst")   # after an answer to a question, after an objection, else
-_TEXT = re.compile(r"[A-Za-zÄÖÜäöüß ,.]{3,120}")   # what a description or an addition for the speech output may hold
 
 
 def stimmen_daten():
-    """hoerstueck_stimmen.json (read once): {"rollen": {A/B/C: [[de, en, description]]}, "sprechweise": {word: [de,
-    en, English addition]}, "rueckmeldung": {de/en: {antwort/einwand/sonst: [words]}}}."""
+    """hoerstueck_stimmen.json (read once): {"sprechweise": {word: [de, en, English addition]}, "rueckmeldung": {de/en:
+    {antwort/einwand/sonst: [words]}}}."""
     if not _stimmen:
         with open(QUELLE_STIMMEN, encoding="utf-8") as f:
             _stimmen.update(json.load(f))
@@ -270,19 +269,9 @@ def stimmen_daten():
 
 
 def check_stimmen(d):
-    """Mistakes in the voice file (test): every role with 6 to 8 descriptions, labels in both languages, descriptions
-    and additions only of letters, spaces, commas and dots, the reactions in both languages for each rule of
-    rueckmeldungen (RUECK_REGELN), each a short word of letters."""
-    import hoerstueck
+    """Mistakes in the voice file (test): additions only of small letters, spaces and commas, the reactions in both
+    languages for each rule of rueckmeldungen (RUECK_REGELN), each a short word of letters."""
     err = []
-    for sp in hoerstueck.SPRECHER:
-        xs = (d.get("rollen") or {}).get(sp) or []
-        if not 6 <= len(xs) <= 8:
-            err.append(f"rollen.{sp}")
-        for i, x in enumerate(xs):
-            if not (isinstance(x, list) and len(x) == 3 and all(isinstance(t, str) and 3 <= len(t) <= 60 for t in x[:2])
-                    and _TEXT.fullmatch(x[2])):
-                err.append(f"rollen.{sp}[{i}]")
     for k, x in (d.get("sprechweise") or {}).items():
         if not (re.fullmatch(r"[a-z]{3,20}", k) and isinstance(x, list) and len(x) == 3 and re.fullmatch(r"[a-z ,]{5,40}", x[2])):
             err.append(f"sprechweise.{k}")
@@ -306,32 +295,6 @@ def zusatz(weise):
     never reaches the speech output)."""
     x = stimmen_daten()["sprechweise"].get(weise) if isinstance(weise, str) else None
     return x[2] if x else ""
-
-
-def klaenge(sp):
-    """[(de, en, description)] of a role."""
-    return [tuple(x) for x in stimmen_daten()["rollen"].get(sp, [])]
-
-
-def klang_wahl():
-    """The admin's description per role for a discussion (chat.hoerstueck_klang: up to three numbers of the lists as
-    text, "0" … "7"; anything else the standard 0)."""
-    import hoerstueck
-    v = hoerstueck._chat().get("hoerstueck_klang", [])
-    v = v if isinstance(v, list) else []
-    out = {}
-    for i, sp in enumerate(hoerstueck.SPRECHER):
-        x = v[i] if i < len(v) else "0"
-        x = int(x) if isinstance(x, str) and re.fullmatch(r"\d", x) else -1
-        out[sp] = x if 0 <= x < len(klaenge(sp)) else 0
-    return out
-
-
-def klang_von(sp, stil=""):
-    """The description a role speaks with through VoiceDesign: the admin's choice for a discussion, else the standard
-    (entry 0, the voice of before)."""
-    xs = klaenge(sp)
-    return xs[klang_wahl()[sp] if stil else 0][2] if xs else ""
 
 
 def worte(sprache="de"):

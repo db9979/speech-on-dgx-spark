@@ -8,7 +8,6 @@ Run:  python -m unittest discover -s app/tests -t app     (from the repository r
 """
 import contextlib
 import io
-import json
 import os
 import re
 import unittest
@@ -113,9 +112,7 @@ class Rule(unittest.TestCase):
 
 class Endpoint(unittest.TestCase):
     def setUp(self):
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            self.port = json.load(f)["asr"]["port"]
-        self.set_port(ASR_PORT)
+        helpers.endpunkt_an(self, "asr", f"http://127.0.0.1:{ASR_PORT}")
         helpers.set_config(speaker_id=True)
         self.verify, self.has, self.identify = speakers.verify, speakers.has_voice, speakers.identify
         speakers.has_voice = lambda uid: True
@@ -125,13 +122,7 @@ class Endpoint(unittest.TestCase):
     def tearDown(self):
         speakers.verify, speakers.has_voice, speakers.identify = self.verify, self.has, self.identify
         helpers.set_config(speaker_id=False)
-        self.set_port(self.port)
 
-    def set_port(self, port):
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        c["asr"]["port"] = port
-        helpers.write_config(c)
 
     def heard(self, opened, v):
         speakers.verify = lambda uid, data, th, did=None: dict(v)

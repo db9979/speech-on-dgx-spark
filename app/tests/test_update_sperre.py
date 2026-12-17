@@ -13,7 +13,6 @@ from fastapi import HTTPException
 from tests import helpers
 
 helpers.start()
-import steuer  # noqa: E402
 import update  # noqa: E402
 
 PANEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "panel")
@@ -109,14 +108,15 @@ class Begin(unittest.TestCase):
 
 
 class Bar(unittest.TestCase):
-    def test_before_the_model_computer_the_bar_stays_at_zero(self):
+    def test_one_bar_from_the_progress_file(self):
         p = {"percent": 1, "text": "Sicherung vor dem Update", "started": 100, "updated": 100, "done": False, "ok": None}
         with mock.patch.object(update, "update_running", return_value=True), \
-                mock.patch.object(update, "update_progress", return_value=p), \
-                mock.patch.object(steuer, "remote", return_value=True), \
-                mock.patch.object(steuer, "cached", return_value={"update": False}):
+                mock.patch.object(update, "update_progress", return_value=p):
             g = update.gesamt(T0)
-        self.assertEqual((g["teil"], g["pct"], g["step"]), ("", 0, "Sicherung vor dem Update"))
+        self.assertEqual((g["run"], g["pct"], g["step"], g["done"]), (True, 1, "Sicherung vor dem Update", False))
+        with mock.patch.object(update, "update_running", return_value=False), \
+                mock.patch.object(update, "update_progress", return_value=p):
+            self.assertIsNone(update.gesamt(T0), "nothing runs and nothing ended: no bar")
 
 
 class Script(unittest.TestCase):
@@ -135,9 +135,9 @@ class Script(unittest.TestCase):
         for done in re.finditer(r"Already up to date[^\n]*\n\s*(\S+)", rest):
             self.assertEqual(done.group(1), "finish", "up to date ends as done")
 
-    def test_steps_keep_the_start_time_and_name_the_model_computer(self):
+    def test_steps_keep_the_start_time(self):
         self.assertIn("if .done == false then .started else empty end", self.sh)
-        self.assertLess(self.sh.index('step "Modell-Rechner wird zuerst aktualisiert"'), self.sh.index("teilen modelle-update"))
+        self.assertNotIn("modelle-update", self.sh, "only this computer updates (the model computer is gone)")
         self.assertNotIn("started: $now", self.sh, "never a new start time in the middle of an update")
 
 

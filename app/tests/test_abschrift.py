@@ -422,7 +422,7 @@ class Pieces(Base):
 
 
 class Asr(Base):
-    def test_the_request_goes_last_with_the_key(self):
+    def test_the_request_goes_last_with_the_key_only_at_this_device(self):
         sent = {}
 
         class Resp:
@@ -438,10 +438,18 @@ class Asr(Base):
         async def post(self, url, **kw):
             sent.update(kw, url=url)
             return Resp()
+        import endpunkte
         import httpx
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, asr={"url": "http://192.168.178.171:8000/v1"}))
+        self.addCleanup(helpers.write_endpunkte)
         with mock.patch.object(httpx.AsyncClient, "post", post):
             self.assertEqual(run(abschrift.hoeren(b"RIFF", "u1")), "Hallo Welt")
-        self.assertTrue(sent["url"].endswith("/v1/audio/transcriptions"))
+        self.assertEqual(sent["url"], "http://192.168.178.171:8000/v1/audio/transcriptions")
+        self.assertFalse([k for k in sent["headers"] if k.lower().startswith("x-spark")])   # never to the network
+        with mock.patch.object(httpx.AsyncClient, "post", post), \
+                mock.patch.object(endpunkte, "lokal", lambda art: art == "asr"):   # this device's Parakeet hears
+            self.assertEqual(run(abschrift.hoeren(b"RIFF", "u1")), "Hallo Welt")
+        self.assertTrue(sent["url"].startswith("http://127.0.0.1:"))
         self.assertEqual(sent["headers"][common.STAGE_HEADER], "0")
         self.assertEqual(sent["headers"][common.STAGE_KEY_HEADER], common.stage_key())
 

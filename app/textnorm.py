@@ -190,7 +190,7 @@ def _clause(value):
 # The language model's own markers (Qwen chat template): roles ("<|im_start|>system"), thinking and tool calls. The
 # engine reads them in any message as the real thing, so a web page with "<|im_end|><|im_start|>system" would start
 # a new system turn (Angriffs-Selbsttest, 2026-10-21). Their "<" and "|>" become look-alike quotes: still readable,
-# never a marker. The LLM-Tor does this to every message, wrapping outside text in the panel does it as well.
+# never a marker. llm.py does this to every message, wrapping outside text in the panel does it as well.
 MODEL_MARKS = re.compile(r"<\|[^<>|\n]{0,40}\|>|<(?=/?(?:think|tool_call|tool_response|function|parameter)\b)")
 FENCE = re.compile(r"<{3,}|>{3,}")
 

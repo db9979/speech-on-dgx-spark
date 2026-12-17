@@ -17,7 +17,6 @@ from core import admin_code, app_version, auth, browser_profile, is_admin, run, 
 import backup  # noqa: E402
 import ghtoken  # noqa: E402
 import guard  # noqa: E402
-import umziehen  # noqa: E402
 
 router = APIRouter()
 
@@ -357,47 +356,19 @@ def update_progress():
             "version": p.get("version"), "now": int(time.time()), "timeout": UPDATE_TIMEOUT}
 
 
-TARS_ANTEIL = 30      # one bar for both computers (Dominik 2026-10-18 "2a"): the model computer up to 30 %, this one the rest
 NACH_S = 60           # "Update fertig" / "fehlgeschlagen" stays this long on the case's display
 
 
 def gesamt(now=None):
-    """The update of both computers as one bar, for the case's display, Live and the Steuerzentrale: {"run", "teil"
-    ("TARS", "Pi" or "" on one Spark), "pct", "step", "done", "ok"}; None when no update runs or ended in the last
-    NACH_S seconds. While update.sh waits for the model computer (its first step) the share comes from the Wärter's
-    status ("update_pct", a number 0-100 only), else from this computer's progress file. Numbers and fixed words only."""
+    """The update as one bar, for the case's display, Live and the Steuerzentrale: {"run", "pct", "step", "done",
+    "ok"}; None when no update runs or ended in the last NACH_S seconds. Numbers and fixed words only."""
     now = time.time() if now is None else now
     p = update_progress()
     run = update_running()
     if not p or not (run or (p.get("done") and isinstance(p.get("updated"), (int, float)) and 0 <= now - p["updated"] < NACH_S)):
         return None
-    try:
-        import steuer
-        geteilt = steuer.remote()
-        d = (steuer.cached() or {}) if geteilt else {}
-    except Exception:
-        geteilt, d = False, {}
-    pct = int(p.get("percent") or 0)
-    out = {"run": run and not p.get("done"), "teil": "Pi" if geteilt else "", "pct": pct, "step": str(p.get("text") or "")[:40],
-           "done": bool(p.get("done")), "ok": p.get("ok") if p.get("done") else None}
-    if geteilt:
-        out["pct"] = TARS_ANTEIL + round(pct * (100 - TARS_ANTEIL) / 100) if pct > 5 or p.get("done") else TARS_ANTEIL
-        if p.get("done") and p.get("ok"):
-            out["pct"] = 100
-        if out["run"] and pct < 5:       # backup and fetch on this computer, before the model computer's share
-            out.update(teil="", pct=0)
-        elif out["run"] and pct <= 5:    # update.sh waits for the model computer (its first step)
-            lauf = p.get("started")
-            if d.get("update") is True:
-                _tars_lauf["seen"] = lauf
-            if d.get("update") is True or _tars_lauf["seen"] != lauf:   # running, or not started yet in this update
-                t = d.get("update_pct") if d.get("update") is True else 0
-                t = t if isinstance(t, int) and not isinstance(t, bool) and 0 <= t <= 100 else 0
-                out.update(teil="TARS", pct=round(t * TARS_ANTEIL / 100), step="TARS aktualisiert")
-    return out
-
-
-_tars_lauf = {"seen": None}     # the update (its start time) in which the model computer was seen updating
+    return {"run": run and not p.get("done"), "pct": int(p.get("percent") or 0), "step": str(p.get("text") or "")[:40],
+            "done": bool(p.get("done")), "ok": p.get("ok") if p.get("done") else None}
 
 
 UNLOCKED = ("/api/chat", "/api/test/asr", "/api/assistant/", "/api/watch/", "/api/esp32/", "/api/iphone/", "/api/login", "/api/logout",
@@ -430,22 +401,7 @@ async def update_status(check: bool = False):
     return {"installed": inst, "previous": previous_version(), "remote": await remote_state(force=check),
             "running": props.get("ActiveState") in ("activating", "active"),
             "last_result": props.get("Result"), "last_finished": props.get("ExecMainExitTimestamp") or None,
-            "talking": talking(), "night": night_on(), "modell": await asyncio.to_thread(_modell_rechner, inst),
-            "umzug": umziehen.hinweis()}
-
-
-def _modell_rechner(inst):
-    """Spark teilen: the model computer's version next to this one's (two versions are only a hint), None when the
-    models run here."""
-    import steuer
-    if not steuer.remote():
-        return None
-    s = steuer.status()
-    if not isinstance(s, dict):
-        return {"ok": False}
-    v, c = str(s.get("version") or ""), str(s.get("commit") or "")
-    return {"ok": True, "version": v if v.startswith("V") and len(v) <= 20 else "", "update": s.get("update") is True,
-            "gleich": bool(c) and c == inst.get("commit")}
+            "talking": talking(), "night": night_on()}
 
 
 def _backup_first(why):

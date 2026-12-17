@@ -2,9 +2,9 @@
 round trip through the models every few minutes, part of the Dienst-Wächter.
 
 The Dienst-Wächter only asks /health. A service can answer "healthy" and still deliver nothing (no memory for its
-cache, a stuck engine), and with Spark teilen the way panel computer → TLS-Tor → model computer is part of it. So every
-PACE minutes (chat.rundlauf_min: 2, 5 or 15) the panel tries the real thing, with the request stage "hinten" so
-people always go first:
+cache, a stuck engine), and the way through the network to the endpoints (Einstellungen → Endpunkte) is part of it. So
+every PACE minutes (chat.rundlauf_min: 2, 5 or 15) the panel tries the real thing (at this device's stand-in with the
+request stage "hinten", so people always go first; an endpoint in the network never gets the stage):
     1. Sprechen: Sprechen says the fixed sentence (health.LIVE_SENTENCE) as WAV,
     2. Hören: Hören writes it down again; at least SHARE of its words must come back (fixed words, no model),
     3. Sprachmodell: the language model answers a fixed question in at most LLM_TOKENS tokens.
@@ -35,7 +35,7 @@ import httpx
 
 import features
 import wartung
-from common import STATE, load_config, read_json, write_json
+from common import STATE, read_json, write_json
 
 FILE = os.path.join(STATE, "rundlauf.json")
 PACES = (2, 5, 15)            # minutes between two runs (chat.rundlauf_min), 5 by default
@@ -56,9 +56,8 @@ WHY = {"zeit": "antwortet nicht rechtzeitig", "fehler": "antwortet nicht", "stum
        "falsch": "versteht den Satz nicht", "leer": "antwortet leer"}
 LIVE_NODE = {"tts": "tts", "asr": "asr", "llm": "llm"}
 AUS = {"start": "Panel startet", "notaus": "Notaus", "update": "Update", "gespraech": "Gespräch läuft", "nacht": "Update-Nacht",
-       "wartung": "Wartungspause", "bild": "Bild entsteht", "musik": "Lied entsteht", "misch": "Mischbetrieb"}
+       "wartung": "Wartungspause", "bild": "Bild entsteht", "musik": "Lied entsteht"}
 PART = {"tts": "tts", "asr": "asr", "llm": "llm"}   # step -> wartung.PARTS
-URL = None                    # tests point the models elsewhere (None: common.model_url)
 
 _lock = threading.Lock()
 _st = {"letzt": 0.0, "laeuft": False, "lauf": 0.0, "aus": "", "aus_n": 0}
@@ -138,8 +137,6 @@ def skip_reason(now=None, c=None):
     except Exception:
         pass
     try:
-        if wartung.stimme_frei():   # Mischbetrieb gave Hören and Sprechen away (also „ganz“): nothing to go round
-            return "misch"
         if any(wartung._pause(p) and wartung.quiet(p) for p in ("llm", "asr", "tts")):
             return "wartung"
     except Exception:
@@ -159,26 +156,18 @@ def skip_reason(now=None, c=None):
     return ""
 
 
-def _headers():
-    import stufe
-    from core import api_headers
-    return {**api_headers(), **stufe.headers("hinten")}   # people always go first
-
-
 async def run_once(now=None):
     """One round trip. Returns {"t", "ok", "step", "why", "ms"}: step and why are fixed words, ms numbers only."""
     import health
     import llm
+    import sprachweg
     import verbrauch
-    cfg = load_config()
     t_start = time.time()
     ms, step, why = {}, "", ""
-    hdr = _headers()
-    url = URL
     async with httpx.AsyncClient(timeout=httpx.Timeout(TIMEOUT_S, connect=5)) as c:
         t0 = time.time()
         try:
-            code, audio, _secs = await health.tts_wav(c, cfg, health.LIVE_SENTENCE, hdr, url)
+            code, audio, _secs = await sprachweg.probe_wav(c, health.LIVE_SENTENCE, "hinten")
             if code != 200:
                 step, why = "tts", "fehler"
             elif audio is None:
@@ -191,7 +180,7 @@ async def run_once(now=None):
         if not step:
             t0 = time.time()
             try:
-                code, text = await health.asr_text(c, cfg, audio, hdr, url)
+                code, text = await sprachweg.probe_text(c, audio, "hinten")
                 if code != 200:
                     step, why = "asr", "fehler"
                 elif health.heard_share(text) < SHARE:
@@ -201,13 +190,12 @@ async def run_once(now=None):
             except (httpx.HTTPError, OSError, ValueError, KeyError):
                 step, why = "asr", "fehler"
             ms["asr"] = int((time.time() - t0) * 1000)
-        if not step and not _misch():   # Mischbetrieb: the own language model is off on purpose, Sprechen → Hören only
+        if not step:
             t0 = time.time()
-            ccfg = llm.eigen(cfg.get("chat", {}))
             try:
-                headers = llm.headers(ccfg)
-                model = await llm.model(c, ccfg, headers)
-                r = await c.post(llm.url(ccfg), headers=headers, json={
+                headers = llm.headers()
+                model = await llm.model(c, hdrs=headers)
+                r = await c.post(llm.url(), headers=headers, json={
                     "model": model, "max_tokens": LLM_TOKENS, "stream": False, "temperature": 0,
                     "chat_template_kwargs": {"enable_thinking": False},
                     "messages": [{"role": "user", "content": LLM_QUESTION}]})
@@ -309,16 +297,8 @@ def langsam(d=None, now=None):
     return out
 
 
-def _misch():
-    try:
-        return wartung.mischbetrieb()
-    except Exception:
-        return False
-
-
 def _stoerung(d):
-    """The Störung to show: none while its step is off on purpose (Mischbetrieb, Wartungspause; it is not looked at
-    then, Dominik 2026-12-01: Sprechen read „Rundlauf: antwortet nicht“ in Mischbetrieb „ganz“)."""
+    """The Störung to show: none while its step is off on purpose (Wartungspause; it is not looked at then)."""
     s = d["stoerung"]
     try:
         if s and wartung.quiet(PART[s["step"]]):

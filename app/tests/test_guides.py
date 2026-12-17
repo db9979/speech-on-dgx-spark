@@ -88,7 +88,7 @@ class GuidePlaces(unittest.TestCase):
                 ats.append(m["id"])
                 self.assertIn(f'id="{m["at"]}"', html, m["id"])
                 self.assertFalse(m.get("sw") or m.get("me"), m["id"])   # one place, not two
-        self.assertEqual(sorted(ats), ["apps", "firmwarehand", "pebble", "siri"])
+        self.assertEqual(sorted(ats), ["apps", "endpunkte", "firmwarehand", "pebble", "siri"])
         # a guide that is no function of its own shows on the page its mep names
         self.assertIn("g.me===id||g.mep===id&&!g.sw", js)
         for gone in ("guidesAll", "guidelist", "goSec('int')"):
@@ -97,23 +97,27 @@ class GuidePlaces(unittest.TestCase):
 
 
 class MenuPlaces(unittest.TestCase):
-    """Cloned voices are a settings page (Einstellungen → Stimmen); the main menu entry is "Profile"."""
+    """The endpoints are a settings page (Einstellungen → Endpunkte, Dominik 2026-12-17); the cloned voices went with
+    the model computer; the main menu entry is "Personen und Geräte"."""
 
-    def test_voices_under_settings(self):
+    def test_endpoints_under_settings(self):
         html = read("index.html")
-        self.assertNotIn('<section id="voices"', html)
         cfg = html[html.index('<section id="cfg">'):html.index('</section>', html.index('<section id="cfg">'))]
-        self.assertIn('data-p="voices"', cfg)
-        self.assertIn('id="pane-voices"', cfg)
-        self.assertIn('id="vlist"', cfg)
+        self.assertIn('data-p="end"', cfg)
+        self.assertIn('id="pane-end"', cfg)
+        self.assertIn('id="epbox"', cfg)
+        for gone in ('data-p="voices"', 'id="pane-voices"', 'id="vlist"'):
+            self.assertNotIn(gone, html)
         self.assertIn('<i class="ni" data-ni="prof"></i>Personen und Geräte</button>', html)
         self.assertNotIn("'voices'", read("js", "base.js"))
+        self.assertIn('<script src="/static/js/endpunkte.js"></script>', html)
 
-    def test_voice_list_has_no_inline_handlers(self):
-        js = read("js", "admin.js")
-        clone = js[js.index("async function loadClone"):js.index("$('vlist').onclick")]
-        self.assertNotIn("onclick=", clone)
-        self.assertIn("data-vprobe=", clone)
+    def test_endpoint_page_builds_no_html_from_text(self):
+        # addresses, model and voice names come from services in the home network: they go in as text, never as HTML
+        js = read("js", "endpunkte.js")
+        self.assertNotIn("innerHTML", js)
+        self.assertNotIn('onclick="', js)
+        self.assertNotIn(".key", js.replace("o.key", ""))   # the page never reads a key, it only sends a new one
 
     def test_old_menu_paths_are_gone(self):
         for f in ("index.html", "js/guides.js", "js/extras.js", "js/wizard.js", "js/i18n.js", "js/me.js"):
@@ -222,14 +226,14 @@ class MenuStructure(unittest.TestCase):
     def test_settings_menu_blocks(self):
         html = read("index.html")
         nav = html[html.index('id="cfgnav"'):html.index('</div>\n    <div>', html.index('id="cfgnav"'))]
-        # V01.0.207: Assistent, Sprache (the way of a sentence: hear, speak, own voices), Spark; first "Auf einen Blick"
+        # V01.0.207: Assistent (with Endpunkte since 2026-12-17), Sprache (the way of a sentence: hear, speak), Spark; first "Auf einen Blick"
         self.assertEqual(re.findall(r'class="cgrp">([^<]+)<', nav), ["Assistent", "Sprache", "Spark"])
-        self.assertEqual(re.findall(r'data-p="(\w+)"', nav), ["start", "feat", "talk", "ai", "asr", "tts", "voices", "sec", "sysc", "upd", "bak"])
+        self.assertEqual(re.findall(r'data-p="(\w+)"', nav), ["start", "feat", "talk", "ai", "end", "asr", "tts", "sec", "sysc", "upd", "bak"])
 
     def test_checks_in_one_place(self):
         html = read("index.html")
         sec = lambda s: html[html.index(f'<section id="{s}">'):html.index("</section>", html.index(f'<section id="{s}">'))]
-        for el in ("livesteps", "qlist", "benchout", "asrfile", "ttstext"):
+        for el in ("livesteps", "qlist", "asrfile", "ttstext"):
             self.assertIn(f'id="{el}"', sec("test"), el)
         upd = html[html.index('id="pane-upd"'):html.index('<section id="chat">')]   # Einstellungen → Update, Sicherung (V01.0.207, split later)
         for el in ("baklist", "updlog", "sysver", "updgo", "bakmove"):
@@ -239,7 +243,7 @@ class MenuStructure(unittest.TestCase):
         # page or at its place, the search opens it there)
         self.assertNotIn('<section id="int">', html)
         self.assertNotIn('id="guidelist"', html)
-        self.assertIn('id="int-ep"', sec("apps"))
+        self.assertIn('id="int-pebble"', sec("apps"))
         base = read("js", "base.js")
         self.assertIn("['test',t('Prüfen'", base)
         self.assertIn("['apps',t('Apps und Schnittstellen'", base)
@@ -274,7 +278,7 @@ class BuildingBlocks(unittest.TestCase):
 
     def test_every_page_has_title_and_one_sentence(self):
         _, panes = self.panes()
-        self.assertEqual(set(panes), {"start", "feat", "ai", "talk", "tts", "voices", "asr", "sec", "sysc", "upd", "bak"})
+        self.assertEqual(set(panes), {"start", "feat", "ai", "talk", "end", "tts", "asr", "sec", "sysc", "upd", "bak"})
         for name, p in panes.items():
             self.assertRegex(p, r'^<div class="card pane[^"]*" id="pane-\w+"><h2 class="pt">[^<]+</h2><div class="pintro">', name)
 

@@ -1,5 +1,5 @@
 """Anrufe: Sprache und Video zwischen zwei Profilen (Messenger Stufe D, plan plaene/messenger-d-v2.md, Dominik 2026-10-14
-„1a 2b 3a 4a“: eigener Vermittler auf tars, Sprache und Video zusammen, Anrufe zu anderen Sparks später).
+„1a 2b 3a 4a“: eigener Vermittler, Sprache und Video zusammen, Anrufe zu anderen Sparks später).
 
 The call itself runs between the two devices (WebRTC in anrufe.js): sound and picture are encrypted end to end
 (DTLS-SRTP), also when they go through the Vermittler. The Spark only brings the two together:
@@ -15,10 +15,10 @@ caller (Ich → Gespräch → Chats „Wer darf mir schreiben“), not in its qu
 person at a time, PER_HOUR calls per caller. What goes through the Spark is checked for form and size only and never
 kept or logged (an SDP names network addresses).
 
-Anrufe von unterwegs (chat.calls_turn): coturn on tars (unit speech-spark-turn, installed by install.sh), its settings
+Anrufe von unterwegs (chat.calls_turn): coturn on this Pi (unit speech-spark-turn, installed by install.sh), its settings
 written here into STATE/turn.conf: one shared secret derived from the Spark's key, short-lived access per profile
 (TURN REST: user "expiry:hash", HMAC-SHA1), UDP 3478 and RELAY_MIN..RELAY_MAX, and the relay never reaches an
-address of the home network or tars itself (DENIED), only public ones. The address from outside (calls_turn_host)
+address of the home network or the Pi itself (DENIED), only public ones. The address from outside (calls_turn_host)
 is looked up through netguard.resolve(PUBLIC) for coturn's external-ip; when it changes, the unit restarts.
 """
 import asyncio
@@ -48,7 +48,7 @@ TURN_BIN = "/usr/bin/turnserver"   # from the coturn package (install.sh); its u
 CALL_ID = re.compile(r"[0-9a-f]{16}")
 DEV = re.compile(r"[0-9a-f]{12}")
 HOST = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
-# the relay never reaches these: the home network, tars itself, special ranges (only public addresses remain)
+# the relay never reaches these: the home network, the Pi itself, special ranges (only public addresses remain)
 DENIED = ("0.0.0.0-0.255.255.255", "10.0.0.0-10.255.255.255", "100.64.0.0-100.127.255.255", "127.0.0.0-127.255.255.255",
           "169.254.0.0-169.254.255.255", "172.16.0.0-172.31.255.255", "192.0.0.0-192.0.0.255", "192.0.2.0-192.0.2.255",
           "192.168.0.0-192.168.255.255", "198.18.0.0-198.19.255.255", "198.51.100.0-198.51.100.255",

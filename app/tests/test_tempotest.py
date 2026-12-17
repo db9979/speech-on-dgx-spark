@@ -4,8 +4,6 @@
   with „Schneller Antwortbeginn“; only the cookie of the admin's request goes along; the answers never count in the
   waiting times of Zustand → Prüfen (latency.py), whose answers now also keep the Panel-Vorbereitung ("p").
 2 „Schneller Antwortbeginn“ is part of the Grundausstattung and shipped on.
-6 Erster Ton früher (chat.first_frames): only the first piece of an answer asks for a smaller first audio block;
-  the speech service (tts_proxy) takes from a client only a smaller block than its setting.
 No model, no clock.
 """
 import asyncio
@@ -18,7 +16,6 @@ from tests import helpers
 
 helpers.start()
 import panel  # noqa: E402
-import chat  # noqa: E402
 import features  # noqa: E402
 import latency  # noqa: E402
 import tempotest  # noqa: E402
@@ -134,38 +131,6 @@ class Grundausstattung(unittest.TestCase):
         with open(os.path.join(APP, "config.default.json")) as f:
             self.assertIs(json.load(f)["chat"]["prompt_cache"], True)
         self.assertIn("chat.prompt_cache", features.GRUNDAUSSTATTUNG)
-
-
-class FirstSound(unittest.TestCase):
-    def test_first_frames(self):
-        self.assertEqual(chat.first_frames({"initial_chunk_frames": 10}), chat.FIRST_FRAMES)
-        self.assertEqual(chat.first_frames({"initial_chunk_frames": 4}), 4)          # never bigger than the setting
-        self.assertIsNone(chat.first_frames({"initial_chunk_frames": 10, "engine_chunk_adaptive": True}))
-        self.assertIsNone(chat.first_frames({"initial_chunk_frames": 0}))
-        self.assertIsNone(chat.first_frames({"initial_chunk_frames": True}))
-
-    def test_only_the_first_piece_asks_for_it(self):
-        p = profile("Tempo3")
-        helpers.TTS_FIRST.clear()
-        helpers.TTS_TEXT.clear()
-        long = "SAY " + "Das ist ein ganzer Satz mit etwas Inhalt. " * 30
-        r = p.post("/api/chat", json={"messages": [{"role": "user", "content": long}]})
-        self.assertEqual(r.status_code, 200)
-        # the answer's own pieces only (recordings of the ready-made sentences, ack.py, may come in between)
-        pairs = [(f, x) for f, x in zip(helpers.TTS_FIRST, helpers.TTS_TEXT[-len(helpers.TTS_FIRST):])
-                 if "ganzer Satz" in x]
-        asked = [f for f, _ in pairs]
-        self.assertGreaterEqual(len(asked), 2)
-        self.assertEqual(asked[0], chat.first_frames(chat.load_config().get("tts", {})))
-        self.assertTrue(all(x is None for x in asked[1:]), asked)
-
-
-class ProxyTakesOnlySmaller(unittest.TestCase):
-    def test_client_value_bounded(self):
-        with open(os.path.join(APP, "tts_proxy.py")) as f:
-            src = f.read()
-        self.assertIn('ask = body.pop("initial_codec_chunk_frames", None)', src)
-        self.assertIn("1 <= ask <= min(ic, 25)", src)
 
 
 if __name__ == "__main__":

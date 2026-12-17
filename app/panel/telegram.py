@@ -33,7 +33,7 @@ import notaus
 import verbrauch
 import vault
 import features
-from common import STATE, load_config, model_url, write_json
+from common import STATE, load_config, write_json
 
 API = "https://api.telegram.org"
 CODE_SECONDS = 600
@@ -319,13 +319,11 @@ def _ffmpeg(args, data):
 
 async def transcribe(audio):
     """Text of a voice message (OGG/Opus) through the Spark's speech recognition."""
-    from core import api_headers
-    cfg = load_config()
+    import sprachweg
     wav = await asyncio.to_thread(_ffmpeg, ["-ac", "1", "-ar", "16000", "-f", "wav"], audio)
     async with httpx.AsyncClient(timeout=600) as c:
-        r = await c.post(model_url("asr", "/v1/audio/transcriptions", cfg),
-                         files={"file": ("voice.wav", wav)}, data={"language": "auto", "response_format": "json"},
-                         headers=api_headers())
+        r = await c.post(sprachweg.asr_url(), files={"file": ("voice.wav", wav)}, data=sprachweg.asr_form("auto"),
+                         headers=sprachweg.asr_kopf())
     verbrauch.heard("Telegram", r)
     r.raise_for_status()
     return str(r.json().get("text", "")).strip()
@@ -333,14 +331,12 @@ async def transcribe(audio):
 
 async def speak(uid, text):
     """The answer in the profile's voice as OGG/Opus for sendVoice."""
-    from core import api_headers
-    cfg = load_config()
-    voice = profiles.voice_for(uid)
-    body = {"input": text[:1500], "response_format": "wav"}
-    if voice:
-        body["voice"] = voice
+    import sprachweg
+    body = sprachweg.tts_body(text[:1500], voice=profiles.voice_for(uid) or "", fmt="wav")
+    if not body["input"]:
+        raise ValueError("nothing to speak")
     async with httpx.AsyncClient(timeout=600) as c:
-        r = await c.post(model_url("tts", "/v1/audio/speech", cfg), json=body, headers=api_headers())
+        r = await c.post(sprachweg.tts_url(), json=body, headers=sprachweg.tts_kopf())
     r.raise_for_status()
     verbrauch.spoken("Telegram", wav=r.content, who=uid)
     return await asyncio.to_thread(_ffmpeg, ["-c:a", "libopus", "-b:a", "32k", "-f", "ogg"], r.content)

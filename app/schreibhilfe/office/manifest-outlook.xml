@@ -7,7 +7,7 @@
            xsi:type="MailApp">
   <Id>e004ca05-0e0c-4d9e-9dfa-480513b38c73</Id>
   <Version>1.0.0.0</Version>
-  <ProviderName>Speech on DGX Spark</ProviderName>
+  <ProviderName>Speech</ProviderName>
   <DefaultLocale>de-DE</DefaultLocale>
   <DisplayName DefaultValue="Spark Schreibhilfe"/>
   <Description DefaultValue="Texte mit dem eigenen Spark verbessern, übersetzen und Antworten entwerfen."/>

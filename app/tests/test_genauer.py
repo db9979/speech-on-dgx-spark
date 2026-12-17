@@ -135,9 +135,9 @@ class Names(unittest.TestCase):
 
     def test_speaker_uses_the_admins_language(self):
         f = esp32._asr_form({"chat": {"hoer_namen": False}, "asr": {"default_language": "German"}})
-        self.assertEqual(f, {"language": "German", "response_format": "json"})
+        self.assertEqual(f, {"language": "de", "response_format": "json"}, "OpenAI wants the ISO code")
         f = esp32._asr_form({"chat": {"hoer_namen": True}, "asr": {}})
-        self.assertEqual(f["language"], "auto")
+        self.assertNotIn("language", f, "auto: the endpoint hears the language itself")
         self.assertIn("Anke", f["prompt"])
 
 

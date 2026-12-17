@@ -135,7 +135,6 @@ FEATURES = (
     F(**steckbrief.feature("style")),
     F(**steckbrief.feature("follow")),
     F(**steckbrief.feature("selfecho")),
-    F(**steckbrief.feature("stimmdesign")),
     F(**steckbrief.feature("anhalten")),
     F(**steckbrief.feature("satzende")),
     F(**steckbrief.feature("tonfall")),
@@ -371,23 +370,13 @@ FEATURES = (
     F(**steckbrief.feature("rundlauf")),
     F(**steckbrief.feature("wachposten")),
     F(**steckbrief.feature("wartung")),
-    F(**steckbrief.feature("wartungauto")),
     F(**steckbrief.feature("notbetriebasr")),
     F(**steckbrief.feature("notbetriebtts")),
     F(**steckbrief.feature("gehaeuse")),
     F(**steckbrief.feature("systemupdates")),
     F(**steckbrief.feature("systemnachtpanel")),
-    F(**steckbrief.feature("systemnachtmodelle")),
     F(**steckbrief.feature("schwachstellen")),
-    F(**steckbrief.feature("sparkclients")),
     F(**steckbrief.feature("schirm")),
-    F(**steckbrief.feature("modellwechsel")),
-    F(**steckbrief.feature("modelleeigen")),
-    F(**steckbrief.feature("modelleprobetag")),
-    F(**steckbrief.feature("fremdmodelle")),
-    F(**steckbrief.feature("modelleneu")),
-    F(**steckbrief.feature("werkstatt")),
-    F(**steckbrief.feature("werkstattnacht")),
     F(**steckbrief.feature("entwickeln")),
     F(**steckbrief.feature("entwickelngithub")),
     F(**steckbrief.feature("entwickelnterminal")),
@@ -406,7 +395,6 @@ FEATURES = (
     F(**steckbrief.feature("ferngross")),
     F(**steckbrief.feature("fernweb")),
     F(**steckbrief.feature("fernsshtermy")),
-    F(**steckbrief.feature("angriffsprobe")),
     F(**steckbrief.feature("nas")),
     F(**steckbrief.feature("speicher")),
     F(**steckbrief.feature("nasquelle")),
@@ -454,17 +442,16 @@ def _docling_set_up(c):
     return doclingdienst.set_up(c)
 
 
-def _stimmdesign_set_up():
-    t = load_config("tts")
-    return bool(t.get("voicedesign_enabled")) and (bool(t.get("klon_enabled")) or str(t.get("model", "")).endswith("-Base"))
+def _endpunkt(art):
+    import endpunkte
+    return endpunkte.eingerichtet(art)
 
 
 READY = {"beraterissue": lambda c: admin_on("melden", c),   # a case as a report needs „Probleme melden“
          "docling": _docling_set_up,                          # the Docling server needs its address
-         "bilder": lambda c: bool(load_config("image").get("enabled")),   # the picture model installed (install.sh --bild)
-         "musik": lambda c: bool(load_config("music").get("enabled")),    # the music model installed (install.sh --musik)
-         "naszustand": _naszustand_set_up,                    # the NAS status needs its host and SNMP user
-         "stimmdesign": lambda c: _stimmdesign_set_up()}       # VoiceDesign and a Base engine on the speech output
+         "bilder": lambda c: _endpunkt("bild"),               # Einstellungen → Endpunkte → Bilder
+         "musik": lambda c: _endpunkt("musik"),               # Einstellungen → Endpunkte → Musik
+         "naszustand": _naszustand_set_up}                    # the NAS status needs its host and SNMP user
 # extra per-profile conditions given by the admin (the agent level): key -> function(uid) -> bool
 GRANTED = {}
 # a profile's own stored data of a function, registered by the module that keeps it: key -> (count(uid) -> int,
@@ -488,11 +475,8 @@ SPARK_ONLY = {"public", "thinking", "prompt_cache", "answer_check", "answer_chec
 # a function on (test_features.test_presets_never_switch_a_function_on).
 DEFAULT_ON = {
     "chat.fernzugang_meldung": "Schutz (Dominik 2026-10-28): Admins erfahren von jeder Fernsitzung über das Internet oder von einem neuen Ort; wirkt nur, wenn der Fernzugang an ist",
-    "asr.enabled": "Hören ist die Grundaufgabe des Sparks",
-    "tts.enabled": "Sprechen ist die Grundaufgabe des Sparks",
     "tts.clean_text": "Qualität: Emojis, Code und Markdown werden nicht vorgelesen",
     "tts.calm": "Qualität: ruhig sprechen ohne Ausrufe",
-    "memory.guard": "Stabilität: Speicherwächter vor dem Speicherende von DGX OS",
     "watch.watchdog": "Stabilität: hängende Dienste starten neu",
     "chat.answer_check": "Schutz: erfundene Zahlen und Zeiten werden nicht gesagt",
     "chat.action_check": "Schutz (Dominik 2026-10-12): eine Tat, die kein Werkzeug geschafft hat, wird nicht behauptet",

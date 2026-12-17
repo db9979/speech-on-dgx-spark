@@ -1,7 +1,6 @@
-"""Zustand → Überblick → Rechner (Dominik 2026-10-16, Variante 1): with the panel and the models on two computers,
-both side by side. The values of a computer are numbers and fixed words only, the model computer's are taken as data
-(unknown keys, wrong kinds and numbers out of range are dropped), the warnings follow fixed rules with one log line
-per change, and on one Spark nothing changes. No test depends on the time of day: every time is given."""
+"""Zustand → Überblick → Rechner (Dominik 2026-10-16, Variante 1): this device's card. Its values are numbers and fixed
+words only, the warnings follow fixed rules with one log line per change. No test depends on the time of day: every
+time is given."""
 import io
 import json
 import os
@@ -15,11 +14,9 @@ from tests import helpers
 helpers.start()
 import health  # noqa: E402
 import live  # noqa: E402
-import llm  # noqa: E402
 import rechenteile  # noqa: E402
 import rechner  # noqa: E402
 import rechnerblick  # noqa: E402
-import steuer  # noqa: E402
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GIB = 2 ** 30
@@ -27,21 +24,19 @@ GIB = 2 ** 30
 
 def messung(t=100.0, **kw):
     """A measurement as rechner.messen gives it."""
-    m = {"t": t, "name": "tars", "geraet": "NVIDIA DGX Spark", "system": "Ubuntu 24.04", "cpu": 4.0, "kerne": 20, "last": 0.8,
-         "ram_total": 121.7, "ram_frei": 41.2, "ram_cache": 3.0, "ram_pct": 66.1, "swap": 0.0, "platte_total": 3700.0,
-         "platte_frei": 1200.0, "platte_pct": 67.6, "netz_rx": 1_000_000, "netz_tx": 2_000_000, "netz_mbit": 10000,
+    m = {"t": t, "name": "speech", "geraet": "Raspberry Pi 5 Model B Rev 1.0", "system": "Debian 12", "cpu": 4.0, "kerne": 4,
+         "last": 0.8, "ram_total": 7.9, "ram_frei": 7.2, "ram_cache": 0.3, "ram_pct": 9.1, "swap": 0.0, "platte_total": 238.0,
+         "platte_frei": 212.0, "platte_pct": 11.0, "netz_rx": 1_000_000, "netz_tx": 2_000_000, "netz_mbit": 10000,
          "laeuft_s": 780000, "temp": 45.0, "luefter": None, "strom": None}
     m.update(kw)
     return m
 
 
 def leer():
-    for k in ("modell", "panel"):
-        rechnerblick._verlauf[k].clear()
-        rechnerblick._letzt[k] = None
-        rechnerblick._netz[k] = (None, None)
+    rechnerblick._verlauf["panel"].clear()
+    rechnerblick._letzt["panel"] = None
+    rechnerblick._netz["panel"] = (None, None)
     rechnerblick._warn.clear()
-    rechnerblick._gpu.clear()
     rechnerblick._dienste.update(t=0.0, d=[])
 
 
@@ -84,7 +79,7 @@ class Messen(unittest.TestCase):
             elif k == "luefter":
                 self.assertIn(v, (True, False, None))
             elif k == "dienste_cpu":     # {service id: %}, None without systemd's counters (a container in the tests)
-                self.assertTrue(v is None or all(rechnerblick.DIENST_ID.fullmatch(i) and 0 <= x <= 100 for i, x in v.items()), v)
+                self.assertTrue(v is None or all(rechner.DIENST_ID.fullmatch(i) and 0 <= x <= 100 for i, x in v.items()), v)
             else:
                 self.assertTrue(v is None or isinstance(v, (int, float)) and not isinstance(v, bool), k)
         self.assertGreater(m["ram_total"], 0)
@@ -100,54 +95,11 @@ class Messen(unittest.TestCase):
         v = rechner.cpu_pct()
         self.assertTrue(v is None or 0 <= v <= 100)
 
-    def test_the_waerter_sends_the_values_with_its_status(self):
-        import tarswart
-        with mock.patch.object(tarswart.rechner, "messen", return_value=messung()):
-            self.assertEqual(tarswart._rechner()["ram_total"], 121.7)
-        with mock.patch.object(tarswart.rechner, "messen", side_effect=OSError("x")), redirect_stdout(io.StringIO()) as out:
-            self.assertIsNone(tarswart._rechner())
-        self.assertEqual(out.getvalue(), "waerter: rechner OSError\n")
-
-
-class Daten(unittest.TestCase):
-    def test_the_model_computers_values_are_data(self):
-        m = messung(cpu=250, kerne="20", platte_pct=True, name="tars;rm -rf /", geraet=7, extra="x", luefter="an",
-                    ram_frei=-1.0)
-        got = rechnerblick.pruefen(m)
-        self.assertIsNone(got["cpu"])            # out of range
-        self.assertIsNone(got["kerne"])          # not a number
-        self.assertIsNone(got["platte_pct"])     # a bool is no number
-        self.assertIsNone(got["ram_frei"])
-        self.assertEqual(got["name"], "tarsrm -rf")
-        self.assertEqual(got["geraet"], "")
-        self.assertIsNone(got["luefter"])
-        self.assertNotIn("extra", got)
-        self.assertIsNone(rechnerblick.pruefen("kaputt"))
-
-
 class Karten(unittest.TestCase):
     def setUp(self):
         leer()
         self.addCleanup(leer)
-        # the model an earlier test left in llm._models (a fake name) would show instead of the setting
-        p = mock.patch.dict(llm._models, clear=True)
-        p.start()
-        self.addCleanup(p.stop)
-        for name, kw in (("remote", {"return_value": True}), ("weg", {"return_value": False}), ("stumm_s", {"return_value": 2})):
-            p = mock.patch.object(steuer, name, **kw)
-            p.start()
-            self.addCleanup(p.stop)
-        self.status = {"version": "V01.0.700", "gpu": {"util": 12.0, "temp": 58.0, "power": 41.0, "name": "GB10"},
-                       "einheiten": {"speech-spark-asr": {"state": "active"}, "speech-spark-tts": {"state": "failed"},
-                                     "speech-spark-llm": {"state": "active"}, "speech-spark-sehen": {"state": "unknown"},
-                                     "speech-spark-musik": {"state": "active"}},
-                       "modellwahl": {"llm": {"modell": "beispiel/qwen36-35b-a3b-nvfp4", "enabled": True}},
-                       "rechner": messung()}
-        p = mock.patch.object(steuer, "cached", side_effect=lambda **kw: self.status)
-        p.start()
-        self.addCleanup(p.stop)
-        self.pi = messung(t=50.0, name="speech", geraet="Raspberry Pi 5 Model B Rev 1.0", cpu=3.0, kerne=4, ram_total=7.9,
-                          ram_frei=7.2, platte_total=238.0, platte_frei=212.0, platte_pct=11.0, temp=52.0, luefter=True, strom=0)
+        self.pi = messung(t=50.0, cpu=3.0, temp=52.0, luefter=True, strom=0)
         p = mock.patch.object(rechner, "messen", side_effect=lambda **kw: dict(self.pi))
         p.start()
         self.addCleanup(p.stop)
@@ -163,37 +115,25 @@ class Karten(unittest.TestCase):
             rechnerblick.probe(now=now, mono=now)
         return out.getvalue()
 
-    def test_both_cards_side_by_side(self):
+    def test_the_card_of_this_device(self):
         self.runde(1000.0)
-        self.status["rechner"] = messung(t=103.0, netz_rx=4_000_000, netz_tx=2_300_000)
-        self.runde(1003.0, t=53.0)
+        self.runde(1003.0, t=53.0, netz_rx=4_000_000, netz_tx=2_300_000)
         d = rechnerblick.fuer_status(now=1003.0, mono=1003.0)
         self.assertTrue(d["an"])
-        m, p = d["liste"]
-        self.assertEqual((m["id"], p["id"]), ("modell", "panel"))
-        self.assertEqual(m["gpu"], {"util": 12.0, "temp": 58.0, "power": 41.0})
-        self.assertEqual(m["llm"], "qwen36-35b-a3b-nvfp4")
-        self.assertEqual((m["netz_rx_mbs"], m["netz_tx_mbs"]), (1.0, 0.1))
-        self.assertEqual([(x["id"], x["state"]) for x in m["dienste"]],
-                         [("asr", "active"), ("tts", "failed"), ("llm", "active"), ("musik", "active"), ("waerter", "active")])
+        [p] = d["liste"]
+        self.assertEqual(p["id"], "panel")
+        self.assertEqual((p["netz_rx_mbs"], p["netz_tx_mbs"]), (1.0, 0.1))
         self.assertEqual([(x["id"], x["state"]) for x in p["dienste"]], [("panel", "active"), ("turn", "active")])
-        self.assertEqual((m["dienste"][3]["name"], m["dienste"][3]["en"]), ("Musik machen", "Making music"))   # names from here
-        self.assertEqual((m["stufe"], p["stufe"]), ("ok", "ok"))
+        self.assertEqual((p["dienste"][1]["name"], p["dienste"][1]["en"]), ("Anrufe (TURN)", "Calls (TURN)"))   # names from here
+        self.assertEqual(p["stufe"], "ok")
         self.assertEqual(p["temp_warn"], rechnerblick.TEMP_WARN)
-        self.assertEqual(len(m["kurven"]["gpu"]), 2)
+        self.assertEqual(len(p["kurven"]["cpu"]), 2)
         self.assertNotIn("gpu", p["kurven"])
 
     def test_parts_on_demand_rest_ready_not_grey(self):
-        """Dominik 2026-10-21: Gehäuse, Bildverständnis and Werkstatt stood grey under „7 von 9 laufen“. A part that
-        starts only for a job (rechnerblick.ABRUF) and rests says „bereit“; one not installed on the model computer
-        (the Wärter's "da" False) has no chip; the Gehäuse only with its switch on, but always when its setup failed."""
-        self.status["einheiten"].update({"speech-spark-sehen": {"state": "inactive", "da": True},
-                                         "speech-spark-werkstatt": {"state": "inactive", "da": False},
-                                         "speech-spark-bild": {"state": "inactive"}})
-        m = rechnerblick._dienste_modell(self.status)
-        self.assertIn(("sehen", "bereit"), [(x["id"], x["state"]) for x in m])
-        self.assertNotIn("werkstatt", [x["id"] for x in m])
-        self.assertIn(("bild", "inactive"), [(x["id"], x["state"]) for x in m], "a server that should always run stays grey")
+        """Dominik 2026-10-21: parts stood grey under „7 von 9 laufen“. A part that starts only for a job
+        (rechnerblick.ABRUF: the stand-ins of the Notbetrieb, Gehäuse, guacd) and rests says „bereit“; the Gehäuse only
+        with its switch on, but always when its setup failed."""
         show = ("Id=speech-spark-gehaeuse.service\nActiveState={}\nLoadState=loaded\n\n"
                 "Id=speech-spark-turn.service\nActiveState=inactive\nLoadState=loaded\n")
         import gehaeuse
@@ -206,22 +146,22 @@ class Karten(unittest.TestCase):
             self.assertEqual(d.get("gehaeuse"), want, (an, st))
             self.assertEqual(d["turn"], "inactive", "only the parts on demand rest ready")
 
-    def test_the_same_status_counts_once(self):
+    def test_the_same_measurement_counts_once(self):
         self.runde(1000.0)
-        self.runde(1003.0, t=53.0)
-        self.assertEqual(len(rechnerblick._verlauf["modell"]), 1)
+        self.runde(1003.0)
+        self.assertEqual(len(rechnerblick._verlauf["panel"]), 1)
+        self.runde(1006.0, t=53.0)
         self.assertEqual(len(rechnerblick._verlauf["panel"]), 2)
 
     def test_a_curve_has_at_most_its_points(self):
         for i in range(rechnerblick.VERLAUF + 30):
-            self.status["rechner"] = messung(t=100.0 + i)
             self.runde(1000.0 + 3 * i, t=50.0 + i)
-        k = rechnerblick.kurven("modell")
+        k = rechnerblick.kurven("panel")
         self.assertLessEqual(len(k["cpu"]), rechnerblick.PUNKTE)
         self.assertGreater(len(k["cpu"]), rechnerblick.PUNKTE / 2)
-        rechnerblick._verlauf["modell"].append({"t": 1000.0 + 3 * rechnerblick.VERLAUF + 5000, "cpu": 9.0})
-        self.assertEqual(rechnerblick.kurven("modell")["cpu"], [9.0])     # older than FENSTER_S: not shown
-        self.assertEqual(len(rechnerblick._verlauf["modell"]), rechnerblick.VERLAUF)
+        rechnerblick._verlauf["panel"].append({"t": 1000.0 + 3 * rechnerblick.VERLAUF + 5000, "cpu": 9.0})
+        self.assertEqual(rechnerblick.kurven("panel")["cpu"], [9.0])     # older than FENSTER_S: not shown
+        self.assertEqual(len(rechnerblick._verlauf["panel"]), rechnerblick.VERLAUF)
 
     def test_warnings_follow_fixed_rules_with_one_line_per_change(self):
         out = self.runde(1000.0, temp=rechnerblick.TEMP_WARN + 1.0)
@@ -229,7 +169,7 @@ class Karten(unittest.TestCase):
         self.assertEqual(self.runde(1003.0, t=51.0, temp=rechnerblick.TEMP_OK + 1.0), "")    # still warm: stays on
         self.assertEqual(self.runde(1006.0, t=52.0, temp=rechnerblick.TEMP_OK - 1.0), "rechner: hinweis heiss aus\n")
         out = self.runde(1009.0, t=53.0, strom=0x5, ram_frei=0.3, platte_pct=95.0, platte_frei=12.0)
-        self.assertEqual(sorted(out.splitlines()), ["rechner: hinweis drossel an", "rechner: hinweis platte_panel an",
+        self.assertEqual(sorted(out.splitlines()), ["rechner: hinweis drossel an", "rechner: hinweis platte an",
                                                     "rechner: hinweis ram an", "rechner: hinweis strom an"])
         al = rechnerblick.alerts()
         self.assertEqual({a["kind"] for a in al}, {"rechner"})
@@ -237,24 +177,8 @@ class Karten(unittest.TestCase):
         self.assertIn({"kind": "rechner", "level": "bad", "go": "Zustand → Überblick → Rechner",
                        "text": "Der Panel-Rechner hat nur noch 0.3 GiB Arbeitsspeicher frei."}, al)
         self.assertEqual(rechnerblick.karte("panel", mono=1009.0)["stufe"], "bad")
-        self.assertEqual(rechnerblick.karte("modell", mono=1009.0)["stufe"], "ok")
+        self.assertIn("Auf dem Panel-Rechner sind nur noch 12 GB frei (95 % belegt).", [a["text"] for a in al])
         self.assertTrue(any(a["kind"] == "rechner" for a in health.alerts()))
-
-    def test_the_model_computer_gone_keeps_its_card(self):
-        self.runde(1000.0)
-        self.status = None
-        with mock.patch.object(steuer, "weg", return_value=True), mock.patch.object(steuer, "stumm_s", return_value=240):
-            self.assertEqual(self.runde(1003.0, t=51.0), "rechner: hinweis weg an\n")
-            m = rechnerblick.karte("modell", mono=1003.0)
-            al = rechnerblick.alerts()
-        self.assertEqual((m["ok"], m["stufe"], m["stumm_s"]), (False, "bad", 240))
-        self.assertEqual(m["ram_total"], 121.7)                  # the last values stay (the page greys them)
-        self.assertIn("Der Modell-Rechner antwortet seit 4 min nicht: Notbetrieb.", [a["text"] for a in al])
-
-    def test_disk_of_the_model_computer(self):
-        self.status["rechner"] = messung(platte_pct=93.0, platte_frei=250.0)
-        self.assertEqual(self.runde(1000.0), "rechner: hinweis platte_modell an\n")
-        self.assertIn("Auf dem Modell-Rechner sind nur noch 250 GB frei (93 % belegt).", [a["text"] for a in rechnerblick.alerts()])
 
     def test_no_address_and_no_process_in_a_card(self):
         self.runde(1000.0)
@@ -263,21 +187,22 @@ class Karten(unittest.TestCase):
         self.assertNotIn("pid", txt)
         self.assertNotIn("processes", txt)
 
-    def test_live_shows_both_in_numbers(self):
+    def test_live_shows_the_card_in_numbers(self):
         self.runde(1000.0)
         d = rechnerblick.for_live()
         self.assertEqual(d["panel"], {"cpu": 3.0, "belegt": 7.9 - 7.2, "total": 7.9, "temp": 52.0, "platte": 11.0,
                                       "haenger": 0, "spitze": None})   # no stall (loopwacht.view), nothing measured yet
-        self.assertEqual(d["modell"], {"gpu": 12.0, "frei": 41.2, "cpu": 4.0, "spitze": None})
+        self.assertNotIn("modell", d)
         self.assertIn("panelrechner", live.TARGETS)
         self.assertEqual(live._n(7.25, 1), "7,2")
         self.assertEqual(live._n(None), "-")
-        self.assertIn("pi", live._sys())
+        self.assertEqual(set(live._sys()), {"cpu", "free", "temp", "hist"})   # this computer only, no GPU
 
-    def test_the_status_shows_the_model_computers_cpu(self):
+    def test_the_status_shows_this_computers_memory(self):
         import monitor
         s = monitor.system_stats()
-        self.assertEqual((s["cpu"], s["mem_von"]), (4.0, "modell-rechner"))
+        self.assertEqual(s["mem_von"], "hier")
+        self.assertGreater(s["mem_total_gib"], 0)
 
 
 class WerRechnet(unittest.TestCase):
@@ -301,22 +226,16 @@ class WerRechnet(unittest.TestCase):
         return d
 
     def test_each_service_from_systemds_counters(self):
-        d = self.cgroup({"speech-spark-llm.service": 0, "speech-spark-asr.service": 0, "fremd-dienst.service": 0,
-                         "docker-abc.scope": 0, "ssh.service": 0, "speech-spark-tts.service": 5_000_000})
+        d = self.cgroup({"speech-spark-panel.service": 0, "speech-spark-notasr.service": 0, "fremd-dienst.service": 0,
+                         "docker-abc.scope": 0, "ssh.service": 0, "speech-spark-nottts.service": 5_000_000})
         self.assertEqual(rechner.dienste_cpu(base=d, now=100.0, kerne=4), {})          # the first round: no baseline
-        d2 = self.cgroup({"speech-spark-llm.service": 6_000_000, "speech-spark-asr.service": 1_200_000,
+        d2 = self.cgroup({"speech-spark-panel.service": 6_000_000, "speech-spark-notasr.service": 1_200_000,
                           "fremd-dienst.service": 30_000, "docker-abc.scope": 600_000, "ssh.service": 9_000_000,
-                          "speech-spark-tts.service": 100})                               # tts started again: counts 0
+                          "speech-spark-nottts.service": 100})                            # nottts started again: counts 0
         got = rechner.dienste_cpu(base=d2, now=103.0, kerne=4)
-        self.assertEqual(got, {"llm": 50.0, "asr": 10.0, "docker": 5.0})              # a foreign unit counts as rest
-        self.assertEqual(list(got), ["llm", "asr", "docker"])                         # the biggest first
+        self.assertEqual(got, {"panel": 50.0, "notasr": 10.0})                        # foreign units count as rest
+        self.assertEqual(list(got), ["panel", "notasr"])                              # the biggest first
         self.assertIsNone(rechner.dienste_cpu(base=os.path.join(d, "fehlt")))           # no counters (cgroup v1)
-
-    def test_the_model_computers_services_are_data(self):
-        got = rechnerblick.pruefen(messung(dienste_cpu={"llm": 30.0, "Böse;rm": 5.0, "asr": 120.0, "tts": True,
-                                                        "x" * 30: 1.0, "bild": 2.5}))
-        self.assertEqual(got["dienste_cpu"], {"llm": 30.0, "bild": 2.5})
-        self.assertIsNone(rechnerblick.pruefen(messung(dienste_cpu="viel"))["dienste_cpu"])
 
     def test_the_panels_parts_from_its_threads(self):
         self.assertEqual(rechenteile.teil_von("MainThread", haupt=True), "anfragen")
@@ -342,11 +261,12 @@ class WerRechnet(unittest.TestCase):
                           ("uebrig", "Kurze Programme und Rest", 2.0)])
         self.assertEqual(rechnerblick.spitze("panel", m), {"id": "panel/bedeutungssuche", "name": "Panel · Bedeutungssuche",
                                                            "en": "Panel · Meaning search", "pct": 31.0})
-        self.assertEqual(rechnerblick.spitze("modell", messung(cpu=38.0, dienste_cpu={"llm": 29.0, "asr": 7.0}))["name"], "Sprachmodell")
-        self.assertIsNone(rechnerblick.spitze("modell", messung(cpu=4.0, dienste_cpu={"llm": rechnerblick.LEERLAUF_PCT - 1})))
-        self.assertEqual(rechnerblick.rechnen("modell", messung()), [])               # an older Wärter: nothing measured
+        self.assertEqual(rechnerblick.spitze("panel", messung(cpu=38.0, dienste_cpu={"notasr": 29.0, "turn": 7.0}))["name"],
+                         "Notbetrieb-Erkennung")
+        self.assertIsNone(rechnerblick.spitze("panel", messung(cpu=4.0, dienste_cpu={"notasr": rechnerblick.LEERLAUF_PCT - 1})))
+        self.assertEqual(rechnerblick.rechnen("panel", messung()), [])                # nothing measured yet
         many = {f"d{i}": 10.0 - i for i in range(9)}
-        r = rechnerblick.rechnen("modell", messung(cpu=60.0, dienste_cpu=many))
+        r = rechnerblick.rechnen("panel", messung(cpu=60.0, dienste_cpu=many))
         self.assertEqual(len(r), rechnerblick.ZEILEN + 1)                               # the others count for the rest
         self.assertEqual(r[-1], {"id": "rest", "name": "System und Rest", "en": "System and rest", "pct": 15.0})
 
@@ -354,10 +274,9 @@ class WerRechnet(unittest.TestCase):
         """Spiegel-Karten (Dominik 2026-10-20): „wer“ has always ZEILEN lines in the fixed order of DIENST_NAMEN, chosen
         over the last 20 minutes; a service that rests stays at 0 %, a short peak of another does not push it out,
         the rest is always there, the panel's biggest parts go to „darin“. Not measured: empty places, no guess."""
-        self.assertEqual(rechnerblick.wer("modell", messung()), {"gemessen": False, "zeilen": [None] * rechnerblick.ZEILEN,
-                                                                  "rest": None, "darin": []})
-        with mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "cached", return_value=None), \
-                mock.patch.object(steuer, "weg", return_value=False), mock.patch.object(steuer, "stumm_s", return_value=None):
+        self.assertEqual(rechnerblick.wer("panel", messung()), {"gemessen": False, "zeilen": [None] * rechnerblick.ZEILEN,
+                                                                 "rest": None, "darin": []})
+        if True:
             runden = [{"panel": 20.0, "notasr": 3.0, "schirm": 1.0}] * 5 + [{"panel": 9.0, "turn": 30.0}]
             for i, d in enumerate(runden):
                 pi = messung(t=50.0 + i, cpu=sum(d.values()) + 2, dienste_cpu=d)
@@ -368,19 +287,19 @@ class WerRechnet(unittest.TestCase):
         self.assertTrue(w["gemessen"])
         self.assertEqual(len(w["zeilen"]), rechnerblick.ZEILEN)
         ids = [x and x["id"] for x in w["zeilen"]]
-        self.assertEqual(ids, ["panel", "turn", "notasr", "schirm", None, None])           # DIENST_NAMEN order, places kept
-        self.assertEqual([x["pct"] for x in w["zeilen"][:4]], [9.0, 30.0, 0.0, 0.0])       # resting: 0, not gone
+        self.assertEqual(ids, ["panel", "notasr", "turn", "schirm", None, None])           # DIENST_NAMEN order, places kept
+        self.assertEqual([x["pct"] for x in w["zeilen"][:4]], [9.0, 0.0, 30.0, 0.0])       # resting: 0, not gone
         self.assertEqual(w["rest"], {"id": "rest", "name": "System und Rest", "en": "System and rest", "pct": 2.0})
         self.assertEqual([x["id"] for x in w["darin"]], ["anfragen", "weitere", "bg:Suchindex"])   # the DARIN biggest
         many = {f"d{i}": 10.0 - i for i in range(9)}
-        w = rechnerblick.wer("modell", messung(cpu=60.0, dienste_cpu=many))
+        rechnerblick._verlauf["panel"].clear()
+        w = rechnerblick.wer("panel", messung(cpu=60.0, dienste_cpu=many))
         self.assertEqual([x["id"] for x in w["zeilen"]], [f"d{i}" for i in range(rechnerblick.ZEILEN)])
         self.assertEqual(w["rest"]["pct"], 15.0)
-        self.assertEqual(w["darin"], [])                                                # parts only on the panel computer
+        self.assertEqual(w["darin"], [])                                                # no parts measured
 
     def test_the_strip_keeps_who_worked_most(self):
-        with mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "cached", return_value=None), \
-                mock.patch.object(steuer, "weg", return_value=False), mock.patch.object(steuer, "stumm_s", return_value=None):
+        if True:
             for i, (pct, teile) in enumerate([(1.0, {}), (30.0, {"anfragen": 25.0}), (40.0, {"bg:Suchindex": 35.0})]):
                 pi = messung(t=50.0 + i, cpu=pct + 2, dienste_cpu={"panel": pct})
                 with mock.patch.object(rechner, "messen", return_value=pi), mock.patch.object(rechenteile, "messen", return_value=teile):
@@ -400,7 +319,7 @@ class WerRechnet(unittest.TestCase):
         import re
         units = set(re.findall(r"speech-spark-([a-z][a-z0-9-]*)\.service", helpers.repo_file("install.sh")))
         self.assertTrue(units)
-        stumm = {"teilen-fw", "werkstatt-fw", "entwickeln-fw"}   # oneshots that only load firewall rules: never takes CPU worth a line
+        stumm = {"entwickeln-fw"}   # oneshots that only load firewall rules: never takes CPU worth a line
         self.assertEqual(units - set(rechnerblick.DIENST_NAMEN) - stumm, set())
         for teil in (*rechenteile.THREADS.values(), *rechenteile.PROZESSE.values(), rechenteile.ANFRAGEN, "weitere", "uebrig"):
             self.assertIn(teil, rechnerblick.TEIL_NAMEN)
@@ -408,29 +327,13 @@ class WerRechnet(unittest.TestCase):
             self.assertTrue(de and en)
 
     def test_live_and_the_screen_name_the_biggest(self):
-        sp = {"id": "llm", "name": "Sprachmodell", "en": "Language model", "pct": 29.0}
-        self.assertEqual(live._spitze(sp), " · am meisten Sprachmodell 29 %")
+        sp = {"id": "notasr", "name": "Notbetrieb-Erkennung", "en": "Emergency recognition", "pct": 29.0}
+        self.assertEqual(live._spitze(sp), " · am meisten Notbetrieb-Erkennung 29 %")
         self.assertEqual(live._spitze(None), "")
-        rechnerblick._letzt["modell"] = messung(cpu=38.0, dienste_cpu={"llm": 29.0})
         rechnerblick._letzt["panel"] = messung(cpu=3.0, dienste_cpu={"panel": 2.0})
-        with mock.patch.object(steuer, "remote", return_value=True):
-            d = rechnerblick.for_live()
-        self.assertEqual(d["modell"]["spitze"]["name"], "Sprachmodell")
-        self.assertIsNone(d["panel"]["spitze"])                                         # idle: nobody named
-
-
-class EinSpark(unittest.TestCase):
-    def setUp(self):
-        leer()
-        self.addCleanup(leer)
-
-    def test_one_spark_shows_what_it_showed_before(self):
-        with mock.patch.object(steuer, "remote", return_value=False):
-            self.assertFalse(rechnerblick.probe(now=1000.0, mono=1000.0))
-            self.assertEqual(rechnerblick.fuer_status(), {"an": False})
-            self.assertEqual(rechnerblick.alerts(), [])
-            self.assertEqual(rechnerblick.for_live(), {"on": False})
-            self.assertNotIn("pi", live._sys())
+        self.assertIsNone(rechnerblick.for_live()["panel"]["spitze"])                    # idle: nobody named
+        rechnerblick._letzt["panel"] = messung(cpu=38.0, dienste_cpu={"notasr": 29.0})
+        self.assertEqual(rechnerblick.for_live()["panel"]["spitze"]["name"], "Notbetrieb-Erkennung")
 
 
 class Seite(unittest.TestCase):

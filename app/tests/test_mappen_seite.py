@@ -56,7 +56,6 @@ class Page(unittest.TestCase):
         helpers.set_config(mappen=True, mappe_token=mappen.TOKEN, hoerstueck=True, hoerstueck_day=hoerstueck.DAY_MAX,
                            hoerstueck_stimmen=[], documents=True, doc_semantic=False, doc_brief=False, doc_auswertung=True,
                            knowledge_book=False, knowledge_map=False)
-        hoerstueck._stimmen.update(t=4e9, design=False)   # never asks the speech output for its list
         hoerstueck._hold["tts"] = 0.0
 
     def data(self):

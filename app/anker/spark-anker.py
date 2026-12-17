@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""spark-anker: lets the own Speech-on-DGX-Spark panel reach this server's SSH (Fernzugang → Systeme). Linux, macOS
+"""spark-anker: lets the own Speech panel reach this server's SSH (Fernzugang → Systeme). Linux, macOS
 and Windows (stage 5: the panel's file spark-anker-einrichten.cmd starts it, see below).
 
     curl -fsSL https://<panel>/fernzugang/anker | sudo python3 - einrichten https://<panel>   set up once (asks the code)
@@ -2109,7 +2109,7 @@ def win_units(ctx):
         f.write(WIN_CMD.format(python=py, prog=prog))
     cmd = win_native(WIN_LIB + "/spark-anker.cmd")
     for name, typ, value in (("DisplayName", "REG_SZ", "Spark Anker"), ("DisplayVersion", "REG_SZ", VERSION),
-                             ("Publisher", "REG_SZ", "Speech on DGX Spark"), ("InstallLocation", "REG_SZ", win_native(WIN_LIB)),
+                             ("Publisher", "REG_SZ", "Speech"), ("InstallLocation", "REG_SZ", win_native(WIN_LIB)),
                              ("UninstallString", "REG_SZ", f'"{cmd}" entfernen'), ("NoModify", "REG_DWORD", "1"),
                              ("NoRepair", "REG_DWORD", "1")):
         ctx.run(["reg", "add", WIN_REG_APPS, "/v", name, "/t", typ, "/d", value, "/f"])

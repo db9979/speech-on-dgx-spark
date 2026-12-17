@@ -90,7 +90,7 @@ PROBE_ID = re.compile(r"p[0-9a-f]{10}")
 PROBE_FELD = 3             # probes kept per field (the oldest goes)
 PROBE_TAG = 20             # probes a day (LLM10: the admin's button never runs the model without end)
 PROBE_KURZ = 30            # seconds of a short probe
-SEED = 2 ** 31             # seed and lm_seed of the engine (musik_server: -1 <= seed < 2**31)
+SEED = 2 ** 31             # seed and lm_seed of the engine (the music protocol: -1 <= seed < 2**31)
 
 STIMMUNGEN = ("erkunden", "taverne", "spannung", "kampf", "finale", "sieg", "gewoelbe", "lager", "boss")
 NAMEN = {"erkunden": ("Erkunden", "Exploring"), "taverne": ("Taverne", "Tavern"), "spannung": ("Spannung", "Tension"),
@@ -105,8 +105,8 @@ MB_SPANNE = (100, 5000)
 BEREIT = 2                 # pieces the moods of the current and the next act get first (2a; long pieces, two last a while)
 NEU_JE_AKT = 2             # new pieces every act asks for (2a: no two campaigns sound alike)
 LAENGE = (180, 240, 300, 360)     # seconds of a piece, a seed picks one (Dominik 2026-10-25 „mindestens verdreifachen“)
-# the admin's quality (plan dungeon-musik-tuning V6a): the level the music service makes (musikmodell.QUALITAET holds
-# the engine's values, the panel only names it), the length of a piece and its loudness; Standard as before
+# the admin's quality (plan dungeon-musik-tuning V6a): the level the music service makes (musik.QUALITAET: the music
+# protocol's names, the endpoint holds the engine's values), the length of a piece and its loudness; Standard as before
 QUALITAETEN = {"schnell": ("Schnell", "Fast"), "gut": ("Gut", "Good"), "beste": ("Beste", "Best")}
 LAENGEN = {"kurz": ((90, 120), ("Kurz", "Short")),            # 1½ to 2 minutes
            "mittel": ((120, 150, 180), ("Mittel", "Medium")),     # 2 to 3 minutes
@@ -225,10 +225,10 @@ EIGEN_THEMA = {
 # one tempo and time signature per mood and one key per world (minor, the tavern, the victory and the camp in its
 # relative major, the boss in the minor key a fifth up): two pieces of a field share them, so the crossfade between
 # them is smooth (Dominik 2026-10-25 „smoother Übergang … eventuell gleiche Chord-Progression“); tempo at most 110 bpm,
-# a fight included. The key as acestep.cpp's planner names it („D minor“, „Eb major“: musik_server.KEYSCALE).
+# a fight included. The key as acestep.cpp's planner names it („D minor“, „Eb major“: musik.KEYSCALE).
 TEMPO = {"erkunden": 75, "taverne": 96, "spannung": 72, "kampf": 100, "finale": 92, "sieg": 96, "gewoelbe": 66,
          "lager": 70, "boss": 104}
-TAKT = {"taverne": "6", "lager": "3"}      # else 4/4 (musik_server.TIMESIG)
+TAKT = {"taverne": "6", "lager": "3"}      # else 4/4 (musik.TIMESIG)
 TONART = {"fantasy": ("D minor", "F major", "A minor"), "horror": ("C minor", "Eb major", "G minor"),
           "scifi": ("A minor", "C major", "E minor"), "piraten": ("E minor", "G major", "B minor")}
 TONART_EIGEN = ("D minor", "F major", "A minor")
@@ -294,7 +294,7 @@ CHARAKTER = {
 _NOTEN = {"C": "C", "C#": "Cis", "D": "D", "Eb": "Es", "E": "E", "F": "F", "F#": "Fis", "G": "G", "Ab": "As", "A": "A",
           "Bb": "B", "B": "H"}
 TONARTEN = {f"{n} {m}": (f"{de}-{'Dur' if m == 'major' else 'Moll'}", f"{n} {m}") for n, de in _NOTEN.items()
-            for m in ("major", "minor")}   # in acestep.cpp's notation (musik_server.KEYSCALE)
+            for m in ("major", "minor")}   # in acestep.cpp's notation (musik.KEYSCALE)
 TAKTE = {"4": "4/4", "3": "3/4", "6": "6/8"}
 GESANG = {"aus": ("Ohne", "None"), "chor": ("Chor ohne Worte", "Wordless choir")}
 CHOR = "wordless choir"     # the words of a choir without lyrics (the lyrics stay [Instrumental])
@@ -385,7 +385,7 @@ def _int(x, lo, hi, default):
 
 def installed():
     import musik
-    return bool(musik.cfg().get("enabled"))
+    return musik.installed()
 
 
 def on(s=None):
@@ -489,7 +489,7 @@ def welt_tonart(welt, st):
 
 
 def meta(welt, st):
-    """The piece's metadata for the engine (musik_server.metadata): tempo, key and time signature of the field (the
+    """The piece's metadata for the engine (the music protocol's metadata, musik.KEYSCALE/TIMESIG/BPM): tempo, key and time signature of the field (the
     admin's template or the standard) and the negative prompt; with all of them the engine's planner keeps the
     caption as it is."""
     v = vorlage(welt, st)

@@ -20,26 +20,19 @@ import mfa  # noqa: E402
 import passkey  # noqa: E402
 import profiles  # noqa: E402
 import stufen  # noqa: E402
-from common import MODEL_LOG_UNITS, OWN_LLM_UNITS, PREFIX, SERVICES, STATE, UNITS, load_config, run  # noqa: E402,F401
+from common import PREFIX, STATE, load_config, run  # noqa: E402,F401
 
 
 VOICES_DIR = os.environ.get("SPEECH_SPARK_VOICES", "/var/lib/speech-spark/voices")
 PASSWORD = os.environ.get("PANEL_PASSWORD", "")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-LOG_UNITS = dict(UNITS, panel="speech-spark-panel", konsole="speech-spark-konsole", update="speech-spark-update", **MODEL_LOG_UNITS, **OWN_LLM_UNITS)
-# asr keys the vLLM engine reads; changing them restarts it
-ASR_ENGINE_KEYS = ("model", "engine_port", "engine_mem", "engine_max_seqs")
-# tts keys that only the vllm-omni engine reads; changing them restarts the engine
-ENGINE_KEYS = ("model", "engine_port", "engine_mem_talker", "engine_mem_code2wav", "engine_max_seqs",
-               "engine_max_model_len", "initial_chunk_frames", "engine_decode_batch", "engine_prefix_cache",
-               "engine_chunk_adaptive")
-DESIGN_KEYS = ("voicedesign_enabled", "voicedesign_model", "voicedesign_port", "voicedesign_leerlauf_min",
-               "engine_mem_talker", "engine_mem_code2wav", "engine_max_seqs", "engine_max_model_len", "initial_chunk_frames",
-               "engine_decode_batch", "engine_prefix_cache", "engine_chunk_adaptive")
-# tts keys the engine of the own designed voices reads (tts.klon_*, stimmdesign.py); changing them restarts it
-KLON_KEYS = ("klon_enabled", "klon_model", "klon_port", "engine_mem_talker", "engine_mem_code2wav", "engine_max_seqs",
-             "engine_max_model_len", "initial_chunk_frames", "engine_decode_batch", "engine_prefix_cache",
-             "engine_chunk_adaptive")
+# the services of this device whose journal Zustand → Logs → Dienste shows (the models run behind the endpoints of
+# Einstellungen → Endpunkte, their logs stay there)
+LOG_UNITS = {"panel": "speech-spark-panel", "update": "speech-spark-update", "notasr": "speech-spark-notasr",
+             "nottts": "speech-spark-nottts", "systemupdate": "speech-spark-systemupdate",
+             "gehaeuse": "speech-spark-gehaeuse", "schirm": "speech-spark-schirm", "guacd": "speech-spark-guacd"}
+# the stand-in services of the Notbetrieb: the panel starts and stops them (notbetrieb.py)
+SERVICES = {"asr": "speech-spark-notasr", "tts": "speech-spark-nottts"}
 LANGS = ["auto", "Chinese", "English", "German", "French", "Spanish", "Italian", "Portuguese",
          "Russian", "Japanese", "Korean", "Dutch", "Polish", "Turkish", "Arabic"]
 security = HTTPBasic(auto_error=False)
@@ -538,11 +531,6 @@ def mail_on(request: Request):
 
 def speaker_on(request: Request):
     _gate("speaker", "speaker identification is turned off", request)
-
-
-def api_headers():
-    key = load_config().get("api", {}).get("key", "")
-    return {"Authorization": f"Bearer {key}"} if key else {}
 
 
 # the assistant's faces (static/js/face.js): the admin picks the Spark's (chat.face), a profile its own (profiles.face_of)

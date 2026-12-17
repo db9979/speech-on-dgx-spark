@@ -41,18 +41,6 @@ import wartung
 import weather
 
 
-async def llm_start_satz(en):
-    """llmstart's sentence while the own language model switches, starts or is measured; "" otherwise or when the
-    model computer cannot be asked (the chat keeps its own sentence)."""
-    try:
-        import llmstart
-        import modellseite
-        d = await asyncio.to_thread(modellseite.lage)
-        return llmstart.satz(d["start"], en, d["misst"])
-    except Exception:
-        return ""
-
-
 async def quellenangabe_zeile(turn, found, st, trace, out, who, src, messages, sentences, tr, lokal, quellen):
     """Quellenangabe (quellenangabe.py): for an answer that wants to know something, the line of its sources by
     fixed rules, the hint when they do not fit the question's class (the class „Erst lokal“ worked out, else the
@@ -283,7 +271,7 @@ async def model_turn(*, acked, body, c, came_from, carry, ccfg, cfg, check_on, e
             en_p = chat.guess_language(messages[-1]["content"]) == "English"
             note = await notbetrieb.antwort(turn, en_p) if notbetrieb.hoert(cfg) else None
             step = "Notbetrieb (Panel)" if note else "Wartungspause (Panel)"
-            note = note or await llm_start_satz(en_p) or wartung.sentence(en_p)   # a switch pauses, too
+            note = note or wartung.sentence(en_p)
             print("chat: wartungspause, fester satz", flush=True)
             if tr:
                 tr.step("prep", step, time.time(), panel=True)
@@ -826,8 +814,6 @@ async def model_turn(*, acked, body, c, came_from, carry, ccfg, cfg, check_on, e
             # said out loud as well: on a speaker, the watch or in the car nobody reads the error
             en_q = chat.guess_language(messages[-1]["content"]) == "English"
             note = verbrauch.quota_text(e.zeit, en_q) if code == "quota" else chat.LLM_GONE[code]["en" if en_q else "de"]
-            if code in chat.LLM_GONE:   # it switches, starts or is measured: say so and for how long (Dominik „3a“)
-                note = await llm_start_satz(en_q) or note
             print("chat: language model " + ("not asked: quota" if code == "quota" else "not reachable:"),
                   e.zeit if code == "quota" else code, flush=True)
             await out.put({"type": "text", "delta": note})

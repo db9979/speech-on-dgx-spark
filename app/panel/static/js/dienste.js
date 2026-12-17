@@ -3,7 +3,7 @@
 // takes a service off the list (not looked at, nobody hears of it), "Jetzt prüfen" looks at every service at once.
 const SVCW={ok:t('läuft','running'),wobble:t('wackelt','wobbling'),down:t('antwortet nicht','not answering'),inet:t('wegen Internet weg','gone with the internet'),
   off:t('nicht geprüft','not looked at'),held:t('Notaus: nicht geprüft','kill switch: not looked at'),blocked:t('Prüfung vom Wächter nicht erlaubt','check not allowed by the Wächter'),new:t('noch nicht geprüft','not looked at yet'),
-  misch:t('aus im Mischbetrieb','off in Mischbetrieb'),pause:t('Wartungspause','maintenance pause')};
+  pause:t('Wartungspause','maintenance pause')};
 const SVCP={ok:'ok',wobble:'warn',down:'bad',inet:'bad',new:'warn'};
 const svHM=s=>s?new Date(s*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'';
 const svDay=s=>s?new Date(s*1000).toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit'}):'';
@@ -31,7 +31,7 @@ if($('zsvccheck'))$('zsvccheck').onclick=async()=>{const m=$('zsvcmsg');m.textCo
 // Zustand → Überblick → Ohne Internet (offline.py, admin): does the Spark keep running at home without the internet?
 // Only on "Jetzt prüfen": fixed sentences from the panel (through esc), a pill per row; a row opens its place.
 const OFFP={ok:['ok','ok'],warn:['Hinweis','Note'],bad:['Fehler','Error'],info:['Info','Info']};
-const OFFW={zeit:['Einstellungen → Spark → Betrieb → Zeitserver im Heimnetz','Settings → Spark → Operation → Time server in the home network'],modelle:['Zustand → Modelle','Status → Models'],dienste:['Funktionen → Dienst-Wächter','Features → Service watch']};   // rows: data-way=
+const OFFW={zeit:['Einstellungen → Spark → Betrieb → Zeitserver im Heimnetz','Settings → Spark → Operation → Time server in the home network'],endpunkte:['Einstellungen → Endpunkte','Settings → Endpoints'],dienste:['Funktionen → Dienst-Wächter','Features → Service watch']};   // rows: data-way=
 function zOffline(){const box=$('zoffline');if(box)box.hidden=false}
 function offRows(d){return (d.rows||[]).map(r=>{const w=OFFW[r.way];return `<div class="zrow"${w?` data-way="${esc(t(...w))}"`:''}><span class="pill ${r.level==='info'?'':esc(r.level)}">${esc(t(...(OFFP[r.level]||OFFP.info)))}</span><span>${esc(t(r.de,r.en))}</span></div>`}).join('')}
 if($('zofflinecheck'))$('zofflinecheck').onclick=async()=>{const m=$('zofflinemsg');m.textContent=t('Prüfe …','Checking …');

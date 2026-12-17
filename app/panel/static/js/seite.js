@@ -52,10 +52,10 @@ all();
 // Funktionen and the pages of Ich: names from icons.js (one source, line symbols in the text colour, Redesign Stufe 3);
 // appended after the text so code that reads the button's first text node (dirty pages, the search) keeps working,
 // CSS puts them in front
-const IC={start:'grid',feat:'all',talk:'sliders',ai:'brain',asr:'mic',tts:'vol',voices:'wave',sec:'lock',sysc:'cpu',upd:'download',bak:'box',
+const IC={start:'grid',feat:'all',talk:'sliders',ai:'brain',end:'link',asr:'mic',tts:'vol',sec:'lock',sysc:'cpu',upd:'download',bak:'box',
   // the pages of Zustand (base.js subnav)
   'z:mon':'mon','z:live':'radio','z:logs':'logs','z:test':'check','z:werk':'wrench','z:verb':'bulb','z:praxis':'clipboard',
-  'z:usage':'bars','z:models':'brain','z:tech':'cpu',
+  'z:usage':'bars','z:tech':'cpu',
   // Funktionen and Personen und Geräte the same way (Dominik 2026-10-17: „durchgängigen Style verwenden“)
   'z:feat':'all','z:route':'route','z:int':'book','z:prof':'prof','z:apps':'grid'};
 function icon(k){const n=IC[k];if(!n)return null;const sp=document.createElement('span');sp.className='cic';sp.setAttribute('aria-hidden','true');

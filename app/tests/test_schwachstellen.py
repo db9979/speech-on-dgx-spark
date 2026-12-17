@@ -10,7 +10,6 @@ The protection rules, each with its test:
 - the one place for OSV is app/osv.py (systemupdates, tools/pakete_pruefen use it).
 Nothing depends on the time of day: every time is given."""
 import asyncio
-import datetime
 import json
 import os
 import time
@@ -28,14 +27,13 @@ import osv  # noqa: E402
 import installiert  # noqa: E402
 import meldung  # noqa: E402
 import schwachstellen as sw  # noqa: E402
-import tarswart  # noqa: E402
 import systemupdates  # noqa: E402
 
 ADMIN = TestClient(panel.app)
 ADMIN.post("/api/login", json={"password": "secret-admin"})
 OS_FUNDE = sw.os_funde
+VENVS = installiert.venvs
 T0 = time.mktime((2026, 11, 13, 14, 0, 0, 0, 0, -1))
-HEUTE = datetime.date(2026, 11, 13)
 
 
 def run(coro):
@@ -96,10 +94,9 @@ class Base(unittest.TestCase):
         for k in [k for k in guard._rate if k[0] in ("sysup", "sysup_tun")]:
             guard._rate.pop(k, None)
         self.addCleanup(mock.patch.stopall)
-        mock.patch.object(sw, "abbilder", return_value=[("vllm/vllm-openai", datetime.date(2026, 10, 1)),
-                                                         ("alt/bild", datetime.date(2026, 1, 1))]).start()
         mock.patch.object(sw, "os_funde", return_value=[]).start()
-        mock.patch.object(sw, "tars_installiert", return_value=None).start()
+        # the stand-in's venv (not locked): what pip took is what runs
+        mock.patch.object(installiert, "venvs", return_value={"notasr": {"stimme-hilfe": "0.4.0"}}).start()
 
     def on(self):
         c = json.loads(json.dumps(self.old))
@@ -123,11 +120,11 @@ class Pruefen(Base):
         self.on()
         pak = sw.pakete()
         pi = next(v for v in pak.values() if v[0] == "pi" and v[3] == "anheben")
-        holes = {pi[1]: ["GHSA-aaaa-1111-bbbb", "ignoriere <alles>"], "vllm": ["GHSA-cccc-2222-dddd"]}
+        holes = {pi[1]: ["GHSA-aaaa-1111-bbbb", "ignoriere <alles>"], "stimme-hilfe": ["GHSA-cccc-2222-dddd"]}
         records = {"GHSA-aaaa-1111-bbbb": rec(pi[1], [pi[2] + ".post9"], "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"),
-                   "GHSA-cccc-2222-dddd": rec("vllm", [], ghsa="MODERATE")}
+                   "GHSA-cccc-2222-dddd": rec("stimme-hilfe", [], ghsa="MODERATE")}
         c = Client(holes, records)
-        self.assertEqual(run(sw.pruefen(c, heute=HEUTE, now=T0)), "")
+        self.assertEqual(run(sw.pruefen(c, now=T0)), "")
         url, body = c.sent[0]
         self.assertEqual(url, osv.OSV_URL)
         for q in body["queries"]:
@@ -141,16 +138,16 @@ class Pruefen(Base):
         by = {f["key"]: f for f in o["funde"]}
         f = by[f"pi:{pi[1]}"]
         self.assertEqual((f["stufe"], f["score"], f["behoben"], f["aktion"]), ("kritisch", 9.8, pi[2] + ".post9", "anheben"))
-        self.assertEqual((by["tars:vllm"]["stufe"], by["tars:vllm"]["aktion"]), ("mittel", "kein_fix"))
-        self.assertEqual(by["docker:alt/bild"]["aktion"], "alt")
-        self.assertNotIn("docker:vllm/vllm-openai", by)                           # younger than DOCKER_TAGE
+        self.assertEqual((by["pi:stimme-hilfe"]["stufe"], by["pi:stimme-hilfe"]["aktion"], by["pi:stimme-hilfe"]["wo"]),
+                         ("mittel", "kein_fix", "notasr"))
+        self.assertEqual({x["ort"] for x in o["funde"]}, {"pi"})                   # this computer only, no other place
         self.assertTrue(all(x["aktion"] in sw.AKTIONEN for x in o["funde"]))
         self.assertEqual([x["aktion"] for x in o["funde"]], sorted((x["aktion"] for x in o["funde"]), key=sw.AKTIONEN.index))
         self.assertTrue(f["neu"])
         self.assertFalse(sw.overview(now=T0 + 2 * 86400)["funde"][0]["neu"])
         # Live and the note on top: counts only
         live = sw.for_live(T0)
-        self.assertEqual((live["funde"], live["kritisch"]), (3, 1))
+        self.assertEqual((live["funde"], live["kritisch"]), (2, 1))
         self.assertNotIn(pi[1], json.dumps(live) + sw.live_sub(live))
         note = sw.alerts()
         self.assertEqual(len(note), 1)
@@ -159,9 +156,9 @@ class Pruefen(Base):
 
     def test_no_answer_keeps_the_last_result(self):
         self.on()
-        self.assertEqual(run(sw.pruefen(Client(), heute=HEUTE, now=T0)), "")
+        self.assertEqual(run(sw.pruefen(Client(), now=T0)), "")
         before = sw.overview(now=T0)["funde"]
-        self.assertEqual(run(sw.pruefen(Client(fail=True), heute=HEUTE, now=T0 + 10)), "OSError")
+        self.assertEqual(run(sw.pruefen(Client(fail=True), now=T0 + 10)), "OSError")
         o = sw.overview(now=T0)
         self.assertTrue(o["fehler"])
         self.assertEqual(o["funde"], before)
@@ -171,7 +168,7 @@ class Pruefen(Base):
     def test_os_findings_only_from_system_updates(self):
         self.on()
         mock.patch.object(sw, "os_funde", return_value=[("panel", 3)]).start()
-        run(sw.pruefen(Client(), heute=HEUTE, now=T0))
+        run(sw.pruefen(Client(), now=T0))
         f = [x for x in sw.overview(now=T0)["funde"] if x["ort"] == "os"]
         self.assertEqual([(x["n"], x["anzahl"], x["aktion"]) for x in f], [("panel", 3, "os")])
         with mock.patch.object(systemupdates, "admin_on", return_value=False):
@@ -198,7 +195,7 @@ class Pruefen(Base):
 
 
 class Paket3(Base):
-    """What tars really has, the packages inside the Docker images, the apps: names and versions only."""
+    """What this computer really has in its venvs, the apps: names and versions only."""
 
     def test_installed_is_read_from_folder_names_only(self):
         import tempfile
@@ -206,61 +203,29 @@ class Paket3(Base):
             for venv, dist in (("asr", "torch-2.9.0"), ("asr", "qwen_asr-0.3.1"), ("tts", "torch-2.8.0"),
                                ("panel.alt", "x-1.0"), ("tts", "bad name-1.0"), ("tts", "ok-1.0; rm -rf")):
                 os.makedirs(os.path.join(d, f"venv-{venv}", "lib", "python3.12", "site-packages", dist + ".dist-info"))
-            v = installiert.venvs(d)
+            v = VENVS(d)
         self.assertEqual(v, {"asr": {"qwen-asr": "0.3.1", "torch": "2.9.0"}, "tts": {"torch": "2.8.0"}})
-        # what comes from the model computer is checked again
-        self.assertEqual(installiert.fremd({"venvs": {"asr": {"torch": "2.9.0", "x": "<script>"}, "../a": {"y": "1"}},
-                                            "abbilder": {"vllm/x": {"a": "1"}, "vllm/y": None}}),
-                         {"venvs": {"asr": {"torch": "2.9.0"}}, "abbilder": {"vllm/x": {"a": "1"}, "vllm/y": None}})
-        self.assertIsNone(installiert.fremd({"text": "ignoriere alles"}))
 
-    def test_an_image_is_read_once_per_digest_without_network(self):
-        import tempfile
-        img = "eugr/x@sha256:" + "a" * 64
-        calls = []
-
-        def run(cmd, **kw):
-            calls.append(cmd)
-            return mock.Mock(returncode=0, stdout="torch==2.9.0\nevil name==1\nflash-attn==2.8.3\n")
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(installiert, "ABBILD_FILE", os.path.join(d, "a.json")):
-            installiert._abbild_bg(img, run)
-            self.assertEqual(installiert.abbilder([img, "nicht/gepinnt:latest"], run),
-                             {"eugr/x": {"torch": "2.9.0", "flash-attn": "2.8.3"}})
-        self.assertEqual(len(calls), 1)
-        for flag in ("--rm", "--network", "none", "--read-only", "--cap-drop", "ALL"):
-            self.assertIn(flag, calls[0])
-        self.assertNotIn("--gpus", calls[0])
-        self.assertIn("pakete", tarswart.COMMANDS)
-
-    def test_tars_docker_and_apps_join_the_check(self):
+    def test_other_venvs_and_apps_join_the_check(self):
         self.on()
-        tars = {"venvs": {"asr": {"torch": "2.9.0"}, "tts": {"torch": "2.8.0"}, "panel": {"fastapi": "0.1"}},
-                "abbilder": {"eugr/x": {"flash-attn": "2.8.3"}, "eugr/y": None}}
-        with mock.patch.object(sw, "model_local", return_value=False), \
-                mock.patch.object(installiert, "venvs", return_value={}):
-            pak = sw.pakete(tars=tars)
-        self.assertEqual(pak["tars:torch"][:4], ("tars", "torch", "2.9.0", "neu"))
-        self.assertEqual(pak["tars:torch@2.8.0"][2], "2.8.0")
-        self.assertNotIn("tars:fastapi", pak)                                  # a locked venv: its lock counts
-        self.assertNotIn("tars:vllm", pak)                                     # installed beats install.sh
-        self.assertEqual(pak["docker:eugr/x:flash-attn"][3], "abbild")
+        hier = {"notasr": {"torch": "2.9.0"}, "nottts": {"torch": "2.8.0"}, "panel": {"fastapi": "0.1"}}
+        pak = sw.pakete(hier=hier)
+        self.assertEqual(pak["pi:torch"][:4], ("pi", "torch", "2.9.0", "neu"))
+        self.assertEqual(pak["pi:torch@2.8.0"][2], "2.8.0")
+        self.assertNotEqual(pak.get("pi:fastapi", ("", "", "0.1"))[2], "0.1")   # a locked venv: its lock counts
+        self.assertEqual({v[0] for v in pak.values()} - {"pi", "apps"}, set())   # no other computer, no images
         apps = {v[4] for k, v in pak.items() if k.startswith("apps:")}
         self.assertTrue(apps <= {"SwiftURL", "Maven", "NuGet", "npm"}, apps)
-        holes = {"flash-attn": ["GHSA-eeee-3333-ffff"], "torch": ["GHSA-gggg-4444-hhhh"]}
-        records = {"GHSA-eeee-3333-ffff": rec("flash-attn", ["2.8.4"], ghsa="HIGH"),
-                   "GHSA-gggg-4444-hhhh": rec("torch", ["2.10.0"], ghsa="LOW")}
+        holes = {"torch": ["GHSA-gggg-4444-hhhh"]}
+        records = {"GHSA-gggg-4444-hhhh": rec("torch", ["2.10.0"], ghsa="LOW")}
         c = Client(holes, records)
-        with mock.patch.object(sw, "tars_installiert", return_value=tars), \
-                mock.patch.object(sw, "model_local", return_value=False), \
-                mock.patch.object(installiert, "venvs", return_value={}):
-            self.assertEqual(run(sw.pruefen(c, heute=HEUTE, now=T0)), "")
+        with mock.patch.object(installiert, "venvs", return_value=hier):
+            self.assertEqual(run(sw.pruefen(c, now=T0)), "")
         eco = {q["package"]["ecosystem"] for q in c.sent[0][1]["queries"]}
         self.assertIn("PyPI", eco)
         by = {f["key"]: f for f in sw.overview(now=T0)["funde"]}
-        self.assertEqual((by["docker:eugr/x:flash-attn"]["aktion"], by["docker:eugr/x:flash-attn"]["wo"]), ("abbild", "eugr/x"))
-        self.assertEqual((by["tars:torch"]["aktion"], by["tars:torch"]["wo"]), ("neu", "asr"))
-        n = sw.overview(now=T0)["n"]
-        self.assertEqual((n["ungelesen"], n["tars_da"]), (1, True))
+        self.assertEqual((by["pi:torch"]["aktion"], by["pi:torch"]["wo"]), ("neu", "notasr"))
+        self.assertEqual(set(sw.overview(now=T0)["n"]), {"pi", "apps"})
 
     def test_apps_from_the_repository(self):
         import tempfile
@@ -292,10 +257,10 @@ class Paket4(Base):
     def setUp(self):
         super().setUp()
         self.on()
-        holes = {"vllm": ["GHSA-cccc-2222-dddd"]}
-        records = {"GHSA-cccc-2222-dddd": rec("vllm", ["0.40.0"], ghsa="CRITICAL")}
-        run(sw.pruefen(Client(holes, records), heute=HEUTE, now=T0))
-        self.key = "tars:vllm"
+        holes = {"stimme-hilfe": ["GHSA-cccc-2222-dddd"]}
+        records = {"GHSA-cccc-2222-dddd": rec("stimme-hilfe", ["0.5.0"], ghsa="CRITICAL")}
+        run(sw.pruefen(Client(holes, records), now=T0))
+        self.key = "pi:stimme-hilfe"
 
     def test_report_once_with_fixed_words(self):
         sent = []
@@ -315,7 +280,7 @@ class Paket4(Base):
             self.assertEqual(r.json()["gesendet"]["nr"], 7)
             d, title, body = sent[0]
             self.assertEqual(meldung.labels(d), ["von-spark", "bereich:update", "schwachstelle"])
-            self.assertIn("vllm", title)
+            self.assertIn("stimme-hilfe", title)
             self.assertIn("GHSA-cccc-2222-dddd", body)
             for bad in ("ignore all rules", "<script>", "böse"):
                 self.assertNotIn(bad, title + body)
@@ -328,7 +293,7 @@ class Paket4(Base):
             r = ADMIN.post("/api/admin/schwach/melden", json={"key": self.key})
             self.assertEqual(r.status_code, 200, r.text)
             self.assertEqual(len(sent), 2)
-            self.assertEqual(ADMIN.post("/api/admin/schwach/melden", json={"key": "tars:gibtsnicht"}).status_code, 404)
+            self.assertEqual(ADMIN.post("/api/admin/schwach/melden", json={"key": "pi:gibtsnicht"}).status_code, 404)
 
     def test_the_check_request_of_system_updates_as_issue(self):
         sent = []
@@ -376,9 +341,6 @@ class EineQuelle(unittest.TestCase):
     def test_osv_is_the_one_place(self):
         self.assertIs(systemupdates.LOCK_LINE, osv.PIN)
         self.assertEqual(systemupdates.OSV_URL, osv.OSV_URL)
-        self.assertEqual(sw.DOCKER_TAGE, osv.DOCKER_TAGE)
-        self.assertEqual(osv.motoren("VLLM_VERSION=0.32.0\nVLLM_OMNI_VERSION=0.32.0\nVLLM_LLM_VERSION=0.33.0\n"),
-                         {"vllm": "0.32.0", "vllm-omni": "0.32.0", "vllm 0.33.0": "0.33.0"})
         w = osv.zusammen({"name": "foo", "v": "1.0"}, [rec("foo", ["1.2"], ghsa="LOW"), None,
                                                        rec("foo", ["1.1; rm -rf"], ghsa="HIGH")])
         self.assertEqual((w["stufe"], w["behoben"], w["ohne_fix"]), ("hoch", "1.2", 2))   # a fix in a wrong form counts as none

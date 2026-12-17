@@ -20,7 +20,6 @@ world, painted at night or on the admin's button, and an own picture for a named
 No wall clock: the module's clock is set by the tests.
 """
 import asyncio
-import base64
 import datetime
 import io
 import json
@@ -89,8 +88,6 @@ class Base(unittest.TestCase):
     def setUp(self):
         helpers.keep_chat(self, "dungeon", "dungeon_bilder", "bilder")
         helpers.set_config(dungeon=True, dungeon_bilder=True, bilder=True)
-        self._image(True)
-        self.addCleanup(self._image, False)
         guard.reset()
         for k in [k for k in guard._rate if str(k[0]).startswith("dungeon")]:
             guard._rate.pop(k, None)
@@ -117,13 +114,8 @@ class Base(unittest.TestCase):
         async def no_wait(*a, **k):
             return 0
 
-        async def call(path, body=None, timeout=0):
-            self.calls.append(body)
-            d = {"png": base64.b64encode(PNG).decode(), "w": body["width"], "h": body["height"], "seconds": 1.0}
-            if self.nsfw[0] is not None:
-                d["nsfw"] = self.nsfw[0]
-            return 200, d
-        for target, new in (("vorrang.quiet", no_wait), ("bilder.call", call)):
+        helpers.bild_fake(self, self.calls, self.nsfw)   # the Bild-Endpunkt and the check on this device
+        for target, new in (("vorrang.quiet", no_wait),):
             p = mock.patch(target, new)
             p.start()
             self.addCleanup(p.stop)
@@ -141,12 +133,6 @@ class Base(unittest.TestCase):
         self.addCleanup(setattr, dungeon, "spawn", old_spawn)
         self.addCleanup(setattr, dungeon, "ask_model", old_ask)
         self.v = TestClient(panel.app)
-
-    def _image(self, on):
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        c.setdefault("image", {})["enabled"] = on
-        helpers.write_config(c)
 
     def run_now(self, grund="knopf"):
         """A run in the test's own loop, to its end."""
@@ -215,7 +201,9 @@ class Catalog(Base):
         from PIL import Image
         im = Image.open(dungeon.bild_file(name))
         self.assertEqual(im.size, (db.SIZE // 2, db.SIZE // 2))      # kept at half
-        self.assertEqual(im.text.get("KI"), "KI-Bild")               # the AI mark stays
+        import bildpruefung
+        self.assertEqual(im.text.get("Comment"), bildpruefung.AI_TEXT)   # the AI mark of this device stays
+        self.assertIn("trainedAlgorithmicMedia", im.text.get("XML:com.adobe.xmp", ""))
         st = db._state()
         self.assertEqual((st["tag"]["n"], st["letzter"]["warum"], st["letzter"]["gemalt"]), (3, "tag", 3))
         self.run_now()

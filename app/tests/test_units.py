@@ -82,18 +82,14 @@ class Secrets(unittest.TestCase):
         self.assertEqual(textnorm.ohne_salat("Kopf\n›óçKÉ:Î·ý|·,é>9·¹DœXð|Q_‘×·œ5¶\nFuß"), "Kopf\nFuß")
 
     def test_both_speech_services_always_hide(self):
-        """Before the clean_text switch, so turning clean-up off never lets a password through."""
-        import ast
-        import os
-        for name in ("tts_server.py", "tts_proxy.py"):   # read, not imported: the server needs soundfile/torch
-            path = os.path.join(os.path.dirname(textnorm.__file__), name)
-            with open(path, encoding="utf-8") as f:
-                code = f.read()
-            fn = next(n for n in ast.walk(ast.parse(code)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-                      and n.name == "speech")
-            src = ast.get_source_segment(code, fn)
-            self.assertIn("hide_secrets", src, name)
-            self.assertLess(src.index("hide_secrets"), src.index('cfg.get("clean_text"'), name)
+        """The panel prepares every text for the Sprachausgabe (sprachweg.text): secrets go before the clean_text
+        switch, so turning clean-up off never lets a password through."""
+        import sprachweg
+        for clean in (True, False):
+            out = sprachweg.text("Das Passwort ist Geheim-Wort-123x und fertig.", tcfg={"clean_text": clean})
+            self.assertNotIn("Geheim-Wort-123x", out, clean)
+            body = sprachweg.tts_body("Das Passwort ist Geheim-Wort-123x.", tcfg={"clean_text": clean})
+            self.assertNotIn("Geheim-Wort-123x", body["input"], clean)
 
     def test_long_text_is_fast(self):
         import time
@@ -213,8 +209,8 @@ class AsrFrontEnd(unittest.TestCase):
             with wave.open(buf, "wb") as w:
                 w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b"\0\0" * 50)
             wav = buf.getvalue()
-            r = TestClient(asr_proxy.app).post("/v1/audio/transcriptions", files={"file": ("a.wav", wav)},
-                                               headers={"Authorization": "Bearer " + (asr_proxy.load_config().get("api", {}).get("key") or "")})
+            r = TestClient(asr_proxy.app, client=("127.0.0.1", 50000)).post("/v1/audio/transcriptions",
+                                                                           files={"file": ("a.wav", wav)})
             self.assertEqual(r.status_code, 200, r.text)
             self.assertEqual(seen, [wav])
             self.assertIn("hallo welt", r.text)
@@ -223,9 +219,9 @@ class AsrFrontEnd(unittest.TestCase):
 
 
 class WithoutPanel(unittest.TestCase):
-    """Install mode "api": the command line speech-spark and the watchdog of its own."""
+    """The command line speech-spark: its info names the panel and the panel's language model API."""
 
-    def info(self, mode, bin_first=None, **hosts):
+    def info(self, bin_first=None):
         import json
         import os
         import subprocess
@@ -233,13 +229,9 @@ class WithoutPanel(unittest.TestCase):
         with tempfile.TemporaryDirectory() as etc:
             with open(os.path.join(helpers.APP, "config.default.json")) as f:
                 cfg = json.load(f)
-            cfg["api"]["key"] = "sk-test123"
-            for name, host in hosts.items():
-                cfg[name]["host"] = host
+            cfg["panel"]["port"], cfg["panel"]["https_port"] = 31080, 31443
             with open(os.path.join(etc, "config.json"), "w") as f:
                 json.dump(cfg, f)
-            with open(os.path.join(etc, "mode"), "w") as f:
-                f.write(mode + "\n")
             env = dict(os.environ, SPEECH_SPARK_ETC=etc, SPEECH_SPARK_PREFIX=helpers.TMP)
             if bin_first:
                 env["PATH"] = bin_first + os.pathsep + env.get("PATH", "/usr/bin:/bin")
@@ -248,13 +240,13 @@ class WithoutPanel(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stderr)
             return p.stdout
 
-    def test_info_names_endpoints_and_key(self):
-        out = self.info("api")
-        self.assertIn("only the models with their APIs", out)
-        self.assertIn(":31001/v1/audio/transcriptions", out)
-        self.assertIn(":31002/v1/audio/speech", out)
-        self.assertIn("Authorization: Bearer sk-test123", out)
-        self.assertIn("from the network", out)
+    def test_info_names_the_panel_and_its_api(self):
+        out = self.info()
+        self.assertRegex(out, r"http://\S+:31080\n")
+        self.assertRegex(out, r"https://\S+:31443 ")
+        self.assertRegex(out, r"http://\S+:31080/v1\n")
+        self.assertIn("Einstellungen → Endpunkte", out)
+        self.assertNotIn("sk-", out)
 
     def test_info_without_an_address(self):
         """Werkstatt 2026-10-21: hostname -I fails without a network (the sandbox has no netlink); under pipefail
@@ -265,17 +257,5 @@ class WithoutPanel(unittest.TestCase):
             with open(os.path.join(b, "hostname"), "w") as f:
                 f.write("#!/bin/sh\nexit 1\n")
             os.chmod(os.path.join(b, "hostname"), 0o755)
-            out = self.info("api", bin_first=b)
-        self.assertIn("http://?:31001/v1/audio/transcriptions", out)
-        self.assertIn("Authorization: Bearer sk-test123", out)
-
-    def test_info_local_only(self):
-        out = self.info("full", asr="127.0.0.1", tts="127.0.0.1")
-        self.assertIn("http://127.0.0.1:31001/v1", out)
-        self.assertIn("only on this machine", out)
-        self.assertIn("with the web panel", out)
-
-    def test_watchdog_uses_the_panel_rules(self):
-        import api_watchdog
-        self.assertTrue(callable(api_watchdog.health.watch_once))
-        self.assertTrue(callable(api_watchdog.update.update_running))
+            out = self.info(bin_first=b)
+        self.assertIn("http://?:31080/v1", out)

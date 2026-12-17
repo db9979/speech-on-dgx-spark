@@ -46,7 +46,7 @@ code{font:var(--t-mono);word-break:break-all}
 :where(.ic){flex:none;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:var(--ic-stroke);stroke-linecap:round;stroke-linejoin:round}
 :where(.ic:not([width])){width:1.15em;height:1.15em}
 .ic.pic{width:19px;height:19px;stroke-width:2}.ic.konic{width:20px;height:20px}
-.ic.okc{color:var(--okt)}.ic.badc{color:var(--badt)}.ld-ico .ic,.ld-ava .ic,.wkic .ic{width:16px;height:16px}.ric .ic{width:15px;height:15px}
+.ic.okc{color:var(--okt)}.ic.badc{color:var(--badt)}.ld-ico .ic,.ld-ava .ic{width:16px;height:16px}.ric .ic{width:15px;height:15px}
 pre{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;max-height:60vh;overflow:auto;font-size:12px;white-space:pre-wrap}
 svg.spark{width:100%;height:60px;display:block;margin-top:6px}.chk{display:flex;gap:8px;align-items:center;color:var(--fg);font-size:13px}.chk input{width:16px}
 .note{padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--warn) 12%,transparent);border:1px solid color-mix(in srgb,var(--warn) 25%,transparent);margin-bottom:14px}
@@ -68,18 +68,13 @@ body.mgr .mainonly,body.coadm .pwonly,nav button[hidden]{display:none!important}
 .updlock{z-index:1000;backdrop-filter:blur(3px)}.updlock .modalcard{width:min(440px,100%)}
 .ulbar{height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin:6px 0 8px}.ulbar i{display:block;height:100%;width:3%;border-radius:99px;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .8s ease}
 .updlock.ask .ulbar,.updlock.ask .ulrow #ultime{display:none}.updlock.fail .ulbar i{background:var(--warn)}.updlock.busy .ulbar i{animation:ulpulse 1.4s ease-in-out infinite}@keyframes ulpulse{50%{opacity:.55}}
-.ulrow{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:8px}.ullog{max-height:160px;overflow:auto;font-size:11px;margin-top:10px}.mdstand{max-height:140px;overflow:auto;font-size:12px;margin:8px 0 0;white-space:pre-wrap}
-.mdschritte{list-style:none;margin:10px 0 8px;padding:0}.mdschritte li{display:flex;justify-content:space-between;gap:10px;padding:4px 0 4px 26px;position:relative;font-size:14px}
-.mdschritte li::before{content:'';position:absolute;left:4px;top:8px;width:12px;height:12px;border-radius:50%;background:var(--line)}
-.mdschritte li.mdst-ok::before{background:var(--ok)}.mdschritte li.mdst-jetzt{font-weight:600}.mdschritte li.mdst-jetzt::before{background:var(--acc);animation:mdpuls 1.4s ease-in-out infinite}
-.mdschritte li.mdst-offen{color:var(--mut)}@keyframes mdpuls{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.mdschritte li.mdst-jetzt::before{animation:none}}
-.llmbanner{background:color-mix(in srgb,var(--warn) 16%,var(--card));border-bottom-color:color-mix(in srgb,var(--warn) 35%,transparent)}
+.ulrow{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:8px}.ullog{max-height:160px;overflow:auto;font-size:11px;margin-top:10px}
+@keyframes mdpuls{50%{opacity:.35}}
 .updlock .row[hidden],.updlock details[hidden]{display:none}.ulp summary{cursor:pointer;color:var(--mut);font-size:13px;margin-top:4px}   /* .row would beat [hidden]: each state shows only its own buttons */
 .updtoast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1001;background:var(--card);box-shadow:var(--shadow);border-radius:12px;padding:10px 16px;font-size:14px}
 .updtoast.bad{border-left:4px solid var(--bad)}.updtoast .b{margin:0 0 0 8px;padding:4px 10px}   /* an error (Fernzugang, Spontanhilfe) and its one button */
 .modalcard{width:min(380px,100%);animation:pop .2s ease}
 /* voice recording */
-.recbox{border:1px dashed var(--line);border-radius:12px;padding:12px;background:color-mix(in srgb,var(--bg) 60%,transparent)}
 .readme{font-size:15px;line-height:1.6;margin-top:6px;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
 .meter{flex:1;min-width:80px;height:8px;border-radius:99px;background:var(--line);overflow:hidden}
 .meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),var(--warn),var(--bad));transition:width .08s}
@@ -645,7 +640,6 @@ body.guest .navme{display:none}
 #mon .zrow>.pill.ok::before,#mon .zrcard .pill.ok::before{background:var(--ok)}#mon .zrow>.pill.warn::before,#mon .zrcard .pill.warn::before{background:var(--warn)}
 #mon .zrow>.pill.bad::before,#mon .zrcard .pill.bad::before{background:var(--bad)}#mon .zrow>.pill.bad,#mon .zrcard .pill.bad{color:var(--badt)}
 .zrow>span:nth-child(2){flex:1;min-width:0}
-details.zmore{margin-top:14px}details.zmore>summary{cursor:pointer;font-weight:650;font-size:15px}details.zmore[open]>summary{margin-bottom:10px}
 @media (max-width:760px){.zrow{flex-wrap:wrap}.zrow .b{margin-left:auto}}
 /* Ich as a page beside the sidebar (design „Klar“, V01.0.147): no veil, same list → page as the settings */
 @media (min-width:761px){
@@ -669,7 +663,7 @@ details.zmore{margin-top:14px}details.zmore>summary{cursor:pointer;font-weight:6
 .bverdict[data-lvl=warn]{border-color:color-mix(in srgb,var(--warn) 40%,var(--line));background:color-mix(in srgb,var(--warn) 6%,var(--card))}.bverdict[data-lvl=warn] .bvicon{background:var(--warn)}
 .bverdict[data-lvl=bad]{border-color:color-mix(in srgb,var(--bad) 40%,var(--line));background:color-mix(in srgb,var(--bad) 6%,var(--card))}.bverdict[data-lvl=bad] .bvicon{background:var(--bad)}
 .brate{margin-top:6px}.brate td:first-child{width:32%}.brate .bnum{font-variant-numeric:tabular-nums;font-weight:650;white-space:nowrap}
-.brate .pill{white-space:nowrap}.brate .bwhy{color:var(--mut);font-size:12.5px;line-height:1.45}.brate .bprev{white-space:nowrap}
+.brate .pill{white-space:nowrap}.brate .bwhy{color:var(--mut);font-size:12.5px;line-height:1.45}
 .brate .bgrp td{font-size:13px;color:var(--mut);font-weight:600;padding-top:16px;border-top:0}
 @media (max-width:600px){.brate td:first-child{width:auto}.brate tr{display:grid;grid-template-columns:1fr auto auto;gap:0 10px;align-items:center;border-top:1px solid var(--line);padding:8px 0}
   .brate td{border-top:0;padding:2px 0}.brate td.bwhy{grid-column:1/4}.brate tr.bgrp{border-top:0;display:block}}
@@ -992,7 +986,6 @@ a.zcard,button.zcard{cursor:pointer}a.zcard:hover,button.zcard:hover{border-colo
 .zrchips span{font-size:12px;padding:2px 9px 2px 20px;border-radius:99px;background:var(--line);position:relative}
 .zrchips span::before{content:"";position:absolute;left:8px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--mut)}
 .zrchips span[data-lvl=ok]::before{background:var(--ok)}.zrchips span[data-lvl=rest]::before{background:none;box-shadow:inset 0 0 0 1.5px var(--ok)}.zrchips span[data-lvl=warn]::before{background:var(--warn)}.zrchips span[data-lvl=bad]::before{background:var(--bad)}
-.zrstale .zrrow{opacity:.5}
 /* the computer's picture in the card's head (geraetebild.py): beside name and state, no row of its own */
 .zrbild{flex:none;order:-1;padding:0;border:0;background:none;border-radius:10px;cursor:pointer;line-height:0}
 .zrbild img{display:block;width:88px;height:66px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
@@ -1251,6 +1244,9 @@ button.ld-back:hover{background:none;text-decoration:underline}.ld-box{scroll-ma
   .ld-frame>.ld-split{display:grid;flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch}
   .ld-frame>.ld-split>.ld-list,.ld-frame>.ld-split>.ld-detail,.ld-frame>.ld-split>.postfold{position:static;align-self:stretch;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
   .ld-frame>.ld-split>.ld-detail{padding-bottom:84px}   /* its end scrolls out from under the floating face */
+  #dvueber:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}   /* Entwickeln: its split sits one level down */
+  #dvueber>.ld-split{display:grid;flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch}
+  #dvueber>.ld-split>.ld-list,#dvueber>.ld-split>.ld-detail{position:static;align-self:stretch;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 }
 @container (max-width:659.98px){
   /* a split one level down (Verbessern: #vbmain) shows too; its neighbours hide like the box's own */
@@ -1922,69 +1918,27 @@ body.inchats:not(.appview):not(.kbd) .cx-comp{padding-right:96px}
 .dkview.ctl .dkvpic canvas{outline:2px solid #e5484d}
 .dkvkeys{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--line,#333)}.dkvkeys input{flex:1 1 180px;min-width:0}
 /* Zustand → Modelle: memory bar, one tile per kind, the kind's models as cards (Dominik 2026-10-17 „1a 2a 3a“) */
-.mdbalken .mdzeile{justify-content:space-between}.mdkacheln{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:12px 0}
-.mdkachel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:3px;align-content:start;min-width:0}
-.mdkachel.offen{border-color:var(--acc)}.mdkachel b{overflow-wrap:anywhere}.mdzahl{font-size:12px;font-variant-numeric:tabular-nums}
-.mdrezept{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px 12px;margin-top:8px}.mdrezept label{display:flex;flex-direction:column;font-size:12.5px}.mdrezept .row,.mdrezept .vb-note,.mdrezept .mdzeile{grid-column:1/-1}.mdzeile{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;user-select:all}
 /* the memory bar's colors per kind (--mdf-bild, --mdf-musik in tokens.css), the tiles carry the same one as their legend (Dominik 2026-10-18) */
 .mdf-llm{--md:#5b6cf0}.mdf-sehen{--md:#a855f7}.mdf-asr{--md:#10b981}.mdf-tts{--md:#06b6d4}.mdf-bild{--md:var(--mdf-bild)}.mdf-musik{--md:var(--mdf-musik)}.mdf-klein{--md:#84cc16}
 .mdf-sys{--md:#8b95ab}.mdf-res{--md:#c3cad8}:root[data-theme=dark] .mdf-res{--md:#4a536a}@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .mdf-res{--md:#4a536a}}
-.mdbar{display:flex;height:14px;margin-top:6px;border-radius:5px;overflow:hidden;background:var(--line)}.mdbar.warn{outline:2px solid var(--warn)}.mdbar.full{outline:2px solid var(--bad)}
-.mdbar i{display:block;height:100%;flex:none;background:var(--md);box-shadow:inset -1px 0 var(--card)}.mdbar i.mdbb,.mdlegende i.mdbb{background:repeating-linear-gradient(135deg,var(--md) 0 3px,transparent 3px 6px)}
-.mdbar i.mdf-platz,.mdlegende i.mdf-platz{background:repeating-linear-gradient(135deg,var(--mdf-bild) 0 3px,transparent 3px 6px,var(--mdf-musik) 6px 9px,transparent 9px 12px)}
-.mdlegende{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:12px}.mdlegende span{display:inline-flex;align-items:center;gap:5px}.mdlegende i{width:12px;height:10px;border-radius:2px;background:var(--md)}
-.mdkachel[class*=mdf-]{border-left:5px solid var(--md)}.mdkachel.mdbb{border-left-style:dashed}
-.mdkarten{display:grid;gap:8px;margin:8px 0}.mdkarte{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
-.mdkarte .mdkopf{min-width:0;overflow-wrap:anywhere}.mdkarte .mdtun{grid-row:1/span 2;grid-column:2;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.mdkarte.aus{opacity:.6}.mdwahl h4{margin:14px 0 4px}.mdwahl #mdq{flex:1;min-width:140px}.mdmehr{margin-top:12px}.mdmehr>summary{cursor:pointer;font-weight:600;margin-bottom:10px}
-.mdstarts{width:100%;margin-bottom:8px}.mdstarts caption{text-align:left;font-weight:600;padding:4px 0}
 /* Zustand → Werkstatt (werkstatt.js, Dominik 2026-10-21 „1“): four tiles, the results left, one result right; Klar 6
    (Redesign Stufe 6): the tiles as quiet buttons with a line symbol in the text colour, numbers in tabular digits,
    notes on a hairline instead of a tinted box, the progress bar one colour */
-.wknacht{font:var(--t-sub);color:var(--mut);text-align:right}
-.wkacts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2);margin:var(--s3) 0}
-.wkacts.fuenf{grid-template-columns:repeat(5,minmax(0,1fr))}
-.wkact{display:flex;gap:var(--s3);align-items:center;text-align:left;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:var(--r-box);padding:var(--s3);min-height:var(--h-item);box-sizing:border-box;cursor:pointer;min-width:0;box-shadow:none;transition:border-color var(--dur) var(--ease)}
-.wkact:hover{border-color:color-mix(in srgb,var(--fg) 25%,var(--line))}.wkact.on{border-color:var(--acc);background:var(--acc-weak)}
-.wkact:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.wkic{width:32px;height:32px;border-radius:var(--r-item);display:grid;place-items:center;flex:none;background:var(--fill);color:var(--mut)}.wkact.on .wkic{color:var(--acc)}
-.wkmid{min-width:0}.wkmid b{display:block;font-weight:600}.wkmid small{display:block;color:var(--mut);font:var(--t-sub)}
 .wkdot{width:9px;height:9px;border-radius:99px;flex:none;display:inline-block;background:var(--line)}
 .wkdot.ok{background:var(--ok)}.wkdot.bad{background:var(--bad)}.wkdot.warn{background:var(--warn)}.wkdot.run{background:var(--acc);animation:mdpuls 1.4s ease-in-out infinite}
 .ld-badge.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--okt)}
 .wkunter{font:var(--t-sub);margin:0 0 8px}
-.wkstats{display:flex;gap:var(--s6);margin:8px 0 10px}.wkstat b{display:block;font:var(--t-title);letter-spacing:var(--track-display);font-variant-numeric:tabular-nums}
-.wkstat span{font:var(--t-sub);color:var(--mut)}.wkstat.bad b{color:var(--badt)}.wkstat.warn b{color:var(--warnt)}
 .wkerkl{position:relative;border-radius:var(--r-box);padding:10px 12px 10px 28px;margin:8px 0;font:var(--t-body);background:var(--card);border:1px solid var(--line)}
 .wkerkl::before{content:"";position:absolute;left:12px;top:17px;width:8px;height:8px;border-radius:50%;background:var(--acc)}
 .wkerkl.bad::before{background:var(--bad)}
 .wkerkl.ok::before{background:var(--ok)}
 .wkh{margin:var(--s4) 0 var(--s1);font:var(--t-cap);color:var(--mut)}
-.wkrot{border:1px solid var(--line);border-radius:var(--r-box);overflow:hidden}
-.wkmod{border-top:1px solid var(--line)}.wkmod:first-child{border-top:0}
-.wkmod summary{display:flex;align-items:center;gap:8px;padding:8px 10px;cursor:pointer;list-style:none}.wkmod summary::-webkit-details-marker{display:none}
-.wkmod summary code{flex:1;min-width:0;overflow-wrap:anywhere;font:var(--t-mono)}
-.wkmod ul,.wkliste{margin:0;padding:0 10px 8px 27px;font:var(--t-sub);overflow-wrap:anywhere}.wkliste{list-style:none;padding:0}
-.wkliste li{display:flex;align-items:center;gap:6px;padding:3px 0;flex-wrap:wrap}.wkliste code{overflow-wrap:anywhere;font:var(--t-mono)}
 .wkplus{color:var(--okt)}.wkminus{color:var(--badt)}
-.wktext{white-space:pre-wrap;overflow-wrap:anywhere;font:var(--t-body)}
-.wkpatchbox{margin-top:10px}.wkpatchbox summary{cursor:pointer;font-weight:600}
-.wkpatch{max-height:360px;overflow:auto;font:var(--t-mono);background:var(--bg);border:1px solid var(--line);border-radius:var(--r-item);padding:8px;white-space:pre;margin:6px 0 0}
-.wkbar{height:4px;border-radius:var(--r-pill);background:var(--fill);overflow:hidden;margin:10px 0}.wkbar i{display:block;height:100%;width:35%;border-radius:var(--r-pill);background:var(--acc);animation:wkgleit 1.6s ease-in-out infinite}
-@keyframes wkgleit{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}
-@media (prefers-reduced-motion:reduce){.wkbar i,.wkdot.run{animation:none}}
-.wkstand{margin:6px 0;padding-left:18px;font:var(--t-sub);color:var(--mut)}
-#wkdetail textarea{width:100%;margin:4px 0}
-/* the page head above names the page (Klar 2): the card does not say it again */
-body:has(#phead:not([hidden])) #wkbox>.ld-head>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-body:has(#phead:not([hidden])) #wkbox>.ld-head{justify-content:flex-end}body:has(#phead:not([hidden])) #wkbox>.ld-head+.pintro{margin-top:var(--s1)}
-@container (max-width:879.98px){.wkacts,.wkacts.fuenf{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@container (min-width:660px){#wkbox .ld-split:has(>.ld-detail:not([hidden])){grid-template-columns:minmax(240px,320px) minmax(0,1fr)}}
-@container (max-width:659.98px){.wkacts,.wkacts.fuenf{grid-template-columns:minmax(0,1fr)}.wkact{padding:8px 10px;min-height:var(--h-touch)}#wkbox>.ld-head{flex-wrap:wrap;align-items:flex-start}.wknacht{text-align:left;flex-basis:100%}}
-/* Zustand → Werkstatt → Entwickeln (entwickeln.js, plan opencode-pi package 3): the part tabs above the two boxes, the
+@media (prefers-reduced-motion:reduce){.wkdot.run{animation:none}}
+/* Zustand → Entwickeln (entwickeln.js, plan opencode-pi package 3): the part tabs above the two boxes, the
    chips (internet, version, switch), three calm tiles of one height, the local commits as rows, the Ablauf in five
    steps (the one that needs the internet in the accent), the terminal as a dark console beside its session card */
-.werktabs{display:inline-flex;margin:0 0 var(--s3)}#wkbox[hidden],#dvbox[hidden]{display:none}   /* .ld-box would beat [hidden]: only the chosen part shows */
+#dvbox[hidden]{display:none}   /* .ld-box would beat [hidden]: only the chosen part shows */
 #dvbox>.dvhead{flex-wrap:wrap}#dvbox>.dvhead .sp{flex:1}
 .dvchips{display:flex;flex-wrap:wrap;gap:var(--s1)}
 .dvchip{display:inline-flex;align-items:center;gap:6px;font:var(--t-sub);padding:2px 10px;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);white-space:nowrap}
@@ -2031,7 +1985,7 @@ body:has(#phead:not([hidden])) #wkbox>.ld-head{justify-content:flex-end}body:has
 .lpop h4{margin:0 0 var(--s2);font:var(--t-head)}.lpop p{margin:0 0 var(--s2)}.lpop p:last-child{margin-bottom:0}.lpop .ld-facts{margin:0 0 var(--s2)}
 .lpop .note.anote{display:flex;align-items:center;gap:var(--s2);margin:0 0 6px;padding:6px 6px 6px 10px;font:var(--t-sub)}.lpop .note.anote>span{flex:1;min-width:0}.lpop .note.anote.bad{background:color-mix(in srgb,var(--bad) 12%,transparent);border-color:color-mix(in srgb,var(--bad) 30%,transparent)}
 body.mitleiste #alerts,body.mitleiste #confbar,body.mitleiste #phead{display:none!important}
-body.mitleiste main>section.on>.card.ld-frame{height:auto;overflow:visible}body.mitleiste .werktabs{margin-bottom:var(--s2)}
+body.mitleiste main>section.on>.card.ld-frame{height:auto;overflow:visible}
 body.mitleiste #credit{display:none}@media (min-width:761px){body.mitleiste main{padding-bottom:8px!important}}
 @media (max-width:760px){.dvlfakt{display:none}.dvlname{flex:1 1 auto;min-width:0}.lpill .lplang,.dvlende .lplang,.dvlname .lplang{display:none}.lpill .lpkurz,.dvlende .lpkurz,.dvlname .lpkurz{display:inline}
   body.mitleiste main{padding-bottom:var(--leiste-unten,80px)!important}body.mitleiste #dvbox>.dvhead{flex-wrap:nowrap}body.mitleiste #dvseg{width:auto;flex:none;margin-left:auto}
@@ -3198,7 +3152,6 @@ body.dg-gast>*:not(#dgmodal){display:none!important}   /* a guest without a prof
 .dm-pseg label.on{background:var(--t-gold,var(--acc));color:var(--t-grund,#fff);font-weight:600}.dm-pseg label:has(input:focus-visible){outline:2px solid var(--t-gold,var(--acc));outline-offset:-2px}
 .dm-pult .dm-tiles-r{display:flex;gap:8px}.dm-pult .dm-tiles-r>.dm-tile{flex:1 1 0;flex-direction:column;justify-content:center;text-align:center;gap:2px;padding:10px 6px}.dm-pult .dm-tiles-r .dm-tile b{font-size:13.5px}
 .dm-gauge{position:relative;height:8px;margin:2px 4px 4px;border-radius:999px;background:linear-gradient(90deg,#4f7a3a,#b58a2a 55%,#9b2c2c)}.dm-gauge i{position:absolute;top:-4px;width:4px;height:16px;margin-left:-2px;border-radius:2px;background:var(--t-text,var(--fg))}
-.dm-pult .dm-erzwahl .dm-inp{flex-wrap:wrap}.dm-pult .dm-erzwahl select{flex:1 1 100%;width:100%;max-width:none}
 .dm-pgeheim{margin-top:14px;border:1px solid var(--t-linie,var(--line));border-radius:14px;padding:12px 14px 14px}
 .dm-gtabs{display:flex;gap:4px;margin:6px 0 10px;border-bottom:1px solid var(--t-linie,var(--line));overflow-x:auto;scrollbar-width:none}
 .dm-gtab{flex:none;padding:8px 12px;border:0;border-bottom:2px solid transparent;background:transparent;color:inherit;font:inherit;font-size:14px;opacity:.75;cursor:pointer;white-space:nowrap}.dm-gtab.on{opacity:1;font-weight:600;border-bottom-color:var(--t-gold,var(--acc));color:var(--t-gold,inherit)}
@@ -3216,7 +3169,7 @@ body.dg-gast>*:not(#dgmodal){display:none!important}   /* a guest without a prof
 .dm-tile>span:first-child{font-size:18px;flex:none}.dm-tile b{display:block;font-weight:600}.dm-tile small{display:block;font-size:11.5px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dm-tile.on{border-color:var(--t-gold,var(--acc));background:color-mix(in srgb,var(--t-gold,var(--acc)) 14%,transparent)}.dm-tile:disabled{opacity:.5;cursor:default}
 .dm-zeile{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;box-sizing:border-box;margin-top:8px;padding:10px 12px;border-radius:12px;border:1px solid var(--t-linie,var(--line));background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer;list-style:none}
-.dm-zeile select{width:auto;max-width:55%;margin:0}.dm-zeile::-webkit-details-marker{display:none}.dm-zeile small{opacity:.75;white-space:nowrap}.dm-zeile-d[open]>.dm-zeile{border-color:var(--t-gold,var(--acc))}.dm-zeile-d .dm-erzwahl{margin-top:8px}.dm-zeile-d .dm-erzwahl>label{display:none}
+.dm-zeile select{width:auto;max-width:55%;margin:0}.dm-zeile::-webkit-details-marker{display:none}.dm-zeile small{opacity:.75;white-space:nowrap}.dm-zeile-d[open]>.dm-zeile{border-color:var(--t-gold,var(--acc))}
 .dm-mehr{margin-top:10px;padding-top:8px;border-top:1px solid var(--t-linie,var(--line))}.dm-mehr>summary{cursor:pointer;font:inherit;font-size:13px;opacity:.8;list-style:none}.dm-mehr>summary::-webkit-details-marker{display:none}.dm-mehr .dm-hostb{margin-top:8px}
 .dm-left.dm-warn,.dm-mein-z.dm-warn{color:#e5484d;font-weight:600}.dm-plus1{flex:none}.dm-zeitz{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}.dm-mein-k{display:flex;flex-direction:column;gap:6px}
 /* KI-Dungeon-Master: a foe or a loot line opens its big window (Betrachten, 2026-10-24) */
@@ -3751,13 +3704,6 @@ details.supk{margin:4px 0 8px}details.supk>summary{cursor:pointer;font:var(--t-s
 .strow{display:flex;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.strechts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .stleer{padding:8px 0}
 @media (max-width:760px){.strow{flex-wrap:wrap}.strechts{width:100%;justify-content:flex-start;padding-left:19px}}
-/* Eigene Stimmen gestalten (stimmdesign.js): the box below the row „Eigene Stimme“ */
-.sdbox{border:1px solid var(--line);border-radius:var(--r-box);padding:var(--s2) var(--s3);margin:var(--s2) 0}
-.sdgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px}
-.sdgrid .ld-row{border:1px solid var(--line)}.sdgrid .ld-row.on{border-color:var(--acc)}
-.sdplay{width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
-.sdbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:var(--s2)}.sdbar .wide{flex:1;min-width:160px}
-.sdpane .setrow .ld-seg{margin:0}
 /* Feinschliff Bedienung (code review 2026-11-11, point 6). The footer at the bottom of the window on a phone too
    (on the computer since Webanwendung 6): on a short page it stood in the middle of the screen, on a long one it
    ended under the tab bar. 59 px = the tab bar (appview.css #profmodal takes the same). */
@@ -3814,11 +3760,6 @@ svg .kfb{fill:var(--bad)}
 @media(prefers-reduced-motion:reduce){.kf-wig svg,.kf-shake svg,.kf-crawl svg{animation:none}}
 .rpkind{display:flex;gap:6px;margin-bottom:8px}.rpkind .b.on{background:var(--acc);color:var(--on-acc);border-color:var(--acc)}
 body.appview:not(.prof):not(.guest):not(.inchat) #aptrail [data-ap=bug]{margin-right:48px}body.appview:not(.prof):not(.guest):not(.inchat) #aptrail .aphinw:last-child{margin-right:48px}   /* neben dem Mikrofon (#fab), mit Abstand */
-/* Ein Programm verbinden (sparkverbinden.js) */
-.spv{padding-left:20px;line-height:1.6}.spv li{margin:6px 0}.spvt{margin-top:6px;border-collapse:collapse}.spvt td{vertical-align:top;padding:4px 8px}.spv-box code{font-family:var(--mono);font-size:12.5px;word-break:break-all}
-.spg input[type=number]{width:140px}
-/* Zustand → Modell-Rechner genau: the page itself is in modellgenau.css (also in the Spark-Konsole) */
-body.mgdet #phead,body.mgdet #mon>:not(#zmgdet){display:none!important}
 /* Leseansicht (lesen.js, Dominik 2026-11-17 „Dokumente suchen und lesen“): ein Dokument über die ganze Fläche rechts vom
    Menü (am Handy die ganze Seite): oben eine Leiste (Zurück, Titel, Text | Original, Suche im Dokument), links das
    Inhaltsverzeichnis, in der Mitte die Lesespalte (höchstens 680 px, 17 px). Sie ist ein Fenster (.modal): nur sie rollt. */
@@ -3891,3 +3832,7 @@ body.mgdet #phead,body.mgdet #mon>:not(#zmgdet){display:none!important}
 .ld-fundx:first-of-type{border-top:0}.ld-fundx:hover{background:var(--sel)}
 .ld-fundx .ld-fundt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.ld-fundx .ld-fundt b{font:var(--t-sub);font-weight:600;color:var(--mut)}.ld-fundx .ldsnip{-webkit-line-clamp:3}
 .ld-fundx .ic{flex:none;width:14px;height:14px;color:var(--faint);margin-top:3px}
+/* Einstellungen → Endpunkte (endpunkte.js): one block per kind, main endpoint and Ersatz with their fields */
+.epart{border-bottom:1px solid var(--line);padding-bottom:10px}.epslot{display:grid;gap:8px;margin:6px 0}
+.ephd{display:flex;align-items:center;gap:10px}.epf{display:grid;gap:3px}.epf>span{font:var(--t-sub);font-weight:600}
+.epacts{flex-wrap:wrap;gap:6px}.epwarn:empty{display:none}

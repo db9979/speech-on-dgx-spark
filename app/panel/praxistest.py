@@ -18,7 +18,7 @@ away as „alt, vermutlich erledigt“ (4a), with one button that marks them all
 Kept is only the mark per point (STATE/praxistest-stand.json: number → word and time), never a text. Logs: fixed
 words and the number. „Braucht dich“ shows a quiet line with the count of „Jetzt wichtig“ only (level info, never red); the Live view, the
 Steuerzentrale and the iPhone app's "Spark verwalten" take it from there (health.alerts). No switch: the page does
-nothing by itself and only admins see it, like Zustand → Modelle and Technik.
+nothing by itself and only admins see it, like Zustand → Technik.
 
 The steps are written in German by the threads that build the function, for the admin's hands-on test; in English the
 page names that once instead of translating every step.

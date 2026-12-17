@@ -77,7 +77,7 @@ def speak(dm, r, rd, lines):
     out = []
     for x in lines or []:
         h = (rd["plaetze"].get(x.get("pid")) or {}).get("held") or {}
-        out.append((h.get("stimme", "") or v["npc"], x["sagt"], h.get("klang", "") if dm._stimmen["design"] else ""))
+        out.append((h.get("stimme", "") or v["npc"], x["sagt"]))
     return out
 
 

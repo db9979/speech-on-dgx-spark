@@ -18,7 +18,6 @@ from tests import helpers
 helpers.start()
 import panel  # noqa: E402
 import httpx  # noqa: E402
-import llm  # noqa: E402
 import quality  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -28,7 +27,15 @@ def _status(code, text):
     return httpx.HTTPStatusError(text, request=req, response=httpx.Response(code, text=text, request=req))
 
 
+HELFER = "klein"   # the Hilfsmodell: an endpoint of the kind "helfer" with only a model name (the Sprachmodell's address)
+
+
 class HelferVergleich(unittest.TestCase):
+    def setUp(self):
+        import endpunkte
+        self.addCleanup(endpunkte._schreiben, endpunkte._roh())
+        endpunkte.speichern("helfer", "", modell=HELFER)
+
     def tearDown(self):
         with contextlib.suppress(OSError):
             os.remove(quality.HELFER_RESULT)
@@ -43,8 +50,8 @@ class HelferVergleich(unittest.TestCase):
         self.assertGreaterEqual(len(res["cases"]), 12)
         streamed = [b for b in helpers.LLM_CALLS if b.get("stream")]
         names = [b["model"] for b in streamed]
-        self.assertEqual(names.count(llm.HELFER), len(res["cases"]) + 1)   # +1: the readiness question
-        self.assertEqual(len(names) - names.count(llm.HELFER), len(res["cases"]))
+        self.assertEqual(names.count(HELFER), len(res["cases"]) + 1)   # +1: the readiness question
+        self.assertEqual(len(names) - names.count(HELFER), len(res["cases"]))
         self.assertFalse([b for b in streamed if b.get("tools")])       # plain answers, never a tool
         byid = {x["id"]: x for x in res["cases"]}
         self.assertTrue(byid["witz"]["main"]["ok"] and byid["witz"]["helfer"]["ok"])
@@ -76,23 +83,29 @@ class HelferVergleich(unittest.TestCase):
     def test_loading_is_waited_for_and_no_room_is_said(self):
         calls = []
 
-        async def loading_once(c, ccfg, model, case):
+        async def loading_once(c, ccfg, model, case, art="llm"):
             calls.append(model)
             if len(calls) == 1:
                 raise _status(503, '{"detail":"loading"}')
             return {"first": 0.1, "seconds": 0.2, "answer": "Hallo.", "raw": "Hallo.", "held": []}
         with mock.patch.object(quality, "_helfer_case", loading_once), mock.patch.object(quality, "HELFER_POLL_S", 0):
-            self.assertEqual(asyncio.run(quality._helfer_ready(None, {})), 0)
-        self.assertEqual(calls, [llm.HELFER, llm.HELFER])
+            self.assertEqual(asyncio.run(quality._helfer_ready(None, {}, HELFER)), 0)
+        self.assertEqual(calls, [HELFER, HELFER])
 
-        async def no_room(c, ccfg, model, case):
-            raise _status(503, '{"detail":"memory"}')
-        with mock.patch.object(quality, "_helfer_case", no_room), contextlib.redirect_stdout(io.StringIO()):
+        async def unknown(c, ccfg, model, case, art="llm"):   # the endpoint does not know the model
+            raise _status(404, '{"error":"model not found"}')
+        with mock.patch.object(quality, "_helfer_case", unknown), contextlib.redirect_stdout(io.StringIO()):
             res = asyncio.run(quality.helfer_run("test"))
-        self.assertEqual(res["error"], "memory")
+        self.assertEqual(res["error"], "aus")
         self.assertEqual(res["cases"], [])
         self.assertEqual(res["verdict"]["level"], "bad")
-        self.assertIn("Speicher", res["verdict"]["de"])
+        self.assertIn("Hilfsmodell", res["verdict"]["de"])
+
+        async def gone(c, ccfg, model, case, art="llm"):      # it keeps loading: asked again until HELFER_WAIT_S
+            raise _status(503, '{"detail":"loading"}')
+        with mock.patch.object(quality, "_helfer_case", gone), mock.patch.object(quality, "HELFER_POLL_S", 0), \
+                mock.patch.object(quality, "HELFER_WAIT_S", 0):
+            self.assertEqual(asyncio.run(quality._helfer_ready(None, {}, HELFER)), "fehler")
 
     def test_worth_it_only_when_clearly_faster_and_barely_worse(self):
         def v(a, b, pa, pb):

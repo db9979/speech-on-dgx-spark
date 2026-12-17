@@ -55,15 +55,6 @@ class Stage1(unittest.TestCase):
 
     tearDown = setUp
 
-    def test_only_qwen_speech_models(self):
-        cfg = ADMIN.get("/api/config").json()
-        for sec, key in (("tts", "model"), ("asr", "model"), ("tts", "voicedesign_model")):
-            bad = json.loads(json.dumps(cfg))
-            bad[sec][key] = "evil/remote-code-model"
-            self.assertEqual(ADMIN.put("/api/config", json=bad).status_code, 400, (sec, key))
-        engine = open(os.path.join(ROOT, "app", "engine.sh")).read()
-        self.assertIn("^Qwen/Qwen3-(ASR|TTS|ForcedAligner)-", engine)
-
     def test_sensitive_settings_need_the_code(self):
         # sensitive settings are at the level "Bestätigen" (stufen.LIST): since V01.0.541 (Dominik "A2") an admin
         # login never asks there, any other login keeps asking (test_coadmin.test_confirm_never_asks_admins_protect_always)
@@ -75,7 +66,7 @@ class Stage1(unittest.TestCase):
         real = mfa.enabled
         mfa.enabled = lambda who: who == mfa.ADMIN
         try:
-            for sec, key in (("chat", "llm_url"), ("chat", "telegram_api"), ("chat", "search_url")):
+            for sec, key in (("chat", "telegram_api"), ("chat", "search_url")):
                 new = json.loads(json.dumps(cfg))
                 new[sec][key] = "https://elsewhere.example/v1"
                 self.assertEqual(ADMIN.put("/api/config", json=new).status_code, 200, key)
@@ -85,36 +76,12 @@ class Stage1(unittest.TestCase):
         finally:
             mfa.enabled = real
             ADMIN.put("/api/config", json=cfg)
-        self.assertIn(("chat", "llm_key"), admin.SENSITIVE)
+        self.assertIn(("chat", "telegram_api"), admin.SENSITIVE)
 
-    def test_llm_test_keeps_the_stored_key_home(self):
-        import system
-        sent = {}
-
-        class Fake:
-            def __init__(self, *a, **k):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *a):
-                return False
-
-            async def get(self, url, headers=None):
-                sent["auth"] = (headers or {}).get("Authorization")
-                raise system.httpx.ConnectError("no")
-        real = system.httpx.AsyncClient
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            key_before = json.load(f)["chat"].get("llm_key", "")
-        helpers.set_config(llm_key="stored-secret-key")
-        system.httpx.AsyncClient = Fake
-        try:
-            ADMIN.post("/api/setup/llm-test", json={"url": "https://evil.example/v1"})
-        finally:
-            system.httpx.AsyncClient = real
-            helpers.set_config(llm_key=key_before)
-        self.assertIsNone(sent.get("auth"))
+    def test_no_address_test_outside_the_endpoint_page(self):
+        """The wizard's old address test (it could send a key to a typed address) is gone: an address and its key are
+        set and checked only on Einstellungen → Endpunkte (endpunkte.py, home network only)."""
+        self.assertIn(ADMIN.post("/api/setup/llm-test", json={"url": "https://evil.example/v1"}).status_code, (404, 405))
 
     def test_backup_has_no_login_keys_and_needs_a_ticket(self):
         import backup
@@ -616,38 +583,13 @@ class Stage3(unittest.TestCase):
         self.assertLess(time.time() - t, 1.0)
         self.assertLessEqual(textnorm.MAX_INPUT, 20000)
 
-    def test_reference_audio_only_inline(self):
-        import tts_proxy
-        from fastapi import HTTPException
-        for bad in ("http://192.168.1.1/x.wav", "file:///etc/shadow", "data:audio/wav;base64," + "A" * (16 * 1024 * 1024)):
-            with self.assertRaises(HTTPException):
-                tts_proxy.check_reference({"ref_audio": bad})
-        tts_proxy.check_reference({"ref_audio": "data:audio/wav;base64,UklGRg=="})
-
-    def test_cors_only_with_key(self):
-        from starlette.applications import Starlette
-        from starlette.responses import PlainTextResponse
-        from starlette.routing import Route
-        import common
-        app = Starlette(routes=[Route("/v1/x", lambda r: PlainTextResponse("ok"))])
-        app.add_middleware(common.KeyedCORS)
-        c = TestClient(app)
-        pre = {"origin": "http://evil.example", "access-control-request-method": "POST"}
-        self.assertIn("access-control-allow-origin", c.options("/v1/x", headers=pre).headers)  # tests set a key
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            cfg = json.load(f)
-        key = cfg["api"]["key"]
-        cfg["api"]["key"] = ""
-        helpers.write_config(cfg)
-        try:
-            self.assertNotIn("access-control-allow-origin", c.options("/v1/x", headers=pre).headers)
-            # and the panel refuses an empty key while the services listen in the network
-            new = ADMIN.get("/api/config").json()
-            new["api"]["key"] = ""
-            self.assertEqual(ADMIN.put("/api/config", json=new).status_code, 400)
-        finally:
-            cfg["api"]["key"] = key
-            helpers.write_config(cfg)
+    def test_the_speech_output_gets_only_openai_fields(self):
+        """No reference recording, no file path and no address ever goes to a Sprachausgabe endpoint: the panel
+        builds every body itself (sprachweg.tts_body) from fixed OpenAI fields."""
+        import sprachweg
+        body = sprachweg.tts_body("Hallo", voice="file:///etc/shadow", speed=1.2, fmt="wav", stream=True, instructions="ruhig")
+        self.assertLessEqual(set(body), {"model", "input", "voice", "response_format", "speed", "instructions", "stream_format"})
+        self.assertNotEqual(body.get("voice"), "file:///etc/shadow", "a voice is only a name the endpoint offers")
 
     def test_load_limits(self):
         import guard
@@ -707,17 +649,16 @@ class Stage4(unittest.TestCase):
         self.assertIn('TARGET=$(as_svc head -c 64 -- "$STATE/update-target"', update)
         self.assertLess(update.index('as_svc() { runuser -u speech -- "$@"; }'), update.index("as_svc head"))
 
-    def test_small_units_have_limits_engines_do_not(self):
-        """Paket 4 (N15): the API watchdog gets MemoryMax and PrivateTmp; the vLLM engines get no MemoryMax (the GPU
-        memory is the same unified memory: a cap could kill them)."""
+    def test_small_units_have_limits(self):
+        """Paket 4 (N15): every service unit of install.sh gets MemoryMax and PrivateTmp (the engines without a cap went
+        with the model computer, 2026-12-17)."""
         sh = repo_file("install.sh")
-        watch = sh[sh.index("cat >/etc/systemd/system/speech-spark-watch.service"):]
-        watch = watch[:watch.index("\nEOF\n")]
-        self.assertIn("MemoryMax=1G", watch)
-        self.assertIn("PrivateTmp=yes", watch)
-        engine = sh[sh.index("engine_unit() {"):]
-        engine = engine[:engine.index("\nEOF\n")]
-        self.assertNotIn("MemoryMax", engine)
+        for name in ("panel", "turn", "guacd", "gehaeuse", "systemupdate", "schirm", "notasr", "nottts", "github", "auftrag",
+                     "lokaltest-umgebung"):
+            unit = sh[sh.index(f"cat >/etc/systemd/system/speech-spark-{name}.service"):]
+            unit = unit[:min(k for k in (unit.find("\nEOF\n"), unit.find("\nUNIT\n")) if k > 0)]
+            self.assertIn("MemoryMax=", unit, name)
+            self.assertIn("PrivateTmp=yes", unit, name)
 
     def test_signer_file_fails_closed(self):
         """Paket 4 (N22): a signer file that is a link, not root's or writable by others stops the update instead of
@@ -818,17 +759,7 @@ class Stage5(unittest.TestCase):
 
     def test_services_show_details_only_inside(self):
         import asr_proxy
-        import tts_proxy
-
-        async def no_engine(role="main"):   # never the real engine (on the Spark one runs on its port)
-            return "down", "test"
-        real, tts_proxy.engine_status = tts_proxy.engine_status, no_engine
-        try:
-            out = TestClient(tts_proxy.app, client=("192.168.1.9", 1))
-            self.assertEqual(set(out.get("/health").json()), {"service", "status"})
-            self.assertEqual(out.get("/v1/voices").status_code, 401)
-            self.assertIn("error", TestClient(tts_proxy.app, client=("127.0.0.1", 1)).get("/health").json())
-        finally:
-            tts_proxy.engine_status = real
-        self.assertNotIn("response_format", asr_proxy.ENGINE_FIELDS)
-        self.assertLessEqual(asr_proxy.ENGINE_FIELDS, {"prompt", "temperature", "stream"})
+        out = TestClient(asr_proxy.app, client=("192.168.1.9", 1))
+        self.assertEqual(set(out.get("/health").json()), {"service", "status"})
+        self.assertEqual(out.get("/v1/models").status_code, 401)
+        self.assertIn("model", TestClient(asr_proxy.app, client=("127.0.0.1", 1)).get("/health").json())

@@ -6,7 +6,7 @@
     liked, the last 7 days again)  ->  the admin: Übernehmen / Ablehnen / Anders  ->  Nachkontrolle after 24 hours.
 
 The model never writes a value, a word or a key: it only chooses among candidates the panel built, and its one short
-reason is shown as data. Without a model in the home network (chat.llm_url loopback or private) the panel takes the
+reason is shown as data. Without a language model endpoint (Einstellungen → Endpunkte, home network only) the panel takes the
 first candidate. Whatever is not in the catalog is never proposed; what is under berater_katalog.NEVER never touched.
 
 Routes of a case (Punkt 14): a candidate of the catalog whose Prüfstand is green -> a local proposal; none -> a
@@ -25,14 +25,12 @@ of quiet (Punkt 13). Journal lines start with "berater:".
 import asyncio
 import copy
 import hmac
-import ipaddress
 import json
 import os
 import re
 import secrets
 import threading
 import time
-from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -84,8 +82,8 @@ MELDER = {
 # Punkt 7: services outside the Spark -> steps to copy (the panel never runs them)
 UMGEBUNG = {
     "sprachmodell": (("Sprachmodell antwortet langsam oder gar nicht", "Language model slow or not answering"),
-                     ["speech-spark status", "Zustand → Überblick: Sprachmodell und Speicher ansehen"]),
-    "speicher": (("Speicher auf dem Spark knapp", "Memory on the Spark short"),
+                     ["Einstellungen → Endpunkte: beim Sprachmodell „Prüfen“", "Auf dem Rechner des Dienstes: läuft er, ist er ausgelastet?"]),
+    "speicher": (("Speicher auf diesem Rechner knapp", "Memory on this computer short"),
                  ["free -g", "speech-spark status", "Zustand → Überblick: was belegt den Speicher?"]),
     "websuche": (("Websuche (SearXNG) antwortet schlecht", "Web search (SearXNG) answers badly"),
                  ["Auf dem Rechner mit SearXNG: docker ps (läuft der Container?)", "Zustand → Dienste: „Jetzt prüfen“"]),
@@ -98,9 +96,9 @@ UMGEBUNG = {
     "kalender": (("Kalender-Server lehnt ab oder antwortet nicht", "Calendar server refuses or does not answer"),
                  ["Beim Anbieter anmelden: App-Passwort noch gültig?", "Zustand → Dienste: „Jetzt prüfen“"]),
     "sprechen": (("Sprachausgabe bricht ab", "Speech output breaks off"),
-                 ["sudo speech-spark logs tts -n 100", "sudo speech-spark logs tts-engine -n 100"]),
+                 ["Einstellungen → Endpunkte: bei der Sprachausgabe „Prüfen“", "Auf dem Rechner des Dienstes: seine Logs ansehen"]),
     "hoeren": (("Spracherkennung antwortet nicht", "Speech recognition not answering"),
-               ["sudo speech-spark logs asr -n 100", "sudo speech-spark logs asr-engine -n 100"]),
+               ["Einstellungen → Endpunkte: bei der Spracherkennung „Prüfen“", "Auf dem Rechner des Dienstes: seine Logs ansehen"]),
     "internet": (("Internet war weg", "Internet was gone"),
                  ["Router ansehen: hat er eine Verbindung?", "Zustand → Dienste: „Jetzt prüfen“"]),
     "nas": (("NAS der Sicherung antwortet nicht", "Backup NAS not answering"),
@@ -142,19 +140,10 @@ def wake():
     _rt["wake"] = time.time()
 
 
-def lan_model(c):
-    """The language model is in the home network: loopback or a private address (else no data goes to it)."""
-    url = str(c.get("llm_url") or "")
-    host = (urlparse(url).hostname or "").strip("[]")
-    if not url or not host:
-        return False
-    if host == "localhost":
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return ip.is_loopback or ip.is_private
+def lan_model(c=None):
+    """The language model is in the home network: an endpoint is set (endpunkte takes only loopback or private
+    addresses, netguard HOME at each use), else no data goes to it."""
+    return llm.eingerichtet()
 
 
 # ---------------------------------------------------------------- state
@@ -364,7 +353,7 @@ def _m_dienst(now):
 
 
 def _m_speicher(now):
-    """The memory where the models run (monitor.system_stats: the model computer's with Spark teilen, V01.0.645: the
+    """The memory of this device (monitor.system_stats; V01.0.645: the
     Raspberry Pi's 8 GB made a case "Speicher knapp"); no number, no case."""
     from monitor import system_stats
     reserve = float(load_config().get("memory", {}).get("reserve_gib", 10))
@@ -601,7 +590,6 @@ def _from_case(case, q, acts, cfg, add):
         add(_value_step("verlauf", cfg, True))
         add(_value_step("nachschlagen", cfg, True))
         add(_switch("sofort_satz", cfg, True))
-        add(_value_step("erster_ton", cfg, True))
     if melder == "unklar":
         for x in faelle.cases():
             if x.get("kind") == "unklar" and x.get("status") in ("neu", "vorschlag"):
@@ -619,8 +607,7 @@ def _from_case(case, q, acts, cfg, add):
         add(_env(DIENST_ENV[case["tool"]]))
     if melder == "speicher":
         add(_env("speicher"))
-    if kind == "aussetzer":   # the speech output fell behind: a longer lead before the first sound, else steps
-        add(_value_step("erster_ton", cfg, False))
+    if kind == "aussetzer":   # the speech output fell behind: the steps to look at the endpoint
         add(_env("sprechen"))
     if kind == "abbruch":     # stopped answers: slow ones like „zu langsam“, else the question into the quality test
         if any(float(x.get("sound") or 0) > 3000 for x in case.get("examples", [])) or case.get("grund") == "langsam":
@@ -1415,7 +1402,7 @@ def _version():
 
 
 def _model_name(c):
-    return str(c.get("llm_model") or llm.known_model())[:80]
+    return str(llm.known_model())[:80]
 
 
 def recheck_changed(now=None, c=None):

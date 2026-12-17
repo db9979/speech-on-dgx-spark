@@ -5331,12 +5331,12 @@
         }
       }
     },
-    "Speech auf DGX Spark": {
+    "Speech": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Speech on DGX Spark"
+            "value": "Speech"
           }
         }
       }
@@ -9807,16 +9807,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Encrypting failed."
-          }
-        }
-      }
-    },
-    "Modell-Rechner": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Model computer"
           }
         }
       }
@@ -15641,12 +15631,12 @@
         }
       }
     },
-    "Werkstatt": {
+    "Entwickeln": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Workshop"
+            "value": "Develop"
           }
         }
       }
@@ -15677,16 +15667,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Test everything"
-          }
-        }
-      }
-    },
-    "Alle Selbsttests laufen in einer abgeschotteten Kopie auf dem Modell-Rechner, ohne Sprachmodell. Dein Spark bleibt unberührt.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "All self-tests run in a sealed-off copy on the model computer, without a language model. Your Spark stays untouched."
           }
         }
       }
@@ -15797,16 +15777,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete this result?"
-          }
-        }
-      }
-    },
-    "Die Werkstatt ist aus. Einschalten unter Funktionen → Werkstatt.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The workshop is off. Switch it on under Features → Workshop."
           }
         }
       }
@@ -16947,26 +16917,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Probe attacks"
-          }
-        }
-      }
-    },
-    "Angriffsprobe läuft": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attack probe running"
-          }
-        }
-      }
-    },
-    "Angriffsprobe": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Attack probe"
           }
         }
       }
@@ -21391,66 +21341,6 @@
         }
       }
     },
-    "wartet: VoiceDesign lädt (die Stimmen aus Beschreibung)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "waits: VoiceDesign is loading (the voices from a description)"
-          }
-        }
-      }
-    },
-    "VoiceDesign kam nicht rechtzeitig": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VoiceDesign did not come in time"
-          }
-        }
-      }
-    },
-    "VoiceDesign konnte nicht starten, zu wenig freier Speicher": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VoiceDesign could not start, not enough free memory"
-          }
-        }
-      }
-    },
-    "VoiceDesign war gestoppt oder im Fehler": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VoiceDesign was stopped or in error"
-          }
-        }
-      }
-    },
-    "VoiceDesign ist in der Sprachausgabe aus": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "VoiceDesign is off in the speech output"
-          }
-        }
-      }
-    },
-    "Feste Stimmen ab Zeile %lld:": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fixed voices from line %lld:"
-          }
-        }
-      }
-    },
     "Als Issue gesendet.": {
       "localizations": {
         "en": {
@@ -21721,12 +21611,12 @@
         }
       }
     },
-    "Fragt OSV nach allen Paketen auf Pi, tars, in den Abbildern und Apps. Ein Update spielt „Spark-Version“ in den Einstellungen der App ein." : {
+    "Fragt OSV nach allen Paketen auf dem Pi und in den Apps. Ein Update spielt „Spark-Version“ in den Einstellungen der App ein." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Asks OSV about every package on the Pi, tars, in the images and apps. \"Spark version\" in the app's settings installs an update."
+            "value" : "Asks OSV about every package on the Pi and in the apps. \"Spark version\" in the app's settings installs an update."
           }
         }
       }
@@ -22521,16 +22411,6 @@
         }
       }
     },
-    "Neue Stimmen gestalten geht, sobald VoiceDesign auf dem Spark läuft." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Designing new voices works once VoiceDesign runs on the Spark."
-          }
-        }
-      }
-    },
     "Probe anhören" : {
       "localizations" : {
         "en" : {
@@ -22691,12 +22571,12 @@
         }
       }
     },
-    "Zuhören, Antworten, Chats und die eigene Stimme, wie im Panel unter Ich → Gespräch." : {
+    "Zuhören, Antworten und Chats, wie im Panel unter Ich → Gespräch." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Listening, answers, chats and your own voice, as in the panel under Me → Conversation."
+            "value" : "Listening, answers and chats, as in the panel under Me → Conversation."
           }
         }
       }

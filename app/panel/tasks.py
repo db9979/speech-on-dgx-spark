@@ -1505,7 +1505,7 @@ def tasks_inbox_take(request: Request, list: str = "einkauf", format: str = "tex
 
 
 # A switch that is off stays off for a while: the iPhone app asks again only after this many seconds
-# (Retry-After), instead of on every sync (the log on tars showed 84 refused asks a day).
+# (Retry-After), instead of on every sync (a log once showed 84 refused asks a day).
 OFF_RETRY = 3600
 
 

@@ -1,5 +1,5 @@
-"""Notbetrieb mit Parakeet (plan Raspberry-Pi split B5c): with the models on another computer and that computer gone,
-the panel computer's own Parakeet hears only when the admin switched chat.notbetrieb_asr on; a few fixed commands work
+"""Notbetrieb mit Parakeet (plan Raspberry-Pi split B5c, endpoints since V01.1.540): with the Spracherkennung endpoint
+gone or not set, this device's own Parakeet hears only when the admin switched chat.notbetrieb_asr on; a few fixed commands work
 by fixed rules without a model (Home Assistant through the panel's path, the time, the own reminders), everything else
 keeps the fixed sentence; speakers hear the answers from files made before, never a name or a text of a profile.
 No real models; the time is always given, never read from the clock."""
@@ -24,9 +24,8 @@ from tests import helpers
 helpers.start()
 import chat  # noqa: E402
 import common  # noqa: E402
+import endpunkte  # noqa: E402
 import notbetrieb  # noqa: E402
-import steuer  # noqa: E402
-import wartung  # noqa: E402
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ZONE = datetime.timezone(datetime.timedelta(hours=2))
@@ -43,11 +42,13 @@ class Base(unittest.TestCase):
         self.old = common.load_config()
         self.addCleanup(helpers.write_config, self.old)
         c = json.loads(json.dumps(self.old))
-        c["models"]["host"] = "192.168.178.171"
         c["chat"]["notbetrieb_asr"] = True
         helpers.write_config(c)
         self.cfg = c
-        p = mock.patch.object(steuer, "weg", return_value=True)
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, asr={"url": "http://192.168.178.171:8000/v1"},
+                                     tts={"url": "http://192.168.178.171:8001/v1"}))
+        self.addCleanup(helpers.write_endpunkte)
+        p = mock.patch.object(endpunkte, "weg_url", return_value=True)   # every endpoint gone
         p.start()
         self.addCleanup(p.stop)
 
@@ -64,26 +65,28 @@ class Hoeren(Base):
         self.cfg["chat"]["notbetrieb_asr"] = False
         helpers.write_config(self.cfg)
         self.assertFalse(notbetrieb.hoert())
-        self.assertTrue(wartung.paused("asr"), "without the switch nothing is heard in Notbetrieb")
-        self.assertTrue(common.model_url("asr", "/x").startswith("https://192.168.178.171:"))
+        self.assertEqual(endpunkte.url("asr", "/x"), "http://192.168.178.171:8000/v1/x")
 
     def test_switched_on_the_recordings_go_to_this_computer(self):
         self.assertTrue(notbetrieb.hoert())
-        self.assertEqual(common.model_url("asr", "/v1/audio/transcriptions"),
+        self.assertEqual(endpunkte.url("asr", "/v1/audio/transcriptions"),
                          f"http://127.0.0.1:{common.NOTASR_PORT}/v1/audio/transcriptions")
-        self.assertFalse(wartung.paused("asr"))
-        self.assertTrue(wartung.paused("llm") and wartung.paused("tts"), "the models stay paused: no model is asked")
-        self.assertTrue(common.model_url("tts", "/x").startswith("https://"), "only the recognizer moves")
+        self.assertEqual(endpunkte.kopf("asr", "hinten").keys() - {"Authorization"}, {common.STAGE_HEADER, common.STAGE_KEY_HEADER},
+                         "the stage goes along only to this device's stand-in")
+        self.assertEqual(endpunkte.url("tts", "/x"), "http://192.168.178.171:8001/v1/x", "only the recognizer moves")
 
-    def test_with_the_model_computer_there_nothing_changes(self):
-        with mock.patch.object(steuer, "weg", return_value=False):
+    def test_with_the_endpoint_there_nothing_changes(self):
+        with mock.patch.object(endpunkte, "weg_url", return_value=False):
             self.assertFalse(notbetrieb.hoert())
-            self.assertTrue(common.model_url("asr", "/x").startswith("https://"))
+            self.assertEqual(endpunkte.url("asr", "/x"), "http://192.168.178.171:8000/v1/x")
+            self.assertEqual(endpunkte.kopf("asr", "hinten"), {}, "an endpoint in the network never gets the stage")
 
-    def test_all_in_one_never(self):
-        helpers.write_config(dict(self.cfg, models=self.old["models"]))
-        self.assertFalse(notbetrieb.hoert())
-        self.assertIsNone(notbetrieb.for_live())
+    def test_without_an_endpoint_the_switch_hears(self):
+        helpers.write_endpunkte({"llm": helpers.ENDPUNKTE["llm"]})
+        with mock.patch.object(endpunkte, "weg_url", return_value=False):
+            self.assertTrue(notbetrieb.hoert())
+            self.assertTrue(endpunkte.url("asr", "/x").startswith(f"http://127.0.0.1:{common.NOTASR_PORT}/"))
+        self.assertIsNotNone(notbetrieb.for_live())
 
 
 class Befehle(Base):
@@ -137,7 +140,20 @@ class Lautsprecher(Base):
         p = mock.patch.object(notbetrieb, "CLIPS", self.dir)
         p.start()
         self.addCleanup(p.stop)
+        p = mock.patch.object(endpunkte, "weg_url", return_value=False)   # the speech output answers
+        p.start()
+        self.addCleanup(p.stop)
         notbetrieb._clip_try["t"] = 0.0
+
+    def test_nothing_is_made_while_the_speech_output_is_gone(self):
+        async def speak(text):
+            raise AssertionError("asked")
+            yield b""
+        with mock.patch.object(endpunkte, "weg_url", return_value=True):
+            self.assertFalse(run(notbetrieb.make_clips(1000.0, speak))[0])
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, tts={"url": ""}))
+        self.assertFalse(run(notbetrieb.make_clips(1000.0, speak))[0])
+        self.assertEqual(os.listdir(self.dir), [])
 
     def test_files_are_made_a_few_at_a_time_and_build_the_answer(self):
         said = []
@@ -182,13 +198,17 @@ class Lautsprecher(Base):
 
 class Dienst(unittest.TestCase):
     def test_the_front_end_in_notbetrieb(self):
-        """asr_proxy.py with SPEECH_SPARK_NOTASR=1: Parakeet, only 127.0.0.1, not loaded at the start."""
-        env = dict(os.environ, SPEECH_SPARK_NOTASR="1")
-        code = ("import asr_proxy as a, common; print(a.cfg['recognizer'], a.cfg['host'], a.cfg['port'] == common.NOTASR_PORT,"
-                " a.local.status)")
-        r = subprocess.run([sys.executable, "-c", code], cwd=APP, env=env, capture_output=True, text=True, timeout=120)
+        """asr_proxy.py: Parakeet, only 127.0.0.1 on NOTASR_PORT, not loaded at the start, only this machine may call."""
+        code = ("import asr_proxy as a, common, inspect; print(a.local.status, 'NOTASR_PORT' in inspect.getsource(a),"
+                " a.parakeet.NAME != '')")
+        r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-        self.assertEqual(r.stdout.split(), ["parakeet", "127.0.0.1", "True", "loading"])
+        self.assertEqual(r.stdout.split(), ["loading", "True", "True"])
+        sys.path.insert(0, APP)
+        import asr_proxy
+        from fastapi.testclient import TestClient
+        self.assertEqual(TestClient(asr_proxy.app, client=("192.168.178.20", 5000)).get("/v1/models").status_code, 401)
+        self.assertEqual(TestClient(asr_proxy.app, client=("127.0.0.1", 5000)).get("/v1/models").status_code, 200)
 
     def test_unload_gives_the_memory_back(self):
         sys.path.insert(0, APP)

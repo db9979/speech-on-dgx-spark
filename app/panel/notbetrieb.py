@@ -1,23 +1,24 @@
-"""Notbetrieb mit Parakeet (plan Raspberry-Pi split B5c, Dominik 4b and "Feste Sätze" 2026-10-15).
+"""Notbetrieb mit Parakeet (plan Raspberry-Pi split B5c, Dominik 4b and "Feste Sätze" 2026-10-15; endpoints since
+V01.1.540).
 
-When the models run on another computer and it has not answered for steuer.GONE seconds, the panel is in Notbetrieb
-(wartung.notbetrieb): every question gets the fixed sentence. With the admin switch chat.notbetrieb_asr (Funktionen →
-Notbetrieb mit Parakeet, off by default) the panel computer still hears: its own Parakeet (asr_proxy.py with
-SPEECH_SPARK_NOTASR=1 on 127.0.0.1:NOTASR_PORT, loaded at the first recording, unloaded after NOTASR_IDLE seconds)
-takes the recordings (common.model_url sends "asr" there while hoert() is true), and a few fixed commands work by
-fixed rules, without any language model:
+When the Sprachmodell endpoint (Einstellungen → Endpunkte) has not answered for endpunkte.GONE seconds, the panel is in
+Notbetrieb (wartung.notbetrieb): every question gets the fixed sentence. With the admin switch chat.notbetrieb_asr
+(Funktionen → Notbetrieb mit Parakeet, off by default) this device still hears while the Spracherkennung endpoint is
+gone or not set: its own Parakeet (asr_proxy.py with SPEECH_SPARK_NOTASR=1 on 127.0.0.1:NOTASR_PORT, loaded at the
+first recording, unloaded after NOTASR_IDLE seconds) takes the recordings (endpunkte.url sends "asr" there while hoert()
+is true), and a few fixed commands work by fixed rules, without any language model:
 
     switching in Home Assistant (homeassistant.is_command, the panel's own path)  "Erledigt." / "Das hat nicht geklappt."
     the time ("Wie spät ist es?")                                                 "Es ist 14 Uhr 20."
     the own reminders (intent.DIRECT reminder_list)                               "Du hast 2 Erinnerungen." + the list as text
 
-Everything else keeps the fixed sentence (wartung.NOTBETRIEB). The speech output runs on the model computer too, so a
-speaker or Home Assistant hears these answers from files made while it was there (make_clips, in the loop of
-wartung.py): whole sentences and building blocks for the time and the count, never a name or a text of a profile.
-Browser and apps show the answer as text. With the admin switch chat.notbetrieb_tts (Funktionen → Pi-Stimme, off by
-default) this computer speaks by itself instead (pistimme.py on 127.0.0.1:NOTTTS_PORT, common.model_url sends "tts"
-there while spricht() is true), also while the Speicher-Wache of the model computer gave its voice away. Logs:
-"notbetrieb: …" with fixed words and numbers.
+Everything else keeps the fixed sentence (wartung.NOTBETRIEB). A speaker or Home Assistant hears these answers from
+files made while the Sprachausgabe endpoint answered (make_clips, in the loop of wartung.py): whole sentences and
+building blocks for the time and the count, never a name or a text of a profile. Browser and apps show the answer as
+text. With the admin switch chat.notbetrieb_tts (Funktionen → Pi-Stimme, off by default) this device speaks by itself
+while the Sprachausgabe endpoint is gone or not set (pistimme.py on 127.0.0.1:NOTTTS_PORT, endpunkte.url sends "tts"
+there while spricht() is true). An Ersatz endpoint of the kind goes first (endpunkte.eintrag). Logs: "notbetrieb: …"
+with fixed words and numbers.
 """
 import datetime
 import os
@@ -26,8 +27,8 @@ import re
 import httpx
 
 import common
+import endpunkte
 import features
-import steuer
 from common import STATE, load_config
 
 CLIPS = os.path.join(STATE, "notbetrieb-saetze")     # 16-bit PCM, 24 kHz, mono, one file per building block
@@ -53,17 +54,24 @@ def admin_on(c=None):
     return features.admin_on("notbetriebasr", c)
 
 
+def _fehlt(art, now=None):
+    """The kind has no endpoint the panel can ask: none set, or it (and its Ersatz) does not answer."""
+    if not endpunkte.eingerichtet(art):
+        return True
+    e = endpunkte.eintrag(art)
+    return endpunkte.weg_url(e["url"], now)
+
+
 def hoert(cfg=None, now=None):
-    """Parakeet on this computer hears: the models run elsewhere, the admin switched it on and they are gone, or the
-    model computer's Speicher-Wache stopped its speech recognition in Mischbetrieb (steuer.stimme_frei)."""
+    """Parakeet on this device hears: the admin switched it on and the Spracherkennung endpoint is gone or not set."""
     try:
         cfg = load_config() if cfg is None else cfg
-        return steuer.remote(cfg) and admin_on(cfg.get("chat", {})) and (steuer.weg(now) or steuer.stimme_frei(now))
+        return admin_on(cfg.get("chat", {})) and _fehlt("asr", now)
     except Exception:
         return False
 
 
-common.ASR_UMWEG = hoert   # common.model_url: "asr" goes to this computer's Parakeet while it hears
+common.ASR_UMWEG = hoert   # endpunkte.url: "asr" goes to this device's Parakeet while it hears
 
 
 def stimme_an(c=None):
@@ -71,16 +79,16 @@ def stimme_an(c=None):
 
 
 def spricht(cfg=None, now=None):
-    """The Pi-Stimme (pistimme.py, speech-spark-nottts) speaks: the models run elsewhere, the admin switched it on, and
-    their speech output is gone (Notbetrieb) or the Speicher-Wache gave it away (Mischbetrieb, steuer.stimme_frei)."""
+    """The Pi-Stimme (pistimme.py, speech-spark-nottts) speaks: the admin switched it on and the Sprachausgabe endpoint
+    is gone or not set."""
     try:
         cfg = load_config() if cfg is None else cfg
-        return steuer.remote(cfg) and stimme_an(cfg.get("chat", {})) and (steuer.weg(now) or steuer.stimme_frei(now))
+        return stimme_an(cfg.get("chat", {})) and _fehlt("tts", now)
     except Exception:
         return False
 
 
-common.TTS_UMWEG = spricht   # common.model_url: "tts" goes to this computer's voice while it speaks
+common.TTS_UMWEG = spricht   # endpunkte.url: "tts" goes to this device's voice while it speaks
 
 
 def _blocks(en):
@@ -186,10 +194,10 @@ def _path(key, en):
 
 async def make_clips(now, speak):
     """Makes missing files and those older than CLIP_DAYS, at most PER_TICK in one round of the loop of wartung.py:
-    only with the switch on, the models elsewhere and their speech output there. `speak(text)` yields PCM pieces.
-    True when it made some."""
+    only with the switch on and the Sprachausgabe endpoint there. `speak(text)` yields PCM pieces. True when it made
+    some."""
     c = load_config()
-    if not (steuer.remote(c) and admin_on(c.get("chat", {}))) or now - _clip_try["t"] < CLIP_RETRY:
+    if not admin_on(c.get("chat", {})) or _fehlt("tts") or now - _clip_try["t"] < CLIP_RETRY:
         return False
     todo = [(k, t, en) for en in (False, True) for k, t in _blocks(en) if not _fresh(_path(k, en), now)][:PER_TICK]
     if not todo:
@@ -236,8 +244,6 @@ def for_live(now=None):
     """Live: on or off, hearing or not, how many fixed commands and fixed sentences, files ready, the Pi-Stimme on,
     speaking and its voice there (only numbers and states)."""
     c = load_config()
-    if not steuer.remote(c):
-        return None
     have, need = files_ready()
     import pistimme
     return {"on": admin_on(c.get("chat", {})), "hoert": hoert(c, now), "commands": _n["commands"], "fixed": _n["fixed"],

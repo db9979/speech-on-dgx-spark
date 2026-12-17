@@ -362,64 +362,26 @@ SEITEN = {
         "heute": [],
     },
 
-    # ------------------------------------------------------------------ voices/, backups/
+    # ------------------------------------------------------------------ backups/
     "ablage": {
-        "stand": "c6f0cd6612",
+        "stand": "fee4d14163",
         "bezug": {
-            "backup.MAX_UPLOAD": ["s12"], "admin.add_clone_voice": ["s1", "s2", "s4"],
-            "admin.import_clone_voices": ["s6"], "tts_proxy.apply_clone": ["s5"], "panel.stability": ["s7"],
-            "backup._add_dir": ["s8"], "backup._prune": ["s10"], "system.backup_ticket": ["s11"],
-            "backup._check": ["s12"], "backup.restore": ["s12"], "regeln": ["s8"], "regel:secret.key": ["s9"],
+            "backup.MAX_UPLOAD": ["s6"], "panel.stability": ["s1"],
+            "backup._add_dir": ["s2"], "backup._prune": ["s4"], "system.backup_ticket": ["s5"],
+            "backup._check": ["s6"], "backup.restore": ["s6"], "regeln": ["s2"], "regel:secret.key": ["s3"],
         },
-        "kurz": ("In voices/ liegen die geklonten Stimmen (WAV und Text), in backups/ die Sicherungen des Spark. Eine "
+        "kurz": ("In backups/ liegen die Sicherungen des Spark auf diesem Rechner. Eine "
                  "Sicherung entsteht einmal am Tag von selbst, vor jedem Update und auf Knopfdruck; die ältesten "
                  "fallen weg.",
-                 "voices/ holds the cloned voices (WAV and text), backups/ the Spark's backups. A backup is made once "
+                 "backups/ holds the Spark's backups on this computer. A backup is made once "
                  "a day by itself, before every update and on request; the oldest ones go."),
-        "warum": ("Eine Stimme oder ein ganzer Spark soll sich nach einem Fehler, einem Update oder einem Umzug "
+        "warum": ("Ein ganzer Spark soll sich nach einem Fehler, einem Update oder einem Umzug "
                   "zurückholen lassen. Eine Sicherung enthält alles über alle Profile, deshalb ist sie nur für den "
                   "Dienst lesbar und lässt sich nur mit Code herunterladen.",
-                  "A voice or a whole Spark should come back after a mistake, an update or a move. A backup holds "
+                  "A whole Spark should come back after a mistake, an update or a move. A backup holds "
                   "everything about every profile, so only the service can read it and it downloads only with a code."),
         "ablauf": [
-            S("s1", "start", ("Admin nimmt eine Stimme auf", "The admin records a voice"),
-              ("POST /api/clone-voices", "POST /api/clone-voices"),
-              ("Unter Einstellungen → Stimmen lädt der Admin eine Aufnahme hoch, mit Namen und am besten mit dem "
-               "gesprochenen Text.",
-               "Under Settings → Voices the admin uploads a recording, with a name and best with the spoken text.")),
-            S("s2", "frage", ("Name erlaubt?", "Name allowed?"),
-              ("Buchstaben, Ziffern, _ und -", "letters, digits, _ and -"),
-              ("Der Name wird zum Dateinamen; deshalb nur Buchstaben, Ziffern, Unterstrich und Bindestrich. Die "
-               "Aufnahme darf höchstens sechzig MB groß sein.",
-               "The name becomes the file name; so only letters, digits, underscore and hyphen. The recording may be "
-               "at most sixty MB."),
-              ("stop", "nein", ("Abgelehnt (400)", "Refused (400)"))),
-            S("s3", "frage", ("Kein WAV?", "Not a WAV?"),
-              ("mp3, m4a, webm", "mp3, m4a, webm"),
-              ("Die Engine erwartet WAV. Alles andere wandelt ffmpeg in Mono-WAV um, höchstens zwei Minuten lang.",
-               "The engine expects WAV. ffmpeg turns anything else into mono WAV, at most two minutes long."),
-              ("info", "ja", ("ffmpeg wandelt um", "ffmpeg converts"))),
-            S("s4", "schritt", ("Ablegen", "Store"),
-              ("voices/Name.wav und Name.txt", "voices/name.wav and name.txt"),
-              ("Die Aufnahme wird voices/Name.wav, der Text voices/Name.txt. Ohne Text nutzt die Engine nur die "
-               "Klangfarbe.",
-               "The recording becomes voices/name.wav, the text voices/name.txt. Without text the engine uses only "
-               "the timbre.")),
-            S("s5", "schritt", ("Mit der Stimme sprechen", "Speak with the voice"),
-              ("nur mit einem Base-Modell", "only with a Base model"),
-              ("Ist ein Base-Modell eingestellt, liest der TTS-Dienst die Stimme als eingebettete Aufnahme "
-               "(apply_clone) und merkt sie sich, bis sich die Datei ändert. Mit „Referenz der eigenen Stimme "
-               "kürzen“ legt er ein gekürztes Stück mit seinem Text in voices/kurz/ ab; die Aufnahme bleibt.",
-               "When a Base model is set, the TTS service reads the voice as an embedded recording (apply_clone) and "
-               "keeps it until the file changes. With „Shorten the reference of your own voice“ it keeps a shortened "
-               "piece with its text in voices/kurz/; the recording stays.")),
-            S("s6", "schritt", ("Stimmen als ZIP", "Voices as a ZIP"),
-              ("Export und Import", "export and import"),
-              ("Ein Import nimmt nur flache Name.wav und Name.txt, prüft die Größe jeder Datei, bevor etwas entpackt "
-               "wird, und benennt bei Gleichstand um, überschreibt oder überspringt, wie gewählt.",
-               "An import takes only flat name.wav and name.txt, checks the size of each file before anything is "
-               "unpacked and renames, overwrites or skips on a clash, as chosen.")),
-            S("s7", "schritt", ("Einmal am Tag", "Once a day"),
+            S("s1", "start", ("Einmal am Tag", "Once a day"),
               ("wartet, bis gerade niemand spricht", "waits until nobody is speaking"),
               ("Das Panel schaut jede Stunde, ob die letzte Sicherung älter als ein Tag ist. Dann packt es in einer "
                "Pause (vorrang.in_thread), mit niedriger Priorität. Dazu kommen Sicherungen vor jedem Update, "
@@ -427,35 +389,35 @@ SEITEN = {
                "The panel looks every hour whether the last backup is older than a day. Then it packs in a pause "
                "(vorrang.in_thread), with low priority. Backups before every update, rollback and restore come on "
                "top.")),
-            S("s8", "schritt", ("Packen", "Pack"),
+            S("s2", "schritt", ("Packen", "Pack"),
               ("ein .tar.gz nur für den Dienst", "a .tar.gz for the service only"),
               ("backup.create schreibt in backups/ (nur für den Dienst) erst eine .part-Datei, dann den fertigen "
-               "Namen: backup.json, users/ ohne users/secret und Nachrichten, voices/, config.json, das "
+               "samen: backup.json, users/ ohne users/secret und Nachrichten, voices/, config.json, das "
                "Panel-Passwort und die Dateien aus STATE_FILES. SQLite-Dateien kommen als stimmige Kopie hinein.",
                "backup.create writes into backups/ (for the service only) first a .part file, then the final name: "
                "backup.json, users/ without users/secret and messages, voices/, config.json, the panel password and "
                "the files of STATE_FILES. SQLite files go in as a consistent copy.")),
-            S("s9", "frage", ("Umzugs-Sicherung?", "Move backup?"),
+            S("s3", "frage", ("Umzugs-Sicherung?", "Move backup?"),
               ("mit Passwort des Admins", "with the admin's password"),
               ("Mit einem Passwort ({backup.MOVE_MIN} bis {backup.MOVE_MAX} Zeichen) trägt die Sicherung auch "
                "secret.key, versiegelt mit diesem Passwort. Nur der Haupt-Admin mit frischem Code kann sie anlegen.",
                "With a password ({backup.MOVE_MIN} to {backup.MOVE_MAX} characters) the backup also carries "
                "secret.key, sealed with that password. Only the main admin with a fresh code can make one."),
               ("info", "ja", ("secret.key reist versiegelt mit", "secret.key travels along sealed"))),
-            S("s10", "schritt", ("Alte aufräumen", "Remove old ones"),
+            S("s4", "schritt", ("Alte aufräumen", "Remove old ones"),
               ("{backup.KEEP} täglich, {backup.KEEP_EVENT} Ereignisse", "{backup.KEEP} daily, {backup.KEEP_EVENT} events"),
               ("_prune behält die neuesten {backup.KEEP} täglichen und manuellen Sicherungen und die neuesten "
                "{backup.KEEP_EVENT} anderen (Update, Wiederherstellen, Umzug). So verdrängen ein paar Updates nie "
                "die täglichen.",
                "_prune keeps the newest {backup.KEEP} daily and manual backups and the newest {backup.KEEP_EVENT} "
                "others (update, restore, move). So a few updates never push the daily ones out.")),
-            S("s11", "schritt", ("Herunterladen nur mit Code", "Download only with a code"),
+            S("s5", "schritt", ("Herunterladen nur mit Code", "Download only with a code"),
               ("Einmal-Ticket", "one-time ticket"),
               ("Eine Sicherung enthält alle Profile. Der Browser holt mit dem Code ein Ticket, das eine Minute gilt "
                "und einmal benutzbar ist, und lädt damit die Datei.",
                "A backup holds every profile. With the code the browser gets a ticket that is valid for a minute "
                "and usable once, and downloads the file with it.")),
-            S("s12", "ende", ("Wiederherstellen", "Restore"),
+            S("s6", "ende", ("Wiederherstellen", "Restore"),
               ("erst prüfen, dann tauschen", "check first, then swap"),
               ("restore entpackt nur bekannte Pfade, höchstens {backup.MAX_UNPACKED|mb} und nur bei genug freiem "
                "Platz, prüft die Einstellungen wie die Einstellungsseite, legt eine Sicherung des jetzigen Stands an "
@@ -463,22 +425,20 @@ SEITEN = {
                "restore unpacks only known paths, at most {backup.MAX_UNPACKED|mb} and only with enough free space, "
                "checks the settings like the settings page, makes a backup of the current state and then swaps "
                "users/, voices/, settings and state files, with a way back on an error."),
-              ("stop", ("Prüfung schlägt fehl", "check fails"), ("Nichts geändert", "Nothing changed"))),
+              ("stop", ("Prüfung schlägt fehl", "check fails"), ("sichts geändert", "sothing changed"))),
         ],
         "beispiele": [
-            (("Stimme aus einer m4a-Datei", "Voice from an m4a file"), ["s1", "s2", "s3", "s3!", "s4", "s5"],
-             ("Als WAV abgelegt, das Base-Modell spricht damit.", "Stored as WAV, the Base model speaks with it.")),
-            (("Tägliche Sicherung", "Daily backup"), ["s7", "s8", "s9", "s10"],
-             ("Neue Sicherung, die älteste tägliche fällt weg.", "New backup, the oldest daily one goes.")),
-            (("Umzug auf einen neuen Spark", "Move to a new Spark"), ["s8", "s9", "s9!", "s10", "s11", "s12"],
+            (("Tägliche Sicherung", "Daily backup"), ["s1", "s2", "s3", "s4"],
+             ("seue Sicherung, die älteste tägliche fällt weg.", "sew backup, the oldest daily one goes.")),
+            (("Umzug auf einen neuen Spark", "Move to a new Spark"), ["s2", "s3", "s3!", "s4", "s5", "s6"],
              ("Alles kommt mit, auch die Geheimnisse.", "Everything comes along, the secrets too.")),
-            (("Kaputte Datei hochgeladen", "Broken file uploaded"), ["s12", "s12!"],
+            (("Kaputte Datei hochgeladen", "Broken file uploaded"), ["s6", "s6!"],
              ("Abgelehnt, am Spark ändert sich nichts.", "Refused, nothing changes on the Spark.")),
         ],
         "regeln": [
             [("Teil", "Part"), ("In der Sicherung", "In the backup"), ("Warum", "Why")],
             ["users/", "✓", ("ohne users/secret und Nachrichten zwischen Profilen", "without users/secret and messages between profiles")],
-            ["voices/", "✓", ("geklonte Stimmen", "cloned voices")],
+            ["voices/", "✓", ("der Ordner, wenn es ihn gibt", "the folder, if there is one")],
             ["config.json", "✓", ("Geheimnisse darin versiegelt", "secrets in it sealed")],
             ["state/", ("nur STATE_FILES und panel-password", "only STATE_FILES and panel-password"), ("der Rest gilt nur hier", "the rest only applies here")],
             ["secret.key", ("nur Umzugs-Sicherung", "move backup only"), ("versiegelt mit Passwort", "sealed with a password")],
@@ -492,8 +452,6 @@ SEITEN = {
              "backup.MOVE_MIN"),
         ],
         "einstellen": [
-            ("Einstellungen → Stimmen: eigene Stimmen aufnehmen, anhören, als ZIP sichern und einspielen.",
-             "Settings → Voices: record own voices, play them, save and load them as a ZIP."),
             ("Einstellungen → Sicherung: Sicherung jetzt, Umzugs-Sicherung, herunterladen, wiederherstellen und die "
              "verschlüsselte Kopie nach außen.",
              "Settings → Backup: back up now, move backup, download, restore and the encrypted copy to the outside."),
@@ -505,9 +463,6 @@ SEITEN = {
              "Status → Logs → Diagnosis, area storage: every daily backup and every failure."),
         ],
         "code": [
-            ("admin.add_clone_voice", ("Stimme prüfen, umwandeln, ablegen", "check, convert, store a voice")),
-            ("admin.import_clone_voices", ("Stimmen aus einem ZIP", "voices from a ZIP")),
-            ("tts_proxy.apply_clone", ("mit der Stimme sprechen", "speak with the voice")),
             ("panel.stability", ("tägliche Sicherung in einer Pause", "daily backup in a pause")),
             ("backup.create", ("eine Sicherung packen", "pack a backup")),
             ("backup._add_dir", ("Ordner ohne Anmelde-Schlüssel", "folders without login key")),
@@ -541,9 +496,9 @@ SEITEN = {
         "ablauf": [
             S("s1", "start", ("Ein Dienst schreibt eine Zeile", "A service writes a line"),
               ("print auf die Standardausgabe", "print to standard output"),
-              ("Panel, ASR, TTS, Engines und Wächter schreiben mit print. systemd gibt die Zeile an das Journal; "
+              ("Panel, Notbetrieb und Wächter schreiben mit print. systemd gibt die Zeile an das Journal; "
                "jede Einheit hat LogNamespace=speech-spark.",
-               "Panel, ASR, TTS, engines and watchers write with print. systemd hands the line to the journal; every "
+               "Panel, emergency mode and watchers write with print. systemd hands the line to the journal; every "
                "unit has LogNamespace=speech-spark.")),
             S("s2", "schritt", ("Feste Wörter und Zahlen", "Fixed words and numbers"),
               ("nie Fragen, Antworten oder Namen", "never questions, answers or names"),

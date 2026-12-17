@@ -337,7 +337,7 @@ function muBench(s,ed,lim,jobs,family){const busy=jobs.length>0,box=icEl('div','
   // a song being made (also the change just started): its line in the bar until it is done, then the new version
   if(busy)muFollow(jobs[0].id,msg,x=>{msg.textContent=muJobLine(x);if(x.state==='done'||x.state==='error')setTimeout(showMusik,x.state==='error'?4000:0)});
   if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>w.draw()).observe(w.cv);return box}
-// Eigene Datei hochladen: only with the tick for the rights; the file goes as it is, the model computer reads it in
+// Eigene Datei hochladen: only with the tick for the rights; the file goes as it is, the music endpoint reads it in
 function muUpload(ed){const c=icEl('div','mu-new mu-up');c.hidden=true;if(!ed.on)return c;
   const f=document.createElement('input');f.type='file';f.accept='audio/*,.mp3,.wav,.flac,.m4a,.ogg';f.id='mufile';f.setAttribute('aria-label',t('Musikdatei','Music file'));
   const tl=icEl('label','mu-rights');const tk=document.createElement('input');tk.type='checkbox';tk.id='murechte';

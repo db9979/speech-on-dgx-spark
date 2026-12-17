@@ -4,12 +4,13 @@ with the own language model on the panel computer, and Weg B: local changes inst
 Optional part (`sudo ./install.sh --entwickeln` on the panel computer), admin switch Funktionen → Entwickeln auf dem Pi
 (chat.entwickeln, off). Four roles, never mixed:
 
-    spark-dev (a person in the terminal)  OpenCode (pinned in werkstatt.py, one source) in its own clone KLON, never
+    spark-dev (a person in the terminal)  OpenCode (pinned here, OPENCODE_VERSION) in its own clone KLON, never
                /opt/speech-spark/src; changes are commits on the branch ZWEIG. No access to the Spark's state, vault or
-               keys (another user, ProtectHome for the services); network only to the LLM-Tor (nftables, install.sh).
-               Its own key for the LLM-Tor (SCHLUESSEL, mode 0600): the Tor puts every request with it last (stage
-               "hinten", never aged up) and lets at most common.ENTWICKLER_PLAETZE run at once; speech always goes first.
-    panel user  tor_daten(): what OpenCode needs to reach the LLM-Tor; schluessel_setzen(): the key's SHA-256 into
+               keys (another user, ProtectHome for the services); network only to the panel's own port on this computer
+               (nftables, install.sh). Its own key (SCHLUESSEL, mode 0600) for the panel's OpenAI-compatible door
+               (llmapi.py, Sprachmodell per API): the panel puts every request with it last (stage "hinten") and lets
+               at most ENTWICKLER_PLAETZE run at once; speech always goes first.
+    panel user  tor_daten(): what OpenCode needs to reach that door; schluessel_setzen(): the key's SHA-256 into
                the config (entwickeln.schluessel_sha256; the key itself never leaves spark-dev's file).
     root       update.sh and `speech-spark lokal einspielen|zurueck|verwerfen|status`: vorbereiten() takes the branch
                as a bundle made by spark-dev (root never reads the clone), puts the commits on the installed version
@@ -49,19 +50,33 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import PREFIX, STATE, load_config, read_json, write_json  # noqa: E402
-import werkstatt  # noqa: E402
+
+# OpenCode, pinned (the one source; install.sh --entwickeln and systemupdates.py read it here)
+OPENCODE_VERSION = "1.19.5"                   # published 2026-10-28; a newer one only by a commit with its hash
+OPENCODE_SHA512 = {   # npm "integrity" of opencode-linux-<arch>@OPENCODE_VERSION (install.sh checks the download)
+    "arm64": "u2HFRI6v1nNMVKiV34An8XrGBxJeZ+RCg2tYu3SqlGODKqKsr5RoEbaX1tnsfGb+rETh9AJVX9kS8dSZXPufsA==",
+    "x64": "i1qh7VooLGML9xX6ud93y0JA8j/1aPeDYRKjsmYXrJX1TjIWHgBBMkEbEJPZthpWbsJg//XfBgR6Kb7+NPaJiQ==",
+}
+TESTNAME = re.compile(r"^[A-Za-z0-9_.]{1,160}$")
+TEST_S = 900                                  # seconds per test module (install.sh's limit for a whole run)
+STUFE_HEADER = "x-spark-stufe"                # common.STAGE_HEADER: "0" puts every request of OpenCode last
+# OpenCode's rights: anything not allowed here is refused or asked
+LESEN = {"*": "deny", "git log*": "allow", "git show*": "allow", "git diff*": "allow", "git grep*": "allow",
+         "git status*": "allow", "rg *": "allow", "grep *": "allow", "ls*": "allow", "cd *": "allow"}
+TESTEN = {"python selftest.py *": "allow", "python3 selftest.py *": "allow"}
 
 USER = "spark-dev"
 HOME = os.environ.get("SPEECH_SPARK_DEV_HOME", "/home/spark-dev")
 KLON = os.path.join(HOME, "speech-on-dgx-spark")
 ZWEIG = "lokal"
-SCHLUESSEL = os.path.join(HOME, ".config", "spark", "tor-key")      # spark-dev's own key for the LLM-Tor (0600)
-TOR_PEM = os.path.join(HOME, ".config", "spark", "tor.pem")         # the model computer's pinned certificate (public)
+SCHLUESSEL = os.path.join(HOME, ".config", "spark", "tor-key")      # spark-dev's own key for the panel's /v1 (0600)
+ENTWICKLER_PLAETZE = 1                                              # OpenCode requests at once (llmapi.py)
+KONTEXT = 65536                                                     # the context OpenCode plans with
 OC_CONFIG = os.path.join(HOME, ".config", "opencode", "opencode.json")
 OC_REGELN = os.path.join(HOME, ".config", "opencode", "AGENTS.md")   # OpenCode's global rules (made from REGELN_PI)
-OPENCODE_DIR = os.path.join(PREFIX, "opencode")                      # install.sh --entwickeln; version from werkstatt.py
+OPENCODE_DIR = os.path.join(PREFIX, "opencode")                      # install.sh --entwickeln; OPENCODE_VERSION
 OPENCODE = os.path.join(OPENCODE_DIR, "bin", "opencode")
-QUELLE = werkstatt.QUELLE                                            # the installer's clone (root's)
+QUELLE = os.path.join(PREFIX, "src")                                 # the installer's clone (root's)
 STAND = os.path.join(PREFIX, "lokal.json")                           # root's own: what runs, what ran before
 ANZEIGE = os.path.join(STATE, "entwickeln.json")                     # the panel's copy (counts and fixed words)
 WUNSCH = os.path.join(STATE, "update-lokal")                         # the panel's wish (update.sh reads it as the service user)
@@ -82,7 +97,6 @@ ANZAHL_MAX = 60          # local commits at most
 DATEIEN_MAX = 300        # changed files at most
 BUNDLE_MAX = 200 * 1024**2
 JOBS = 2                 # test modules at once (the panel keeps the other cores)
-TEST_S = 900             # seconds per test module
 GRENZE_S = 3600          # the whole quick test
 ROT_MAX = 20             # red test names kept
 KURZ = re.compile(r"^[0-9a-f]{40}$")
@@ -159,7 +173,7 @@ def pfade_pruefen(raw):
 def module_waehlen(dateien, app, tools):
     """The quick test's modules: those of the changed files (vorpush.tests_for), the guard tests (vorpush.WAECHTER,
     the one list) and the smoke test, never the slow browser test of every page (vorpush.SLOW). Without
-    tools/vorpush.py (a copy with app/ only) the plain rule of the Werkstatt (werkstatt.module_zu)."""
+    tools/vorpush.py (a copy with app/ only) the plain rule (module_zu)."""
     tests = os.path.join(app, "tests")
     have = {f[:-3] for f in os.listdir(tests) if f.startswith("test_") and f.endswith(".py")}
     vp = os.path.join(tools, "vorpush.py")
@@ -170,27 +184,63 @@ def module_waehlen(dateien, app, tools):
         spec.loader.exec_module(mod)
         eigene, waechter, langsam = mod.tests_for(dateien, tests), mod.WAECHTER, mod.SLOW
     else:
-        eigene, waechter, langsam = werkstatt.module_zu(dateien, app), (), ()
+        eigene, waechter, langsam = module_zu(dateien, app), (), ()
     out = (set(eigene) | set(waechter) | {"test_rauchtest"}) & have
     return sorted(out - set(langsam))
+
+
+def module_zu(dateien, app):
+    """The test modules of changed files: tests/test_<name>.py for app/…/<name>.py, and every changed test module."""
+    out = []
+    for d in dateien:
+        name = os.path.splitext(os.path.basename(d))[0]
+        kandidat = name if name.startswith("test_") else "test_" + name
+        if os.path.isfile(os.path.join(app, "tests", kandidat + ".py")) and kandidat not in out:
+            out.append(kandidat)
+    return out
+
+
+def module_testen(app, python, module):
+    """The named test modules, each like vorpush.py: selftest.py discover -p test_x.py (with its second try)."""
+    gruen, rot = 0, []
+    for m in module:
+        if not TESTNAME.match(m) or not os.path.isfile(os.path.join(app, "tests", m + ".py")):
+            continue
+        env = {"PATH": os.path.dirname(python) + ":/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": os.environ.get("HOME", "/tmp"),
+               "SPEECH_SPARK_NO_BROWSER": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+        try:
+            p = subprocess.run([python, "-W", "ignore", "selftest.py", "discover", "-s", "tests", "-p", m + ".py"],
+                               cwd=app, env=env, capture_output=True, timeout=TEST_S)
+            ok = p.returncode == 0
+        except subprocess.TimeoutExpired:
+            ok = False
+        if ok:
+            gruen += 1
+        else:
+            rot.append(m)
+    return {"gruen": gruen, "rot": len(rot), "wackelig": 0, "rot_namen": rot, "wackelig_namen": []}
 
 
 def rechte():
     """OpenCode's permissions for the person on the Pi: files in the clone yes, every command only after asking,
     never the web, other folders, sub-agents or skills."""
-    r = werkstatt.rechte("reparatur")
-    r.update({"edit": "allow", "bash": "ask", "external_directory": "deny", "doom_loop": "ask"})
-    return r
+    return {"edit": "allow", "bash": "ask", "read": "allow", "glob": "allow", "grep": "allow", "list": "allow",
+            "todowrite": "allow", "webfetch": "deny", "websearch": "deny", "task": "deny", "skill": "deny",
+            "external_directory": "deny", "doom_loop": "ask"}
 
 
 def opencode_config(url, kontext):
-    """OpenCode's configuration for spark-dev: the Werkstatt's (provider, model, no updates, no sharing, no plugins:
-    one source) with the own key from SCHLUESSEL, the repository's rules and the permissions above."""
-    c = werkstatt.opencode_config("reparatur", url, kontext)
-    c["provider"]["spark"]["options"]["apiKey"] = "{file:" + SCHLUESSEL.replace(HOME, "~", 1) + "}"
-    c["instructions"] = list(REGELN_DATEIEN)
-    c["permission"] = rechte()
-    return c
+    """OpenCode's configuration for spark-dev: only the assistant's language model behind the panel's own door, with
+    the own key from SCHLUESSEL, the repository's rules, the permissions above; no updates, sharing or plugins."""
+    return {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share": "disabled", "snapshot": False,
+            "plugin": [], "mcp": {}, "lsp": False, "formatter": False, "instructions": list(REGELN_DATEIEN),
+            "provider": {"spark": {"npm": "@ai-sdk/openai-compatible", "name": "Spark",
+                                   "options": {"baseURL": url, "apiKey": "{file:" + SCHLUESSEL.replace(HOME, "~", 1) + "}",
+                                               "headers": {STUFE_HEADER: "0"}},
+                                   "models": {"llm": {"name": "Spark", "tool_call": True,
+                                                      "limit": {"context": int(kontext), "output": 8192}}}}},
+            "enabled_providers": ["spark"], "model": "spark/llm", "small_model": "spark/llm",
+            "permission": rechte()}
 
 
 def regeln_text():
@@ -198,19 +248,18 @@ def regeln_text():
 
 
 def opencode_umgebung(alt, python=""):
-    """OpenCode's environment for spark-dev (spark-opencode): the Werkstatt's switches (no update, no model list
-    from the internet, no sharing, no project config, no default plugins: one source) with the own config, the
-    pinned certificate of the model computer, the terminal of the caller and the test environment's python first."""
+    """OpenCode's environment for spark-dev (spark-opencode): no update, no model list from the internet, no sharing,
+    no project config, no default plugins, the own config, the terminal of the caller and the test environment's
+    python first."""
     pfad = (os.path.dirname(python) + ":" if python else "") + "/usr/local/bin:/usr/bin:/bin"
-    env = werkstatt.opencode_env(HOME, OC_CONFIG, "", pfad)
-    env.pop("SPARK_LLM_KEY", None)
-    for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
-        env.pop(k, None)
+    env = {"HOME": HOME, "PATH": pfad, "LANG": "C.UTF-8", "OPENCODE_CONFIG": OC_CONFIG,
+           "OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_LSP_DOWNLOAD": "1",
+           "OPENCODE_DISABLE_SHARE": "1", "OPENCODE_DISABLE_PROJECT_CONFIG": "1", "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
+           "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1", "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS": "1", "DO_NOT_TRACK": "1",
+           "PYTHONDONTWRITEBYTECODE": "1"}
     for k in ("TERM", "COLORTERM", "LANG", "LC_ALL"):
         if alt.get(k):
             env[k] = alt[k]
-    if os.path.isfile(TOR_PEM):
-        env["NODE_EXTRA_CA_CERTS"] = TOR_PEM
     return env
 
 
@@ -223,26 +272,11 @@ def schluessel_hash(key):
 
 
 def tor_daten(cfg=None):
-    """As the panel user: where OpenCode finds the LLM-Tor (this computer, or the model computer through its door
-    with the pinned certificate), and the model's context."""
-    import common
-    import modelle
+    """As the panel user: where OpenCode finds the panel's own OpenAI-compatible door (this computer, panel.port)."""
     cfg = load_config() if cfg is None else cfg
-    port = (cfg.get("llm") or {}).get("port", 31006)
-    port = port if isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535 else 31006
-    kontext = 65536
-    mid = werkstatt.jetzt_modell(cfg)
-    if mid:
-        try:
-            kontext = int(modelle.eintrag(mid)["kontext"])
-        except Exception:
-            pass
-    if common.model_local(cfg):
-        return {"url": f"http://127.0.0.1:{port}/v1", "pem": "", "kontext": kontext, "host": "127.0.0.1", "port": port}
-    host = common.model_host(cfg)
-    pem = str((cfg.get("models") or {}).get("cert") or "")
-    return {"url": f"https://{'[' + host + ']' if ':' in host else host}:{port}/v1", "pem": pem, "kontext": kontext,
-            "host": host, "port": port}
+    port = (cfg.get("panel") or {}).get("port", 31080)
+    port = port if isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= 65535 else 31080
+    return {"url": f"http://127.0.0.1:{port}/v1", "kontext": KONTEXT, "host": "127.0.0.1", "port": port}
 
 
 def stand_lesen(path=None):
@@ -271,7 +305,7 @@ def anzeige(stand, letzter, offen=None, now=None, commits=None):
     if isinstance(letzter, dict) and letzter.get("ergebnis") in ERGEBNISSE and letzter.get("art") in ARTEN:
         out["letzter"] = {"art": letzter["art"], "ergebnis": letzter["ergebnis"],
                           "t": int(letzter.get("t") or out["t"]),
-                          "rot": [n for n in letzter.get("rot") or [] if werkstatt.TESTNAME.match(str(n))][:ROT_MAX],
+                          "rot": [n for n in letzter.get("rot") or [] if TESTNAME.match(str(n))][:ROT_MAX],
                           "module": min(int(letzter.get("module") or 0), 999)}
     if isinstance(commits, list):
         out["commits"] = [c for c in (_commit_eintrag(x) for x in commits) if c][:COMMITS_MAX]
@@ -296,7 +330,7 @@ def anzeige_lesen(path=None):
     if isinstance(lz, dict) and lz.get("art") in ARTEN and lz.get("ergebnis") in ERGEBNISSE:
         out["letzter"] = {"art": lz["art"], "ergebnis": lz["ergebnis"],
                           "t": lz["t"] if isinstance(lz.get("t"), int) else 0,
-                          "rot": [n for n in lz.get("rot") or [] if isinstance(n, str) and werkstatt.TESTNAME.match(n)][:ROT_MAX],
+                          "rot": [n for n in lz.get("rot") or [] if isinstance(n, str) and TESTNAME.match(n)][:ROT_MAX],
                           "module": lz["module"] if isinstance(lz.get("module"), int) else 0}
     if isinstance(d.get("commits"), list):
         out["commits"] = [c for c in (_commit_eintrag(x) for x in d["commits"]) if c][:COMMITS_MAX]
@@ -352,7 +386,7 @@ def innen(ordner, python, dateien):
     _log(f"schnelltest {len(module)} module")
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=JOBS) as pool:
-        teile = list(pool.map(lambda m: werkstatt.module_testen(app, python, [m]), module))
+        teile = list(pool.map(lambda m: module_testen(app, python, [m]), module))
     rot = [n for t in teile for n in t["rot_namen"]]
     return {"module": len(module), "gruen": sum(t["gruen"] for t in teile), "rot": len(rot), "rot_namen": rot[:ROT_MAX]}
 
@@ -1039,7 +1073,7 @@ def status_text(d, opencode=None, klon=None):
     if "offen" in d:
         z.append(f"entwickeln: im klon noch nicht eingespielt {d['offen']}")
     if opencode is not None:
-        z.append(f"entwickeln: opencode {'da' if opencode else 'fehlt'} {werkstatt.OPENCODE_VERSION}")
+        z.append(f"entwickeln: opencode {'da' if opencode else 'fehlt'} {OPENCODE_VERSION}")
     if klon is not None:
         z.append(f"entwickeln: klon {'da' if klon else 'fehlt'}")
     lz = d.get("letzter")
@@ -1049,7 +1083,7 @@ def status_text(d, opencode=None, klon=None):
 
 
 # ---------------------------------------------------------------- package 3: the page and its terminal
-# Zustand → Werkstatt → Entwickeln shows the local commits with their titles (data from spark-dev, shown as text on
+# Zustand → Entwickeln shows the local commits with their titles (data from spark-dev, shown as text on
 # the admin page only; Live, the journal and the hints never carry one) and opens a terminal as spark-dev in the
 # browser (switch Funktionen → Entwickeln auf dem Pi → Terminal im Browser, chat.entwickeln_terminal, off). The panel
 # never becomes spark-dev itself: it starts root's fixed program TERM_WRAPPER without arguments (one sudoers line),
@@ -1502,17 +1536,13 @@ def cli(args, log=print):
             return 0
         if cmd == "einrichten":            # as spark-dev: OpenCode's config and rules from the panel user's tor-daten
             t = json.loads(sys.stdin.read(200_000))
-            url, kontext, pem = str(t["url"]), int(t["kontext"]), str(t.get("pem") or "")
+            url, kontext = str(t["url"]), int(t["kontext"])
             if not re.fullmatch(r"https?://[A-Za-z0-9.:\[\]-]{1,260}/v1", url) or not 1024 <= kontext <= 10 ** 7:
                 raise ValueError
             os.makedirs(os.path.dirname(OC_CONFIG), mode=0o700, exist_ok=True)
             write_json(OC_CONFIG, opencode_config(url, kontext), indent=1, mode=0o600)
             with open(OC_REGELN, "w", encoding="utf-8") as f:
                 f.write(regeln_text())
-            if pem.startswith("-----BEGIN CERTIFICATE-----"):
-                os.makedirs(os.path.dirname(TOR_PEM), mode=0o700, exist_ok=True)
-                with open(TOR_PEM, "w", encoding="utf-8") as f:
-                    f.write(pem)
             log("entwickeln: eingerichtet")
             return 0
     except Fehler as e:

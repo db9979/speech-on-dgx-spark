@@ -27,7 +27,6 @@ import dungeon_dingbild as dingbild
 import dungeon_kampf as kampf
 import dungeon_personen as personen
 import dungeon_runen as runen
-import dungeon_stimmen as stimmen
 import dungeon_tiefe
 import guard
 from common import write_json
@@ -584,8 +583,6 @@ async def katalog(teil: str, request: Request):
     if teil == "personen" and not dungeon_tiefe.admin_an(personen.KEY):
         raise HTTPException(404, "personen aus")
     out = await asyncio.to_thread(view, teil, _lang(request), request.query_params.get("welt", "")[:40])
-    if teil == "personen":                 # whether the voices from a description run (Dominik 2026-10-27 „stimme klang bei alles gleich“)
-        out["stimme_design"] = await dungeon.design_up()
     return dungeon.json_out(request, out)
 
 
@@ -609,33 +606,6 @@ async def katalog_change(teil: str, request: Request):
     out = await asyncio.to_thread(view, teil, _lang(request), request.query_params.get("welt", "")[:40])
     out["hinweis"] = hint
     return out
-
-
-@router.post("/api/admin/dungeon/personen/probe", dependencies=[Depends(auth)])
-async def personen_probe(request: Request):
-    """{"stimme": {alter, geschlecht, klang, wesen, tempo}, "lang"}: the fixed sentence in the voice the admin chose for a
-    person of the catalog (dungeon_stimmen's fixed words; without VoiceDesign the rules' fixed NPC voice), as WAV."""
-    guard.limit(request, "dungeonprobe", admin=True)
-    if not dungeon_tiefe.admin_an(personen.KEY):
-        raise HTTPException(404, "personen aus")
-    b = await json_body(request, 2000)
-    try:
-        t = stimmen.clean(b.get("stimme"))
-        if not t:
-            raise ValueError("stimme")
-        r = await asyncio.to_thread(dungeon.rules)
-        v = dungeon.voices(r)
-        await dungeon.design_up()          # a fresh look at the speech output, never a stale „not running“
-        wav, ersatz = await dungeon.probe("", "en" if b.get("lang") == "en" else "de", stimmen.describe(t),
-                                          v["npc_w"] if t["geschlecht"] == "weiblich" else v["npc"])
-    except ValueError:
-        print("dungeon: personen | probe | abgelehnt", flush=True)
-        raise HTTPException(400, "stimme")
-    except (RuntimeError, asyncio.TimeoutError) as e:
-        print(f"dungeon: stimmprobe | fehler | klang | {str(e)[:20] or type(e).__name__}", flush=True)
-        raise HTTPException(503, "Die Sprachausgabe ist gerade belegt.")
-    print("dungeon: personen | probe", flush=True)
-    return dungeon._probe_out(wav, ersatz)
 
 
 @router.post("/api/admin/dungeon/katalog/{teil}/bild", dependencies=[Depends(auth)])

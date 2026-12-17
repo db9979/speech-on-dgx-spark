@@ -5,7 +5,7 @@
 // Dominik 2026-10-24 „die regel seite sollte für den admin hier sein“, „unübersichtlich“: the sections on the left,
 // the chosen one on the right; a part of the catalog as a list with picture, values and the balance mark, the
 // detail below it. Without a profile (admin only) the same page opens as a card from Funktionen.
-const DMR={teil:'geschichten',k:{},sel:'',q:'',f:'alle',m:'alle',gw:'alle',edit:null,err:'',neu:{},busy:'',v:1,welt:{},st:null};
+const DMR={teil:'geschichten',k:{},sel:'',q:'',f:'alle',m:'alle',gw:'alle',edit:null,err:'',neu:{},busy:'',v:1,welt:{}};
 const DMRKAT=['gegenstaende','gegner','klassen','voelker','hintergruende','welten','toene','zustaende','tabellen',
   'runen','runenwoerter','effekte','ortsarten','raeume','fallen','raetsel','begegnungen','stillstand','zahlen'];
 const DMRTRENN=new Set(['runen','ortsarten','zahlen']);   // a line in the menu before these (Dominik 2026-10-28 „fehlt sonst noch etwas unter den regeln?“)
@@ -45,7 +45,7 @@ function dmRulesDraw(d,err){const c=$('dmadmcard');if(!c)return;DMP.d=d;const S=
 function dmRTeil(d,err){const k=DMR.teil,N=dmRNamen(),h=`<h3 class="sec">${esc(N[k])}</h3>`,E=err?`<div class="err dm-adm-err">${err}</div>`:'';
   if(k==='geschichten')return DMP.g?dmPlanForm(d):dmPlans(d)+E;
   if(dmRKats().includes(k))return dmKat(k);
-  if(k==='stimmen')return h+`<div class="fh">${esc(t('Drei feste Stimmen, alle verschieden: der Erzähler, NPCs (Männer) und NPCs (Frauen). Sie sprechen, wenn keine beschriebene Stimme (VoiceDesign) da ist; wörtliche Rede in der Erzählung spricht immer die Figur, nie der Erzähler.','Three fixed voices, all different: the narrator, NPCs (men) and NPCs (women). They speak when no described voice (VoiceDesign) is there; quoted speech in the narration is always spoken by the character, never by the narrator.'))}</div>
+  if(k==='stimmen')return h+`<div class="fh">${esc(t('Drei feste Stimmen, alle verschieden: der Erzähler, NPCs (Männer) und NPCs (Frauen). Es sind Namen, die der Sprachausgabe-Endpunkt nennt (Einstellungen → Endpunkte); wörtliche Rede in der Erzählung spricht immer die Figur, nie der Erzähler.','Three fixed voices, all different: the narrator, NPCs (men) and NPCs (women). They are names the speech output endpoint names (Settings → Endpoints); quoted speech in the narration is always spoken by the character, never by the narrator.'))}</div>
     <div class="dm-two">${[['erzaehler',t('Stimme des Erzählers','Narrator voice')],['npc',t('NPCs (Männer)','NPCs (men)')],['npc_w',t('NPCs (Frauen)','NPCs (women)')]].map(([v,nm])=>{const cur=((d.eigene||{}).stimmen||{})[v]||'',grund=((d.standard||{}).stimmen||{})[v]||'';
       return `<div><label>${esc(nm)}</label><select class="dmadm-voice" data-k="${v}"><option value="">${esc(grund?t('Voreinstellung','Preset')+' ('+grund+')':t('Standardstimme','Default voice'))}</option>${[...new Set([cur,...(DMA.voices||[])].filter(Boolean))].map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('')}</select></div>`}).join('')}</div>
     ${E}<div class="row"><button type="button" class="b p" data-dmadm="save">${esc(t('Speichern','Save'))}</button></div>`;
@@ -126,13 +126,11 @@ function dmRSelLadder(K,x){if(!K.seltenheiten)return '';
   return `<div class="dm-rsleiter"><div class="fh">${esc(t('Die Seltenheit wird beim Fund gewürfelt (W100 nach einer festen Tabelle je Stufe, Truhen und Bosse würfeln höher) und gibt den Rahmen:','The rarity is rolled when it is found (d100 by a fixed table per level, chests and bosses roll higher) and gives the frame:'))}</div>
     ${K.seltenheiten.map(s=>`<div class="dm-rsl"><i class="dm-rth ${DMSEL[s.id]||''}"></i><b>${esc(s.name)}</b><small>${esc(t(`+${s.bonus} · Preis ×${s.preis}${s.stufe>1?` · ab Stufe ${s.stufe}`:s.stufe?'':' · nie'}`,`+${s.bonus} · price ×${s.preis}${s.stufe>1?` · from level ${s.stufe}`:s.stufe?'':' · never'}`))}</small></div>`).join('')}</div>`}
 // a person's voice (Dominik 2026-10-27 „stimmen verändern, die genutzt werden wenn diese etwas sagen“): five fixed
-// lists, „▶ Probe“ before saving, „Nach dem Namen“ gives the voice back to the name; only the panel's fixed words
-// VoiceDesign not running (Dominik 2026-10-27 „stimme klang bei alles gleich“): every person speaks in the fixed voice, said with the way to switch it on
-function dmDesignAus(){return `<div class="fh dm-designaus">${esc(t('Stimmen aus Beschreibung laufen gerade nicht: jede Person spricht in der festen Stimme. Einschalten (Admin): ','Voices from a description are not running right now: every person speaks in the fixed voice. Switch on (admin): '))}<a href="#" class="wayl" data-way="Einstellungen → Sprachausgabe → „VoiceDesign zusätzlich bereitstellen“">${esc(t('Einstellungen → Sprachausgabe → „VoiceDesign zusätzlich bereitstellen“','Settings → Speech output → "Also serve VoiceDesign"'))}</a>.</div>`}
-function dmRStimme(K,x,e){const cur=(DMR.st&&DMR.st.id===String(x.id))?DMR.st.t:(e.stimme_jetzt||{});
-  return `<div class="dm-voice dm-rstimme"><label>${esc(t('🎙 Stimme, wenn die Person spricht','🎙 Voice when the person speaks'))}</label>${K.stimme_design===false?dmDesignAus():''}
+// lists (the gender picks the rules' NPC voice), „Nach dem Namen“ gives the voice back to the name; only the panel's fixed words
+function dmRStimme(K,x,e){const cur=e.stimme_jetzt||{};
+  return `<div class="dm-voice dm-rstimme"><label>${esc(t('🎙 Stimme, wenn die Person spricht','🎙 Voice when the person speaks'))}</label>
     <div class="dm-rstw">${(K.stimmwahl||[]).map(m=>`<select data-dmrst="${esc(m.k)}" aria-label="${esc(m.name)}">${m.werte.map(([v,w])=>`<option value="${esc(v)}"${v===cur[m.k]?' selected':''}>${esc(m.name+': '+w)}</option>`).join('')}</select>`).join('')}</div>
-    <div class="row"><button type="button" class="b" data-dmrstimme="probe">${esc('▶ '+t('Probe','Sample'))}</button><button type="button" class="b p" data-dmrstimme="setzen">${esc(t('Stimme speichern','Save voice'))}</button>${Object.keys(e.stimme||{}).length?`<button type="button" class="b" data-dmrstimme="name">${esc(t('Nach dem Namen','By the name'))}</button>`:''}</div></div>`}
+    <div class="row"><button type="button" class="b p" data-dmrstimme="setzen">${esc(t('Stimme speichern','Save voice'))}</button>${Object.keys(e.stimme||{}).length?`<button type="button" class="b" data-dmrstimme="name">${esc(t('Nach dem Namen','By the name'))}</button>`:''}</div></div>`}
 function dmRDet(teil){const K=DMR.k[teil],St=DMRSTAND(),x=K.zeilen.find(z=>String(z.id)===DMR.sel)||(DMR.edit&&DMR.edit.neu?{id:DMR.edit.e.id,name:t('Neue Person','New person')}:null);
   if(!x)return `<div class="ic-empty">${esc(t('Tippe links einen Eintrag an.','Tap an entry on the left.'))}</div>`;
   const e=K.eintraege[String(x.id)]||{},li=L==='en'?1:0,tx=v=>Array.isArray(v)?v[li]||v[0]:v||'';
@@ -184,11 +182,7 @@ document.body.addEventListener('click',async e=>{const c=e.target.closest('#dmad
     await dmRDo(teil,was,String(x.id));return}
   const vb=e.target.closest('[data-dmrstimme]');if(vb){const id=DMR.sel,was=vb.dataset.dmrstimme,st={};
     c.querySelectorAll('[data-dmrst]').forEach(s=>{st[s.dataset.dmrst]=s.value});
-    if(was==='probe'){DMR.st={id,t:st};try{const r=await api('/api/admin/dungeon/personen/probe',xjson('POST',{stimme:st,lang:dmLang()}));
-        if(!r.ok){sayToast(t('Die Sprachausgabe ist gerade belegt.','The speech output is busy right now.'));return}
-        if(r.headers.get('X-Stimme')==='fest')sayToast(t('Stimmen aus Beschreibung laufen gerade nicht, die Probe kommt in der festen Stimme.','Voices from a description are not running right now, the sample uses the fixed voice.'));
-        const A=DMA.p;if(A.el)A.el.pause();if(A.url)URL.revokeObjectURL(A.url);A.url=URL.createObjectURL(await r.blob());A.el=new Audio(A.url);await A.el.play()}catch(err){}return}
-    DMR.st=null;await dmRDo(teil,'stimme',id,{id,stimme:was==='name'?{}:st});return}
+    await dmRDo(teil,'stimme',id,{id,stimme:was==='name'?{}:st});return}
   const pb=e.target.closest('[data-dmrbild]');if(pb){const id=pb.dataset.id,was=pb.dataset.dmrbild;if(DMR.busy)return;
     if(was==='malen'){DMR.busy=id;dmRDraw()}
     const {r,d}=await apiTry('/api/admin/dungeon/katalog/'+teil+'/bild',xjson('POST',{id,was,welt:DMR.welt[teil]||(DMR.k[teil]||{}).welt||''}));DMR.busy='';

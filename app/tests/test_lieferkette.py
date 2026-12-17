@@ -59,7 +59,8 @@ class Signature(unittest.TestCase):
 
 
 class ApiKey(unittest.TestCase):
-    """N16: an empty api.key leaves the speech APIs open only to this machine, not to the network."""
+    """N16: the stand-in speech services on this device (Parakeet, Pi-Stimme) answer only this machine itself, with
+    or without any key: nobody in the network reaches them."""
 
     def _app(self):
         from common import api_key_dependency
@@ -71,45 +72,22 @@ class ApiKey(unittest.TestCase):
             return {"ok": True}
         return app
 
-    def test_empty_key_only_for_this_machine(self):
-        from common import api_key_ok
+    def test_only_this_machine(self):
+        from common import inside
         from fastapi.testclient import TestClient
         app = self._app()
-        self._set_key("")
-        try:
-            self.assertEqual(TestClient(app, client=("127.0.0.1", 5000)).get("/v1/x").status_code, 200)
-            self.assertEqual(TestClient(app, client=("::1", 5000)).get("/v1/x").status_code, 200)
-            self.assertEqual(TestClient(app, client=("192.168.1.20", 5000)).get("/v1/x").status_code, 401)
-            self.assertTrue(api_key_ok({"client": ("127.0.0.1", 1), "headers": []}))
-            self.assertFalse(api_key_ok({"client": ("10.0.0.2", 1), "headers": []}))
-            self.assertFalse(api_key_ok({"headers": []}))
-            self._set_key("sk-test")
-            far = TestClient(app, client=("192.168.1.20", 5000))
-            self.assertEqual(far.get("/v1/x").status_code, 401)
-            self.assertEqual(far.get("/v1/x", headers={"Authorization": "Bearer sk-test"}).status_code, 200)
-            self.assertEqual(TestClient(app, client=("127.0.0.1", 5000)).get("/v1/x").status_code, 401)
-            self.assertTrue(api_key_ok({"client": ("10.0.0.2", 1), "headers": [(b"authorization", b"Bearer sk-test")]}))
-        finally:
-            self._set_key(self._before)
+        self.assertEqual(TestClient(app, client=("127.0.0.1", 5000)).get("/v1/x").status_code, 200)
+        self.assertEqual(TestClient(app, client=("::1", 5000)).get("/v1/x").status_code, 200)
+        far = TestClient(app, client=("192.168.1.20", 5000))
+        self.assertEqual(far.get("/v1/x").status_code, 401)
+        self.assertEqual(far.get("/v1/x", headers={"Authorization": "Bearer sk-test"}).status_code, 401)
 
-    def _set_key(self, key):
-        import json
-        path = os.environ["SPEECH_SPARK_CONFIG"]
-        with open(path) as f:
-            c = json.load(f)
-        if not hasattr(self, "_before"):
-            self._before = c["api"].get("key", "")
-        c["api"]["key"] = key
-        with open(path, "w") as f:
-            json.dump(c, f)
+        class Req:
+            def __init__(self, host):
+                self.client = type("C", (), {"host": host})()
+        self.assertTrue(inside(Req("127.0.0.1")))
+        self.assertFalse(inside(Req("10.0.0.2")))
 
-    def test_install_gives_old_network_configs_a_key(self):
-        path = os.path.join(ROOT, "install.sh")
-        if not os.path.exists(path):
-            self.skipTest("install.sh is not part of this copy")
-        sh = read(path)
-        self.assertIn("""if [ -z "$(cfgq -r '.api.key // ""')" ]""", sh)
-        self.assertIn("""jqi --arg k "sk-$(head -c 24 /dev/urandom""", sh)
 
 
 class Ffmpeg(unittest.TestCase):
@@ -138,7 +116,7 @@ class AsrLimits(unittest.TestCase):
         src = read(APP, "asr_proxy.py")
         body = src[src.index("async def transcriptions("):src.index("async def local_transcription(")]
         self.assertLess(body.index("await gate.enter("), body.index("await read_upload(upload)"))
-        self.assertIn("gate.leave(ticket)\n        raise HTTPException(415, bad)", body)
+        self.assertLess(body.index("raise HTTPException(415, bad)"), body.index("finally:\n        gate.leave(ticket)"))
 
     def test_parakeet_one_at_a_time(self):
         import parakeet

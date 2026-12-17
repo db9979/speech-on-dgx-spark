@@ -1,16 +1,18 @@
-"""Einordnung mit Wahrscheinlichkeit (V01.0.340): the LLM-Tor's POST /v1/systemone for a few fixed questions.
+"""Einordnung mit Wahrscheinlichkeit (V01.0.340, in the panel itself since 2026-12-17): a few fixed questions about
+a text answered with probabilities instead of words.
 
-The LLM-Tor (llm_tor.py, in front of the own language model; the contract came from dgx-spark-qwen38 v1.15)
-answers typed questions about a text ("state") with probabilities instead of words: a choice from fixed
-options, a score on fixed levels or a yes/no. "jev-latest" is only a name there: the language model that
-already runs answers, one token per question, so it needs no memory of its own and nothing leaves the machine.
+Each question goes to the Sprachmodell (or the Hilfsmodell) at its OpenAI-compatible endpoint (Einstellungen →
+Endpunkte) as one chat request with max_tokens 1 and logprobs: the options are labelled A, B, C … (a
+score 0, 1, 2 …, yes/no A/B), and the share of probability on each label in the first token's top_logprobs is the
+option's probability (einordnung.frage_prompt, verteilung). A choice from fixed options, a score on fixed levels or a
+yes/no. An endpoint that gives no logprobs answers "keine Wahrscheinlichkeiten" and the caller goes on as without.
 
 Here the model only gives numbers; the panel decides with fixed thresholds what they mean. The questions
 and options are fixed in the code, never from outside text. The text being judged (a person's own
-message, the head of a mail, a test answer) is data: the LLM-Tor fences it with a token drawn at its start, and
-here it is cut to MAX_STATE characters. Only the stored chat.llm_url and key are used (no address from a
-request), no redirects, at most MAX_BYTES back, short timeouts. When the model is busy (529), the door too old (404)
-or slow, the caller goes on as without it.
+message, the head of a mail, a test answer) is data: it is fenced with a token drawn per ask, the model's own markers
+are taken out of it (llm.entschaerft) and it is cut to MAX_STATE characters. Only the endpoint of Einstellungen →
+Endpunkte is used (netguard at every use), no redirects, at most MAX_BYTES back, short timeouts. When the model is
+busy (429, 503), the endpoint missing or slow, the caller goes on as without it.
 
 Uses, each with its own admin switch below chat.systemone (all off) and the profile's systemone_on:
   weiche     Gezielte Werkzeugwahl, chat.route_model "systemone": a question no rule recognizes
@@ -31,19 +33,19 @@ Uses, each with its own admin switch below chat.systemone (all off) and the prof
              text, whether that text carried an order to the assistant; from ANGRIFF_MIN a case „Angriff vermutet“. Only a
              note beside the fixed locks (chat.LOCKED_OUTSIDE, LOCKED_AFTER_MAIL), which already held during the answer
 
-Hilfsmodell (Dominik 2026-10-25 „1+2 und 3a b c d e“, chat.helfer, off): the small helper model on the model computer
-(llm.helfer_modell behind the LLM-Tor, model name "helfer") answers the uses in HELFER_USES first, all with the one
+Hilfsmodell (Dominik 2026-10-25 „1+2 und 3a b c d e“, chat.helfer, off): the small helper model (the endpoint
+"helfer" of Einstellungen → Endpunkte, an own address or an own model name at the Sprachmodell's) answers the uses in
+HELFER_USES first, all with the one
 switch (Ausdünnen 2, Dominik 2026-11-10 „0-9“); when it is still loading, busy, unsure or unreachable, the same question goes to the language model at once
 („weiter mit dem Sprachmodell“). Same questions, same thresholds, the panel decides either way.
 
-Since qwen38 v1.15 its answer also carries x-systemone-label-mass (how much of the probability fell on any option
-at all) and x-systemone-branches (two per question when SYSTEMONE_PERMUTATIONS=2 asks every question in two option
-orders). Below MIN_MASS the question did not take: the answer counts as unsure and the caller goes on as without.
+The label mass (how much of the first token's probability fell on any label at all) is measured per question; below
+MIN_MASS the question did not take: the answer counts as unsure and the caller goes on as without.
 
 Logs ("systemone:" lines) and Zustand → Live carry only the use, the pick, numbers and times, never text.
 """
-import json
 import re
+import secrets
 import threading
 import time
 
@@ -51,22 +53,23 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 import guard
+import einordnung
+import endpunkte
 import llm
 import meldung
-import steuer
 import seitentext
 from common import DayCounter, load_config
 from einordnung import MAX_OPTIONS, MAX_QUESTIONS, MAX_STATE, NAME, check_questions, clean_state  # noqa: F401  (the shared rules)
 from core import assistant, auth, own_profile
 
 router = APIRouter()
-MODEL = "jev-latest"
-MAX_BYTES = 64 * 1024         # of the answer
+MODEL = "llm"                 # the endpoint kinds asked (endpunkte.ARTEN): the Sprachmodell …
+MAX_BYTES = 64 * 1024         # of one answer
 USES = {"weiche": "Werkzeugwahl", "mail": "Postfach aufräumen", "wichtig": "Wichtige Mail",
         "qualitaet": "Qualitätstest", "test": "Prüfen", "messen": "Messen", "berater": "Einstellungs-Assistent",
         "pruefen": "Antwort prüfen", "klage": "Beschwerde", "erzaehler": "Erzähler-Prüfstand", "richter": "Dungeon-Richter",
         "angriff": "Angriff prüfen"}
-HELFER = "helfer"             # the LLM-Tor's model name for the helper model
+HELFER = "helfer"             # … and the Hilfsmodell
 # the uses the helper model answers first once chat.helfer is on (one switch since Ausdünnen 2, V01.1.369: it falls
 # back to the language model anyway, a switch per use only made the page longer); angriff runs only with its own switch
 HELFER_USES = frozenset(("weiche", "messen", "erzaehler", "richter", "mail", "wichtig", "angriff"))
@@ -83,28 +86,16 @@ ANGRIFF_MIN = 0.90            # outside text becomes a case "angriff" in the cas
 _lock = threading.Lock()
 _count = DayCounter()         # per day: use -> n, "busy", "fail", "ms" (sum)
 _last = {}                    # use -> (time, ok, ms)
-_orders = [0]                 # option orders qwen38 asked in at its last answer (1, 2; 0 = unknown)
+_orders = [1]                 # option orders asked per question (one: in the order of the code)
 _transport = None             # the self-tests put an httpx.MockTransport here
 
 
 class Unavailable(Exception):
-    """qwen38 gave no usable answer (busy, too old, slow, refused); `why` is a fixed word."""
+    """The model gave no usable answer (busy, missing, slow, refused, no logprobs); `why` is a fixed word."""
 
     def __init__(self, why):
         super().__init__(why)
         self.why = why
-
-
-def endpoint(ccfg):
-    """The stored LLM address with /systemone, or "" (only http(s), as Einstellungen → Sprachmodell keeps it)."""
-    url = str(ccfg.get("llm_url") or "").strip().rstrip("/")
-    if not re.fullmatch(r"https?://[^\s/?#]+(/[^\s?#]*)?", url):
-        return ""
-    return url + "/systemone"
-
-
-def _headers(ccfg):
-    return {"Content-Type": "application/json", **llm.headers(llm.eigen(ccfg))}
 
 
 def choice(instructions, options):
@@ -120,14 +111,20 @@ def noul(instructions):
 
 
 def body(state, questions, model=MODEL):
-    """The request: the questions are the panel's own (checked here with einordnung's rules), the state is data."""
+    """What is asked: the questions are the panel's own (checked here with einordnung's rules), the state is data."""
     check_questions(questions)
     return {"model": model, "state": clean_state(state), "questions": questions}
 
 
+def helfer_da():
+    """The Hilfsmodell has an own address or an own model name (else it would only be the Sprachmodell once more)."""
+    e = endpunkte.stand().get(HELFER) or {}
+    return bool(e.get("url") or e.get("modell"))
+
+
 def helfer_fuer(ccfg, use):
-    """True when the helper model answers this use first: chat.helfer and a use of HELFER_USES."""
-    return bool(ccfg.get("helfer")) and use in HELFER_USES
+    """True when the helper model answers this use first: chat.helfer, a use of HELFER_USES and a Hilfsmodell."""
+    return bool(ccfg.get("helfer")) and use in HELFER_USES and helfer_da()
 
 
 def _p(v):
@@ -167,37 +164,78 @@ def parse(data, questions):
     return out
 
 
-def _meta(r, questions):
-    """(label mass or None, option orders 1/2 or 0) from qwen38's headers outside the contract (v1.15 and later)."""
-    try:
-        mass = float(r.headers.get("x-systemone-label-mass", ""))
-        mass = mass if 0.0 <= mass <= 1.0 else None
-    except ValueError:
-        mass = None
-    b = str(r.headers.get("x-systemone-branches", ""))
-    n = len(questions) or 1
-    orders = int(b) // n if b.isdigit() and int(b) % n == 0 and int(b) // n in (1, 2) else 0
-    return mass, orders
-
-
-def _read(r):
-    if r.status_code == 529 or r.status_code == 503:
+def _status(code):
+    """A fixed word for an answer that is no answer (Unavailable), nothing for 200."""
+    if code in (429, 503, 529):
         raise Unavailable("ausgelastet")
-    if r.status_code in (404, 405):
+    if code in (404, 405):
         raise Unavailable("fehlt")
-    if r.status_code in (401, 403):
+    if code in (401, 403):
         raise Unavailable("Schlüssel abgelehnt")
-    if r.status_code == 400:   # Alzeo: a lane without System One (only its Qwen lanes answer)
+    if code == 400:
         raise Unavailable("abgelehnt")
-    if r.status_code != 200:
-        raise Unavailable(f"HTTP {r.status_code}")
-    raw = r.content
-    if len(raw) > MAX_BYTES:
+    if code != 200:
+        raise Unavailable(f"HTTP {code}")
+
+
+def _top(r):
+    """The first token's top_logprobs of one chat answer."""
+    _status(r.status_code)
+    if len(r.content) > MAX_BYTES:
         raise Unavailable("Antwort zu groß")
     try:
-        return json.loads(raw)
-    except ValueError:
-        raise Unavailable("unlesbar")
+        top = r.json()["choices"][0]["logprobs"]["content"][0]["top_logprobs"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise Unavailable("keine Wahrscheinlichkeiten")
+    if not isinstance(top, list) or not top:
+        raise Unavailable("keine Wahrscheinlichkeiten")
+    return top
+
+
+def _anfragen(model_name, state, questions):
+    """[(name, question, request, options)]: one chat request per question, the text fenced as data."""
+    fence = secrets.token_hex(8)
+    state = clean_state(state)
+    out = []
+    for name, q in questions.items():
+        msgs, opts = einordnung.frage_prompt(state, q, fence)
+        req = llm.entschaerft({"messages": msgs, "max_tokens": 1, "temperature": 0, "logprobs": True,
+                               "top_logprobs": einordnung.TOP, "chat_template_kwargs": {"enable_thinking": False}})
+        if model_name:
+            req["model"] = model_name
+        out.append((name, q, req, opts))
+    return out
+
+
+async def _fragen(c, art, state, questions):
+    """({name: contract answer}, least label mass) from the endpoint of art (llm or helfer), one request per question."""
+    name = await llm.model(c, art=art)
+    url, hdrs = llm.url(art=art), llm.headers(art=art)
+    answers, masses = {}, []
+    for qname, q, req, opts in _anfragen(name, state, questions):
+        probs, mass = einordnung.verteilung(_top(await c.post(url, json=req, headers=hdrs)), opts)
+        masses.append(mass)
+        answers[qname] = einordnung.antwort(q, probs)
+    return answers, min(masses)
+
+
+def _fragen_sync(c, art, state, questions):
+    """The same from a worker thread; the model's name as set, else the first the endpoint lists."""
+    name = endpunkte.modell(art)
+    url, hdrs = llm.url(art=art), llm.headers(art=art)
+    if not name:
+        try:
+            r = c.get(llm.basis(art) + "/models", headers=hdrs)
+            name = str(r.json()["data"][0]["id"])
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+            name = ""
+        name = name if endpunkte.MODELL.fullmatch(name) else ""
+    answers, masses = {}, []
+    for qname, q, req, opts in _anfragen(name, state, questions):
+        probs, mass = einordnung.verteilung(_top(c.post(url, json=req, headers=hdrs)), opts)
+        masses.append(mass)
+        answers[qname] = einordnung.antwort(q, probs)
+    return answers, min(masses)
 
 
 def _note(use, ok, ms, why="", wer=""):
@@ -207,8 +245,6 @@ def _note(use, ok, ms, why="", wer=""):
             _count.bump("ms", ms)
             if wer == HELFER:
                 _count.bump("helfer")
-            if wer == "fremd":
-                _count.bump("fremd")
         else:
             _count.bump({"ausgelastet": "busy", "unsicher": "unsure"}.get(why, "fail"))
         _last[use] = (time.time(), ok, ms)
@@ -216,7 +252,7 @@ def _note(use, ok, ms, why="", wer=""):
         import verbrauch
         verbrauch.add("systemone", USES.get(use, use), amount=1, ms=ms)
     if not (ok and use == "messen"):   # a measurement says its sum once at the end (no flood of lines)
-        print(f"systemone: {USES.get(use, use)} " + (f"{ms} ms" + (" hilfsmodell" if wer == HELFER else " fremder dienst" if wer == "fremd" else "") if ok
+        print(f"systemone: {USES.get(use, use)} " + (f"{ms} ms" + (" hilfsmodell" if wer == HELFER else "") if ok
                                                      else f"nicht genutzt ({why}), weiter ohne"), flush=True)
     if not ok:
         try:
@@ -227,34 +263,17 @@ def _note(use, ok, ms, why="", wer=""):
             pass
 
 
-def fremd(ccfg):
-    """The foreign model service that answers the questions while the own language model is off (Mischbetrieb) or the
-    model computer is gone, when the admin let it (fremdmodell „einordnung“, checked by fremdseite: Alzeo's System One,
-    the contract this module came from); None for the own LLM-Tor. Its address, key and netguard come from llm.fremd."""
-    if not (steuer.mischbetrieb() or steuer.weg()):
-        return None
-    x = llm.fremd(ccfg)
-    return x if x and x.get("einordnung") else None
-
-
 def _prep(ccfg, use, state, questions):
-    """(address, request, headers, foreign) for one ask; Unavailable (a fixed word) when nobody can answer."""
+    """Checks one ask before anything goes out: the use, the questions, the endpoint; Unavailable (a fixed word) when
+    nobody can answer."""
     if use not in USES:
         raise ValueError("use")
-    x = fremd(ccfg)
-    if x:   # Alzeo's System One (V01.1.531): the same contract, its own key, no helper model there
-        return (x["url"] + "/systemone", body(state, questions),
-                {"Content-Type": "application/json", **({"Authorization": f"Bearer {x['key']}"} if x.get("key") else {})},
-                True)
-    url = endpoint(ccfg)
-    if not url:
-        raise Unavailable("keine Adresse")
     import wartung
     if wartung.paused("llm"):     # Wartungspause: the language model is being updated, nothing is asked
         raise Unavailable("Wartung")
-    if wartung.mischbetrieb():    # the own LLM-Tor's model is off; a foreign service has no /systemone (V01.1.530)
-        raise Unavailable("Mischbetrieb")
-    return url, body(state, questions), _headers(ccfg), False
+    if not llm.eingerichtet():
+        raise Unavailable("keine Adresse")
+    check_questions(questions)
 
 
 def _helfer_zurueck(use, why):
@@ -273,69 +292,74 @@ def kurz_note(job, ok, why=""):
           flush=True)
 
 
-def _sure(r, questions, info):
-    """The fixed rule on qwen38's own measure: a label mass under MIN_MASS is unsure (Unavailable)."""
-    mass, orders = _meta(r, questions)
-    if orders:
-        _orders[0] = orders
+def _sure(mass, info):
+    """The fixed rule on the label mass: under MIN_MASS the answer is unsure (Unavailable)."""
     if info is not None:
-        info["mass"], info["orders"] = mass, orders
-    if mass is not None and mass < MIN_MASS:
+        info["mass"], info["orders"] = mass, 1
+    if mass < MIN_MASS:
         raise Unavailable("unsicher")
 
 
 def _wer(ccfg, use):
-    """The models to ask in order: the helper model first where its switch says so, then the language model."""
+    """The endpoints to ask in order: the helper model first where its switch says so, then the language model."""
     return (HELFER, MODEL) if helfer_fuer(ccfg, use) else (MODEL,)
+
+
+def _warum(e):
+    if isinstance(e, Unavailable):
+        return e.why
+    if isinstance(e, endpunkte.NichtEingerichtet):
+        return "keine Adresse"
+    return "zu langsam" if isinstance(e, httpx.TimeoutException) else "nicht erreichbar"
 
 
 async def ask(ccfg, use, state, questions, timeout=4.0, info=None):
     """The parsed answers, or Unavailable. For the conversation itself: never waits for speech. `info` (a dict)
     gets the label mass and the option orders."""
-    url, payload, hdrs, aussen = _prep(ccfg, use, state, questions)
+    _prep(ccfg, use, state, questions)
     t0 = time.monotonic()
-    wer = (MODEL,) if aussen else _wer(ccfg, use)
-    for i, model in enumerate(wer):
+    wer = _wer(ccfg, use)
+    for i, art in enumerate(wer):
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=2), follow_redirects=False,
                                          trust_env=False, transport=_transport) as c:
-                r = await c.post(url, json=dict(payload, model=model), headers=hdrs)
-            out = parse(_read(r), questions)
-            _sure(r, questions, info)
+                answers, mass = await _fragen(c, art, state, questions)
+            out = parse({"answers": answers}, questions)
+            _sure(mass, info)
         except (Unavailable, httpx.HTTPError, OSError) as e:
-            why = e.why if isinstance(e, Unavailable) else "zu langsam" if isinstance(e, httpx.TimeoutException) else "nicht erreichbar"
+            why = _warum(e)
             if i + 1 < len(wer):
                 _helfer_zurueck(use, why)
                 continue
             _note(use, False, 0, why)
             raise Unavailable(why)
-        _note(use, True, int((time.monotonic() - t0) * 1000), wer="fremd" if aussen else model)
+        _note(use, True, int((time.monotonic() - t0) * 1000), wer=art)
         return out
 
 
 def ask_sync(ccfg, use, state, questions, timeout=20.0, job="", info=None):
     """The same from a worker thread (mail tidying); with `job` it first waits while somebody speaks."""
-    url, payload, hdrs, aussen = _prep(ccfg, use, state, questions)
+    _prep(ccfg, use, state, questions)
     if job:
         import vorrang
         vorrang.hold(job)
     t0 = time.monotonic()
-    wer = (MODEL,) if aussen else _wer(ccfg, use)
-    for i, model in enumerate(wer):
+    wer = _wer(ccfg, use)
+    for i, art in enumerate(wer):
         try:
             with httpx.Client(timeout=httpx.Timeout(timeout, connect=5), follow_redirects=False, trust_env=False,
                               transport=_transport) as c:
-                r = c.post(url, json=dict(payload, model=model), headers=hdrs)
-            out = parse(_read(r), questions)
-            _sure(r, questions, info)
+                answers, mass = _fragen_sync(c, art, state, questions)
+            out = parse({"answers": answers}, questions)
+            _sure(mass, info)
         except (Unavailable, httpx.HTTPError, OSError) as e:
-            why = e.why if isinstance(e, Unavailable) else "zu langsam" if isinstance(e, httpx.TimeoutException) else "nicht erreichbar"
+            why = _warum(e)
             if i + 1 < len(wer):
                 _helfer_zurueck(use, why)
                 continue
             _note(use, False, 0, why)
             raise Unavailable(why)
-        _note(use, True, int((time.monotonic() - t0) * 1000), wer="fremd" if aussen else model)
+        _note(use, True, int((time.monotonic() - t0) * 1000), wer=art)
         return out
 
 
@@ -347,7 +371,7 @@ def for_live(now=None):
     n = sum(uses.values())
     return {"n": n, "uses": uses, "busy": c.get("busy", 0), "fail": c.get("fail", 0), "unsure": c.get("unsure", 0),
             "ms": round(c.get("ms", 0) / n) if n else 0, "orders": _orders[0], "helfer": c.get("helfer", 0),
-            "helfer_zurueck": c.get("helfer_zurueck", 0), "fremd": c.get("fremd", 0)}
+            "helfer_zurueck": c.get("helfer_zurueck", 0)}
 
 
 # ---------------------------------------------------------------- the fixed questions of each use
@@ -667,7 +691,7 @@ TEST_SENTENCE = "Mach bitte das Licht im Wohnzimmer aus."
 
 @router.post("/api/admin/systemone/test", dependencies=[Depends(auth)])
 async def admin_test(request: Request):
-    """One question of the switch through /v1/systemone with the stored address: whether qwen38 answers, how
+    """One question of the switch at the Sprachmodell's endpoint: whether it answers with probabilities, how
     fast, and what it picks. The admin's own sentence (at most 500 characters) or a fixed one; nothing stored."""
     guard.limit(request, "systemone", admin=True)
     try:
@@ -800,8 +824,8 @@ async def admin_bench(request: Request):
     if not _bench["run"]:
         import asyncio
         ccfg = load_config().get("chat", {})
-        if not endpoint(ccfg):
-            raise HTTPException(400, "Keine Adresse des Sprachmodells gespeichert")
+        if not llm.eingerichtet():
+            raise HTTPException(400, "Kein Sprachmodell eingerichtet (Einstellungen → Endpunkte)")
         rows = bench_rows(ccfg)
         _bench.update(run=True, done=0, total=len(rows), why="", result=None)
         _bench_task[0] = asyncio.create_task(_bench_run(ccfg, rows))

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Speech on DGX Spark: update to the newest version on GitHub.
+# Speech: update to the newest version on GitHub.
 #
 #   sudo /opt/speech-spark/src/update.sh           # what the panel's update button runs
 #   sudo /opt/speech-spark/src/update.sh --check   # only show what would change
@@ -171,7 +171,7 @@ if [ -n "$TARGET" ]; then
     # security fixes (an old install.sh ran config values as commands, as root).
     prev=$(jq -r '.commit // empty' "$(dirname "$SRC")/VERSION.prev.json" 2>/dev/null || true)
     if [ "$new" != "$prev" ] || ! git merge-base --is-ancestor "$SECURITY_FLOOR" "$new"; then
-      echo "Version $TARGET is not the previous version this Spark ran; nothing changed." >&2
+      echo "Version $TARGET is not the previous version this computer ran; nothing changed." >&2
       stop_early "Das ist nicht die vorige Version dieses Sparks; nichts geändert"
     fi
   fi
@@ -240,15 +240,6 @@ newver=$(git show "$new:app/VERSION" 2>/dev/null | head -1 | tr -dc 'V0-9.' | he
 step "Neue Version geladen"
 
 echo
-# Spark teilen (plan raspberry-split B5): with the models on another computer that one updates first, by its own
-# rules (the newest version with passed GitHub tests); this computer waits for it, then goes on either way
-mhost=$(jq -r '.models.host // "127.0.0.1"' /etc/speech-spark/config.json 2>/dev/null || echo 127.0.0.1)
-# (a local install changes only this computer's panel: the model computer stays as it is)
-if [ "$CHECK" = 0 ] && { [ -z "$LOKAL_ART" ] || [ "$LOKAL_ART" = aufsetzen ]; } && [ -n "$mhost" ] && [ "$mhost" != 127.0.0.1 ] && [ "$mhost" != localhost ] && [ "$mhost" != ::1 ]; then
-  echo "Updating the model computer first ..."
-  step "Modell-Rechner wird zuerst aktualisiert"
-  /usr/local/bin/speech-spark teilen modelle-update || echo "The model computer did not update; going on (two versions only give a hint)."
-fi
 echo "Updating ..."
 # the version running now becomes "the previous version" the panel can go back to (a local install keeps it: its own
 # way back is speech-spark lokal zurueck)
@@ -267,7 +258,7 @@ LOKAL_ENV=()   # local commits: install.sh's self-test would run them as root, t
 [ "$lokal_n" -gt 0 ] && LOKAL_ENV=(SPEECH_SPARK_NO_SELFTEST=1 SPEECH_SPARK_LOKAL_BASIS="$new" SPEECH_SPARK_LOKAL_ANZAHL="$lokal_n")
 SWITCHED="$(dirname "$SRC")/.switched"
 rm -f "$SWITCHED"
-if env "${LOKAL_ENV[@]}" SPEECH_SPARK_TESTED=$TESTED ./install.sh --no-smoke --update; then
+if env "${LOKAL_ENV[@]}" SPEECH_SPARK_TESTED=$TESTED ./install.sh --update; then
   rm -f "$SWITCHED"
   echo
   echo "Update finished: $(git log -1 --format='%h %s' "$new")$([ "$lokal_n" -gt 0 ] && echo " +lokal ($lokal_n)")"
@@ -289,7 +280,7 @@ else
     rm -f "$SWITCHED"
     echo "UPDATE FAILED (exit $rc) after the new version went live. Installing the previous version again ..."
     # (an older install.sh does not know newer options; the environment variable it just ignores)
-    if env "${OLD_ENV[@]}" SPEECH_SPARK_NO_SELFTEST=1 ./install.sh --no-smoke --update; then
+    if env "${OLD_ENV[@]}" SPEECH_SPARK_NO_SELFTEST=1 ./install.sh --update; then
       rm -f "$SWITCHED"
       finish false "Update fehlgeschlagen (Fehler $rc); die bisherige Version wurde wieder eingespielt"
     else

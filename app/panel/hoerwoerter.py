@@ -12,7 +12,7 @@ Shared speakers and the phone (esp32.transcribe) get only the profile names and 
 Assistant, never contacts. Guests get nothing.
 
 The names are read in the background (Home Assistant over netguard.HOME, at most every REFRESH seconds) and kept in
-memory only, never written to disk or into a log (the log line has counts only). The ASR runs on tars in the LAN.
+memory only, never written to disk or into a log (the log line has counts only). The ASR is the Spracherkennung endpoint in the home network.
 """
 import asyncio
 import re

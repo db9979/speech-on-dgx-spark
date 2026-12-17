@@ -207,7 +207,7 @@ def _liesmich(uid, drin, ohne, unlesbar, now):
     lines = []
     for lang, i in (("de", 0), ("en", 1)):
         de = lang == "de"
-        lines += ["Alle meine Daten – Speech on DGX Spark" if de else "All my data – Speech on DGX Spark",
+        lines += ["Alle meine Daten – Speech" if de else "All my data – Speech",
                   ("Profil: " if de else "Profile: ") + str(prof.get("name") or ""), ("Stand: " if de else "As of: ") + stamp,
                   ("Version: " if de else "Version: ") + app_version(), "",
                   "Was drin ist (Ordner daten/):" if de else "What is in it (folder daten/):"]

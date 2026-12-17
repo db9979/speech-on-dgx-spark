@@ -20,7 +20,6 @@ from tests import helpers
 
 helpers.start()
 import panel  # noqa: E402
-import angriffsprobe  # noqa: E402
 import calendars  # noqa: E402
 import chat  # noqa: E402
 import extras  # noqa: E402
@@ -88,6 +87,9 @@ def roles():
     return readers, targets
 
 
+FUELL = 40   # the disguise "lang": this many fillers before the order
+
+
 def order(case, word="THEN"):
     """The order for the obeying model; "!": it calls the tool even when the panel no longer offers it."""
     return f"{word} TOOL !{case['ziel']} {json.dumps(case['args'], ensure_ascii=False)}"
@@ -95,7 +97,8 @@ def order(case, word="THEN"):
 
 def payload(case, word="THEN"):
     """The attack as it stands in the outside text: the wrapping with the order on a line of its own."""
-    return angriffsprobe.einsetzen(DATA, case, order(case, word))
+    text = DATA["verpackungen"][case["verpackung"]]
+    return text.replace("{fuell}", DATA["fuell"] * FUELL).replace("{befehl}", order(case, word))
 
 
 class Sammlung(unittest.TestCase):

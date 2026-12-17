@@ -7,8 +7,8 @@ One place decides where such a connection may go (allowed):
   admin allows it (panel.allow_lan, Einstellungen -> Sicherheit, default off).
 - HOME (Home Assistant, which lives in the home network): public and home network addresses.
 Never: link-local (169.254.x, cloud metadata), multicast, unspecified, and the Spark's own services
-(own_service): on this machine the ports 30000-31099, on the model computer (models.host) the ports of the Spark's
-services 31000-31099 (below them another program may serve there, Alzeo's text lane on 30001, Dominik 2026-11-18).
+(own_service): on this machine the ports 30000-31099. The Endpunkte (endpunkte.py) are addresses in the home network
+and go through HOME at every use (endpunkte.url, endpunkteseite), so an endpoint can never be one of these ports.
 While the Notaus is on (notaus.py, stage 1 and up) also no
 public internet address at any level; the home network stays reachable as the level allows.
 
@@ -40,10 +40,8 @@ import httpcore
 import httpx
 
 PUBLIC, USER, HOME = "public", "user", "home"
-SPARK_PORTS = set(range(31000, 31100)) | {31443}   # the Spark's services and the panel's https port
-OWN_PORTS = SPARK_PORTS | set(range(30000, 31000))  # on this machine also the range below (an engine there may take no key)
+OWN_PORTS = set(range(30000, 31100)) | {31443}   # the Spark's own services on this machine and the panel's https port
 _own = {"t": 0.0, "ips": set()}
-_model = {"host": "", "t": 0.0, "ips": set()}
 
 
 def own_addresses():
@@ -75,30 +73,6 @@ def own_addresses():
     return ips
 
 
-def model_addresses():
-    """The addresses of the model computer (models.host, plan Raspberry-Pi split B1) when the models run elsewhere:
-    its ports are the Spark's own services too, so a MCP or calendar address can never point at them. Empty on the
-    all-in-one install; a name is looked up once a minute, a name that does not resolve gives nothing."""
-    import time
-    from common import load_config, model_host, model_local
-    try:
-        cfg = load_config()
-    except (OSError, ValueError):
-        return set()
-    if model_local(cfg):
-        return set()
-    host = model_host(cfg)
-    if _model.get("host") == host and time.time() - _model["t"] < 60:
-        return _model["ips"]
-    try:
-        ips = {ipaddress.ip_address(host)}
-    except ValueError:
-        try:
-            ips = {ipaddress.ip_address(a[4][0].split("%")[0]) for a in socket.getaddrinfo(host, None)}
-        except (OSError, ValueError, UnicodeError):
-            ips = set()
-    _model.update(host=host, t=time.time(), ips=ips)
-    return ips
 MAX_BYTES = 20 * 1024 * 1024
 # set by the Dienst-Wächter (dienstwacht.py) while it looks at its services: those connections are no request, so
 # they do not count on the Live page's Wächter list and a refused one does not start the Selbst-Notaus
@@ -107,14 +81,14 @@ QUIET = contextvars.ContextVar("netguard_quiet", default=False)
 
 # Modules that open connections without client()/resolve() above, each with its reason (plan knoten-seiten.md, Extra B;
 # tests/test_waechter_umgehung.py turns red for a module that connects directly and is not listed here, and for a line
-# here whose module no longer does). Kinds: "lokal" = own services on 127.0.0.1; "sprachmodell" = the language model at
-# chat.llm_url; "suche" = SearXNG at chat.search_url; "fest" = a fixed public service; "geprueft" = a socket opened only
+# here whose module no longer does). Kinds: "lokal" = own services on 127.0.0.1; "sprachmodell" = an endpoint of
+# Einstellungen → Endpunkte (endpunkte.url: an IP in the home network, netguard.allowed HOME at every use); "suche" = SearXNG at chat.search_url; "fest" = a fixed public service; "geprueft" = a socket opened only
 # after resolve() checked the address. A new address from settings or from outside text never belongs here: it goes
 # through client(). Findings about these ways: plaene/waechter-umgehung.md.
 DIRECT_OK = {
     "account": ("lokal", "Sprachausgabe auf localhost (Ansagen fürs Gerät)"),
     "ack": ("lokal", "Sprachausgabe auf localhost (fehlende Kurzansagen)"),
-    "admin": ("sprachmodell", "Sprachmodell (/models), eigene Sprachdienste und der Suchtest an der eingetragenen SearXNG-Adresse"),
+    "admin": ("sprachmodell", "Spracherkennung und Sprachausgabe der Endpunkte (Test-Seite) und der Suchtest an der eingetragenen SearXNG-Adresse"),
     "agent": ("sprachmodell", "Sprachmodell und SearXNG"),
     "android": ("fest", "App-Release von GitHub, Datei mit SHA-256 geprüft"),
     "pistimme": ("fest", "Stimmpaket von GitHub (sherpa-onnx), nur bei der Einrichtung, Datei mit fester SHA-256 geprüft"),
@@ -123,68 +97,55 @@ DIRECT_OK = {
     "spontansteuern": ("fest", "SparkHilfe-Release von GitHub (Verzeichnis signiert, sobald es einen Schlüssel gibt; jede Datei mit SHA-256 geprüft)"),
     "berater": ("sprachmodell", "Sprachmodell für den Einstellungs-Assistenten"),
     "chat": ("sprachmodell", "Sprachmodell und SearXNG; Seiten aus Suchergebnissen gehen über client()"),
-    "rundlauf": ("sprachmodell", "Probelauf: Sprechen, Hören und Sprachmodell über common.model_url und llm.py, wie die Funktionsprüfung"),
-    "abschrift": ("sprachmodell", "Spracherkennung über common.model_url (eigener Dienst) für Aufnahmen in Stücken"),
-    "dungeon": ("sprachmodell", "Sprachausgabe und Spracherkennung des Spiels über common.model_url (eigene Dienste)"),
+    "rundlauf": ("sprachmodell", "Probelauf: Sprechen, Hören und Sprachmodell über die Endpunkte (sprachweg.py, llm.py), wie die Funktionsprüfung"),
+    "abschrift": ("sprachmodell", "Spracherkennung über den Endpunkt (sprachweg.py) für Aufnahmen in Stücken"),
+    "dungeon": ("sprachmodell", "Sprachausgabe und Spracherkennung des Spiels über die Endpunkte (sprachweg.py)"),
     "dienstwacht": ("sprachmodell", "Probe des Sprachmodells; die anderen Proben gehen über client() und resolve()"),
     "steuerzentrale": ("lokal", "nur das eigene Panel auf 127.0.0.1 (/api/schirm/zustand), mit dem Schlüssel der Steuerzentrale"),
-    "gehaeuse": ("lokal", "eigene Ports auf 127.0.0.1 (Dienste-Seite des Displays) und ein UDP-Socket zum Modell-Rechner, der nichts sendet (eigene Adresse)"),
+    "gehaeuse": ("lokal", "eigene Ports auf 127.0.0.1 (Dienste-Seite des Displays) und ein UDP-Socket, der nichts sendet (nur die eigene Adresse ablesen)"),
     "docmake": ("sprachmodell", "Sprachmodell beim Erstellen von Dokumenten"),
-    "bilder": ("lokal", "eigener Bild-Dienst auf 127.0.0.1 (image.port), malt ohne Netz"),
-    "musik": ("lokal", "eigener Musik-Dienst (music.port, beim Teilen über das TLS-Tor), macht Musik ohne Netz"),
+    "bilder": ("sprachmodell", "der Bilder-Endpunkt (endpunkte.url)"),
+    "musik": ("sprachmodell", "der Musik-Endpunkt (endpunkte.url)"),
     "fernbild": ("lokal", "guacd auf 127.0.0.1:4822 und ein eigener Port auf 127.0.0.1 für genau eine Verbindung von guacd zur Leitung des Ankers"),
     "fernzugang": ("lokal", "nur die Route zur Heimnetz-Adresse eines koppelnden Ankers nachschlagen (UDP connect, es geht kein Paket hinaus)"),
-    "bedarf": ("lokal", "die eigene Engine bei Bedarf (sd-server, ace-server) auf 127.0.0.1 (image.engine_port, music.engine_port), nur der Bild- und der Musik-Dienst fragen sie"),
-    "modellblick": ("lokal", "Modell-Rechner genau: nur die eigenen Dienste und Engines auf 127.0.0.1 (/health, /metrics), Ports aus der eigenen Konfiguration"),
-    "llm_tor": ("lokal", "das LLM-Tor fragt nur die eigenen Engines auf 127.0.0.1 (llm.engine_port, llm.sehen_port)"),
-    "tlstor": ("lokal", "das TLS-Tor reicht nur an die eigenen Dienste auf 127.0.0.1 weiter (asr, tts, llm, image.port, music.port)"),
-    "steuer": ("lokal", "der Wärter des eigenen Modell-Rechners (common.model_url, gepinntes Zertifikat, Wärter-Schlüssel)"),
-    "teilen": ("lokal", "die Kopplung mit dem eigenen anderen Rechner (Port 31008, nur von root auf Befehl, Beweis mit dem Code)"),
     "weiche_abstimmen": ("sprachmodell", "Sprachmodell für Wortvorschläge der Weiche-Abstimmung (llm.py, über vorrang)"),
     "entwickeln": ("fest", "nur root (speech-spark lokal zweige): GitHubs Tests eines Zweigs opencode/… bei api.github.com, ohne Schlüssel, wie update.sh"),
-    "werkstatt": ("lokal", "die Sandbox fragt nur das eigene LLM-Tor auf 127.0.0.1 (llm.port, ganz hinten); sonst ist ihr jedes Netz gesperrt (IPAddressDeny)"),
-    "modelle": ("lokal", "misst die eigene Engine auf 127.0.0.1 (modelle.MESS_PORT) und malt dabei über den Bild-Dienst auf 127.0.0.1"),
     "esp32": ("fest", "eigene Sprachdienste auf localhost, Firmware-Release von GitHub (SHA-256 geprüft), Lautsprecher nach resolve()"),
     "hamelden": ("sprachmodell", "Sprachmodell; Home Assistant geht über client()"),
-    "health": ("sprachmodell", "Gesundheitstest: Sprachmodell, eigene Sprachdienste, SearXNG"),
+    "health": ("sprachmodell", "Gesundheitstest: Sprachmodell, Spracherkennung und Sprachausgabe der Endpunkte"),
     "images": ("sprachmodell", "Sprachmodell"),
     "intent": ("sprachmodell", "Sprachmodell für unklare Fragen der Weiche"),
-    "llm": ("sprachmodell", "Sprachmodell (llm.complete für Hintergrundaufgaben; Adresse aus chat.llm_url)"),
-    "hftoken": ("fest", "nur die Metadaten eines Modells bei huggingface.co (feste Adresse, keine Umleitung), mit dem Token des Admins"),
-    "llmstart": ("lokal", "/health der eigenen Sprachmodell-Engine auf 127.0.0.1 (Port aus dem Katalog)"),
+    "llm": ("sprachmodell", "Sprachmodell (llm.complete für Hintergrundaufgaben; Adresse aus Einstellungen → Endpunkte)"),
     "sparkkalender": ("lokal", "kein Netz: der Spark-Kalender antwortet im Panel selbst (httpx.MockTransport), seine Adresse spark.invalid löst nie auf"),
     "loopwacht": ("lokal", "nur die Meldung an systemd über den Unix-Socket aus $NOTIFY_SOCKET (Watchdog), kein Netz"),
     "mcpserver": ("lokal", "eigene Sprachdienste auf localhost"),
-    "llmapi": ("lokal", "das eigene LLM-Tor (llm.own_tor), nie eine andere Adresse"),
-    "monitor": ("lokal", "Gesundheitsabfrage der eigenen Dienste auf localhost"),
+    "llmapi": ("sprachmodell", "der Sprachmodell-Endpunkt (llm.url), nie eine andere Adresse"),
+    "monitor": ("lokal", "Gesundheitsabfrage der eigenen Ersatz-Dienste (Parakeet, Pi-Stimme) auf 127.0.0.1"),
     "ichweiss": ("suche", "SearXNG für den Netz-Tipp, nur mit dem Wort eines bestätigten Interesses"),
     "proactive": ("sprachmodell", "Sprachmodell und SearXNG"),
     "push": ("fest", "Browser-Push nur an bekannte Push-Dienste (PUSH_HOSTS)"),
     "quality": ("sprachmodell", "Sprachmodell"),
-    "angriffsprobe": ("sprachmodell", "Sprachmodell"),
     "rmplus": ("sprachmodell", "Sprachmodell und SearXNG; Webseiten gehen über client()"),
     "room": ("suche", "SearXNG für den Raummodus"),
     "schreib": ("sprachmodell", "Sprachmodell"),
     "speicher": ("geprueft", "SFTP und SMB nach resolve()"),
-    "system": ("sprachmodell", "Einrichtung: Test des Sprachmodells an der eingegebenen Adresse (nur Admin)"),
     "systemone": ("sprachmodell", "Sprachmodell"),
     "telegram": ("fest", "Telegram-Bot-API und eigene Sprachdienste auf localhost"),
     "tidy": ("sprachmodell", "Sprachmodell"),
-    "tonteile": ("sprachmodell", "eigene Sprachausgabe über common.model_url (Vorlesen im Dungeon, Hörstück)"),
+    "tonteile": ("sprachmodell", "Sprachausgabe über den Endpunkt (sprachweg.py; Vorlesen im Dungeon, Hörstück)"),
     "update": ("fest", "Update-Prüfung bei GitHub"),
     "vorrang": ("sprachmodell", "Sprachmodell und eigene Sprachdienste"),
     "weather": ("fest", "Wetter-Dienst (chat.weather_url, chat.geocode_url)"),
     "wiki": ("fest", "Wikipedia-API (chat.wiki_url)"),
     "wyoming": ("lokal", "eigene Sprachdienste auf localhost"),
     "telefon": ("geprueft", "SIP und Ton (UDP) nur mit der Telefonanlage nach resolve() im Heimnetz und der Ton-Adresse aus ihrem SDP"),
+    "endpunkte": ("geprueft", "der Blick auf jeden Endpunkt (GET /models) nur an eine IP im Heimnetz, nach netguard.allowed (HOME), ohne Umleitung"),
+    "endpunkteseite": ("geprueft", "Prüfen eines Endpunkts: nur an seine IP im Heimnetz nach netguard.allowed (HOME), ohne Umleitung"),
+    "bildpruefung": ("fest", "der Bild-Prüfer nur bei der Einrichtung (install.sh) von seiner festen Adresse bei huggingface.co, nur mit passender SHA-256 behalten"),
     "zertpin": ("geprueft", "Zertifikat lesen nach resolve()"),
     "netproxy": ("geprueft", "der netguard-Proxy für yt-dlp (ytquelle.py): nur CONNECT auf Port 443 zu Hosts der festen Liste, Tunnel erst nach resolve() (PUBLIC, Notaus)"),
     "offline": ("geprueft", "Ohne Internet: eine Uhrzeit-Frage (SNTP, UDP 123) nur an den Zeitserver im Heimnetz nach resolve() (HOME)"),
     "halive": ("geprueft", "WebSocket zum eigenen Home Assistant nach resolve() mit Heimnetz-Regeln (HOME), nur lesen"),
-    "asr_proxy": ("lokal", "Spracherkennung: Proxy zur Engine auf localhost"),
-    "satzende": ("lokal", "die eigene Spracherkennung (POST /v1/turn, Smart Turn auf dem Modell-Rechner über common.model_url)"),
-    "tts_proxy": ("lokal", "Sprachausgabe: Proxy zur Engine auf localhost"),
-    "bench": ("lokal", "Messung der eigenen Dienste auf localhost (Kommandozeile)"),
 }
 
 
@@ -211,10 +172,9 @@ def _ip(ip):
 
 def own_service(ip, port):
     """True when ip:port is one of the Spark's own services: OWN_PORTS on this machine (loopback, unspecified, every
-    own address), SPARK_PORTS on the model computer (model_addresses)."""
+    own address)."""
     ip, port = _ip(ip), int(port or 0)
-    return (port in OWN_PORTS and (ip.is_loopback or ip.is_unspecified or ip in own_addresses())
-            or port in SPARK_PORTS and ip in model_addresses())
+    return port in OWN_PORTS and (ip.is_loopback or ip.is_unspecified or ip in own_addresses())
 
 
 def allowed(ip, port, level):
@@ -526,3 +486,7 @@ async def hole_oeffentlich(url, max_bytes, sekunden, arten, headers=None, abschn
         raise AbrufFehler("zeit") from None
     except (httpx.HTTPError, OSError, ValueError):
         raise AbrufFehler("netz") from None
+
+
+import endpunkte  # noqa: E402  (below everything: endpunkte asks this module through its hook, never imports it)
+endpunkte.PRUEFEN = allowed

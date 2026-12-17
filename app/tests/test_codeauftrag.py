@@ -215,7 +215,7 @@ class Chat(unittest.TestCase):
         self.assertEqual(len(karte), 1)
         blob = json.dumps(karte[0], ensure_ascii=False)
         self.assertIn("Das Modell schlägt nur vor. Einspielen entscheidest du.", blob)
-        self.assertIn("Zustand → Werkstatt → Entwickeln", blob)
+        self.assertIn("Zustand → Entwickeln", blob)
 
     def test_one_at_a_time_and_a_limit_per_hour(self):
         with open(entwickeln.AUFTRAEGE, "w") as f:

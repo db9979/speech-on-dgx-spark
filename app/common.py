@@ -1,26 +1,20 @@
-"""Shared helpers for the ASR and TTS services: config, model state, request stats."""
+"""Shared helpers for the panel and the stand-in speech services on this device: config, state, gates, request stats."""
 import asyncio
 import functools
-import hashlib
 import json
 import os
 import re
-import ssl
 import threading
 import time
 import traceback
-from collections import deque
 
 CONFIG_PATH = os.environ.get("SPEECH_SPARK_CONFIG", "/etc/speech-spark/config.json")
 # the state folder of this Spark (keys, shared state, marks): every module takes it from here (Richtlinie Teil 17);
 # what lies in it is listed once in panel/dateien.py
 STATE = os.environ.get("SPEECH_SPARK_STATE", "/var/lib/speech-spark/state")
 PREFIX = os.environ.get("SPEECH_SPARK_PREFIX", "/opt/speech-spark")
-# the TLS certificate of this machine (cert.pem, key.pem): the panel's https port and the TLS-Tor (tlstor.py)
+# the TLS certificate of this machine (cert.pem, key.pem): the panel's https port
 TLS_DIR = os.environ.get("SPEECH_SPARK_TLS", "/etc/speech-spark/tls")
-# the door's own certificate (Spark teilen, tlstor.py): apart from the panel's https certificate, which apps pin and
-# which moves with the panel (umziehen); the door's stays on the model computer and is only ever seen in the LAN
-TOR_CERT, TOR_KEY = os.path.join(TLS_DIR, "tor-cert.pem"), os.path.join(TLS_DIR, "tor-key.pem")
 
 
 DEFAULTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.default.json")
@@ -98,13 +92,6 @@ def edit_distance(a, b, limit):
             return limit + 1
         prev = cur
     return prev[-1]
-
-
-def klon_noetig(t):
-    """Whether the engine of the own designed voices (tts-klon, stimmdesign) runs: switched on and the main model is
-    not a Base model itself. A Base main model clones the designed voices on its own (tts_proxy.eigene_rolle), so a
-    second Base engine next to it would only hold memory (Dominik 2026-11-11: never a weaker model beside a better one)."""
-    return bool(t.get("klon_enabled")) and not str(t.get("model", "")).rstrip("/").endswith("-Base")
 
 
 def load_config(section=None):
@@ -238,7 +225,7 @@ class SpeechMark:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or scope.get("method") != "POST" or not scope.get("path", "").startswith(self.paths):
             return await self.app(scope, receive, send)
-        if signed_low(scope) or _kein_sprecher(scope):
+        if signed_low(scope):
             return await self.app(scope, receive, send)
         speech_mark()
 
@@ -297,14 +284,9 @@ def stage_key(create=False):
 
 
 def _stage(get, host):
-    """(stage, signed): the stage a request asks for and whether it came from this machine with the panel's key. A
-    Spark-Client (mandanten.py) never picks its stage: its priority class decides (unsigned)."""
+    """(stage, signed): the stage a request asks for and whether it came from this machine with the panel's key."""
     import hmac
     import ipaddress
-    client = _client_of(get("authorization", ""))
-    if client is not None:
-        import mandanten
-        return mandanten.stufe(client), False
     got = get(STAGE_HEADER, "")
     if got not in ("0", "2"):
         return STAGE_NORMAL, False
@@ -324,12 +306,6 @@ def stage_of(request):
     return _stage(request.headers.get, request.client.host if request.client else "")[0]
 
 
-def _kein_sprecher(scope):
-    """A Spark-Client (mandanten.py) outside the class "sprache": its requests never count as somebody speaking."""
-    c = _client_of(dict(scope.get("headers") or []).get(b"authorization", b""))
-    return c is not None and c.get("klasse") != "sprache"
-
-
 def signed_low(scope):
     """An ASGI request with the stage "hinten" and the panel's valid key from this machine (SpeechMark leaves it unmarked)."""
     heads = {}
@@ -338,13 +314,6 @@ def signed_low(scope):
     client = scope.get("client") or ("", 0)
     stage, signed = _stage(lambda k, d="": heads.get(k, d), client[0] if client else "")
     return stage == STAGE_LOW and signed
-
-
-# the kinds of request a gate names (PrioGate.bild, Zustand → Überblick → Modell-Rechner genau): fixed words only, the
-# panel has their names (modellgenau.ARTEN_NAMEN)
-ARTEN = ("gespraech", "programm", "entwickler", "sehen", "helfer", "systemone", "hoeren", "sprechen", "stimme_entwerfen",
-         "eigene_stimme")
-BILD_MAX = 32          # rows of requests a gate shows at most
 
 
 def _zahl(v):
@@ -370,7 +339,7 @@ class PrioGate:
         self.slots, self.age, self.lease, self.most, self.clock = max(1, int(slots)), age, lease, most, clock
         self.folge = folge
         self.running = {}       # ticket -> start
-        self.tickets = {}       # ticket id -> ticket of the running ones (stage, kind, tokens: bild)
+        self.tickets = {}       # ticket id -> ticket of the running ones
         self.waiting = []       # [stage, arrival, seq, future, ticket, fest, folge]
         self.seq = 0
         self.stats = {"waited": 0, "overtook": 0, "waited_max_ms": 0, "full": 0, "first_ahead": 0}
@@ -401,16 +370,13 @@ class PrioGate:
             self.tickets[best[4]["id"]] = best[4]
             best[3].set_result(True)
 
-    async def enter(self, stage=STAGE_NORMAL, fest=False, folge=False, art="", kunde=""):
+    async def enter(self, stage=STAGE_NORMAL, fest=False, folge=False):
         """Waits for a slot. Returns the ticket: {"id", "waited_ms", "overtook"}; pass it to leave(). fest: the stage
-        never rises while waiting (the LLM-Tor's developer key stays last, Entwickeln auf dem Pi). art: a fixed word
-        of ARTEN for Zustand → Überblick → Modell-Rechner genau (bild); kunde: the name an admin gave a Spark client
-        (never a profile); the caller may add "rein"/"raus" (tokens) to the ticket while it runs."""
+        never rises while waiting."""
         import asyncio
         self.seq += 1
         stage = stage if stage in (STAGE_LOW, STAGE_NORMAL, STAGE_HIGH) else STAGE_NORMAL
-        ticket = {"id": self.seq, "waited_ms": 0, "overtook": 0, "stufe": stage, "art": art if art in ARTEN else "",
-                  "folge": folge is True, "kunde": kunde[:40] if isinstance(kunde, str) else ""}
+        ticket = {"id": self.seq, "waited_ms": 0, "overtook": 0, "stufe": stage, "folge": folge is True}
         if not self.waiting and self._busy() < self.slots:
             self.running[ticket["id"]] = self.clock()
             self.tickets[ticket["id"]] = ticket
@@ -456,41 +422,19 @@ class PrioGate:
     def view(self):
         return dict(self.stats, running=self._busy(), waiting=len(self.waiting), slots=self.slots)
 
-    def bild(self, most=BILD_MAX):
-        """The requests in this gate without any content (Modell-Rechner genau): running first, then waiting, each
-        {"z": "laeuft"|"wartet", "stufe", "art", "s" seconds, "folge", "rein", "raus", "kunde"}; at most `most` rows."""
-        now, out = self.clock(), []
-        self._busy()
-        for i, t0 in sorted(self.running.items(), key=lambda x: x[1]):
-            t = self.tickets.get(i) or {}
-            out.append({"z": "laeuft", "stufe": t.get("stufe", STAGE_NORMAL), "art": t.get("art", ""),
-                        "s": round(max(0.0, now - t0), 1), "folge": bool(t.get("folge")),
-                        "rein": _zahl(t.get("rein")), "raus": _zahl(t.get("raus")), "kunde": t.get("kunde", "")})
-        for w in sorted(self.waiting, key=lambda w: w[1]):
-            out.append({"z": "wartet", "stufe": w[0], "art": w[4].get("art", ""), "s": round(max(0.0, now - w[1]), 1),
-                        "folge": bool(w[6]), "rein": None, "raus": None, "kunde": w[4].get("kunde", "")})
-        return out[:most]
-
     @staticmethod
     def headers(ticket):
         """For the response: how long this request waited and how many it overtook (Logs → Anfragen)."""
         return {"X-Spark-Wait-Ms": str(ticket["waited_ms"]), "X-Spark-Overtook": str(ticket["overtook"])}
 
 
-# Qwen3-ASR languages by ISO 639-1 code (OpenAI clients send codes, qwen-asr wants names).
+# ASR languages by ISO 639-1 code (OpenAI clients send codes, some recognizers want names).
 ASR_ISO = {"zh": "Chinese", "en": "English", "yue": "Cantonese", "ar": "Arabic", "de": "German",
            "fr": "French", "es": "Spanish", "pt": "Portuguese", "id": "Indonesian", "it": "Italian",
            "ko": "Korean", "ru": "Russian", "th": "Thai", "vi": "Vietnamese", "ja": "Japanese",
            "tr": "Turkish", "hi": "Hindi", "ms": "Malay", "nl": "Dutch", "sv": "Swedish", "da": "Danish",
            "fi": "Finnish", "pl": "Polish", "cs": "Czech", "fil": "Filipino", "fa": "Persian",
            "el": "Greek", "ro": "Romanian", "hu": "Hungarian", "mk": "Macedonian"}
-
-
-def estimate_gib(model_id):
-    """Unified memory a speech model needs while loaded (GiB, incl. CUDA context): its need_gib in the model catalog
-    (modelle.json), 8 for a repository the catalog lacks."""
-    import modelle
-    return modelle.need_gib(model_id)
 
 
 def fehler_stelle(e):
@@ -512,97 +456,6 @@ def mem_available_gib(key="MemAvailable"):
             if line.startswith(key + ":"):
                 return int(line.split()[1]) / 1024 / 1024
     return 0.0
-
-
-def check_memory(need_gib):
-    """GB10 shares one 128 GB pool between CPU and GPU, and DGX OS earlyoom kills processes when the host
-    drops to ~8 GiB. Refuse to load when loading would eat into the reserve."""
-    mem = load_config().get("memory", {})
-    if not mem.get("guard", True):
-        return
-    avail = mem_available_gib()
-    reserve = float(mem.get("reserve_gib", 10))
-    if avail - need_gib < reserve:
-        raise MemoryError(
-            f"not enough unified memory: {avail:.1f} GiB available, model needs ~{need_gib} GiB, "
-            f"reserve is {reserve:g} GiB. Use a 0.6B model, stop the language model "
-            f"or lower memory.reserve_gib.")
-
-
-def torch_dtype(name):
-    import torch
-    return {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}[name]
-
-
-class ServiceState:
-    """Holds the loaded model plus counters the panel reads from /health."""
-
-    def __init__(self, name, cfg):
-        self.name = name
-        self.cfg = cfg
-        self.model = None
-        self.status = "loading"
-        self.error = None
-        self.started = time.time()
-        self.load_seconds = None
-        self.lock = threading.Lock()  # one GPU job at a time
-        self.requests = 0
-        self.failures = 0
-        self.last_error = None
-        self.recent = deque(maxlen=50)  # (timestamp, seconds, audio_seconds)
-
-    def load_in_background(self, loader):
-        def run():
-            t0 = time.time()
-            try:
-                self.model = loader(self.cfg)
-                self.load_seconds = round(time.time() - t0, 1)
-                self.status = "ready"
-            except MemoryError as e:
-                self.status = "blocked"
-                self.error = str(e)
-            except Exception as e:  # keep the process up so the panel can show the error
-                self.status = "error"
-                self.error = f"{type(e).__name__}: {e}"
-                traceback.print_exc()
-        threading.Thread(target=run, daemon=True).start()
-
-    def record(self, seconds, audio_seconds=None, error=None):
-        self.requests += 1
-        if error:
-            self.failures += 1
-            self.last_error = {"time": time.time(), "error": error}
-        else:
-            self.recent.append((time.time(), seconds, audio_seconds))
-
-    def health(self, extra=None):
-        lat = [r[1] for r in self.recent]
-        rtf = [r[1] / r[2] for r in self.recent if r[2]]
-        out = {
-            "service": self.name,
-            "status": self.status,
-            "error": self.error,
-            "model": self.cfg["model"],
-            "uptime_s": round(time.time() - self.started),
-            "load_seconds": self.load_seconds,
-            "requests": self.requests,
-            "failures": self.failures,
-            "busy": self.lock.locked(),
-            "avg_latency_s": round(sum(lat) / len(lat), 3) if lat else None,
-            "avg_rtf": round(sum(rtf) / len(rtf), 3) if rtf else None,
-            "last_error": self.last_error,
-        }
-        try:
-            import torch
-            if torch.cuda.is_available():
-                out["torch_cuda_alloc_gb"] = round(torch.cuda.memory_allocated() / 1e9, 2)
-                out["torch_cuda_reserved_gb"] = round(torch.cuda.memory_reserved() / 1e9, 2)
-        except Exception:
-            pass
-        if extra:
-            out.update(extra)
-        return out
-
 
 
 # All speech-spark units log into their own journal namespace, capped by install.sh
@@ -638,22 +491,9 @@ def quiet_access_log(paths=("/health", "/api/status", "/api/update", "/api/bench
     logging.getLogger("uvicorn.access").addFilter(Polls())
 
 
-def engine_crash_reason(unit):
-    """Last real exception an engine logged before it exited (vLLM prints the cause in the
-    EngineCore process; the final 'Engine core initialization failed' line only points back)."""
-    import re
-    out = journal(unit, 1500)
-    if not out:
-        return None
-    hits = [m.group(1).strip() for m in re.finditer(r"((?:\w+\.)*\w*(?:Error|Exception): .+)", out)
-            if "Engine core initialization failed" not in m.group(1)
-            and "Orchestrator initialization failed" not in m.group(1)]
-    return hits[-1][:300] if hits else None
-
-
 # ---------------------------------------------------------------- audio sample rate
 # The engines resample every recording to 16 kHz. A header that claims "1 Hz" turns a 2 MB file into
-# tens of GB on the way (and the DGX OS then stops the LLM lanes), so the rate is checked before
+# tens of GB on the way (and a full disk then stops the services), so the rate is checked before
 # anything is decoded. Up to 192 kHz is fine: resampling down never grows the audio.
 RATE_MIN, RATE_MAX = 8000, 192000
 
@@ -725,63 +565,21 @@ def audio_rate_ok(data):
     return ""
 
 
-# the units of the model side (speech, engines, the own language model); the panel may start/stop/restart UNITS
-# (matches /etc/sudoers.d/speech-spark); OWN_LLM_UNITS only a model switch (speech-spark-wechsel) and install.sh switch
-SERVICES = {"asr": "speech-spark-asr", "tts": "speech-spark-tts"}
-UNITS = dict(SERVICES, **{"asr-engine": "speech-spark-asr-engine", "tts-engine": "speech-spark-tts-engine",
-                          "tts-design": "speech-spark-tts-design", "tts-klon": "speech-spark-tts-klon"})
-OWN_LLM_UNITS = {"llm": "speech-spark-llm", "llmtor": "speech-spark-llmtor", "sehen": "speech-spark-sehen",
-                 "helfer": "speech-spark-helfer", "einbetten": "speech-spark-einbetten",
-                 "nachsortieren": "speech-spark-nachsortieren"}
-# units that run only for a while on the model computer and are shown under Logs → Dienste: their lines live there,
-# so the panel reads them through the Wärter like the model units (Dominik 2026-10-26: „Modellwechsel“ was empty)
-MODEL_LOG_UNITS = {"wechsel": "speech-spark-wechsel", "llmdocker": "speech-spark-llm-docker"}   # Docker stage 2: the container
-# the optional services that load their engine only on demand (install.sh --bild, --musik), and the Werkstatt's order
-# unit (install.sh --werkstatt, only werkstatt.py's checked wish starts it): watched and shown on the model computer's
-# card (Monitoring, Steuerzentrale), never started or stopped by the panel's `einheit`
-ON_DEMAND_UNITS = {"bild": "speech-spark-bild", "musik": "speech-spark-musik", "werkstatt": "speech-spark-werkstatt"}
-
-
-def einheiten_stand(units, lauf=None):
-    """{unit: {"state", "seit", "eintritt", "da"}} from one systemctl show for all units (blocks in the asked order);
-    "da" is False for a unit that is not installed (LoadState not-found, e.g. the Werkstatt without --werkstatt).
-    lauf: the caller's run (the Wärter's, which its self-tests replace)."""
-    code, out = (lauf or run)(["systemctl", "show", *units, "-p", "Id,ActiveState,ActiveEnterTimestampMonotonic,LoadState"])
-    got = {}
-    for block in out.split("\n\n") if code == 0 else []:
-        props = dict(x.split("=", 1) for x in block.splitlines() if "=" in x)
-        unit = props.get("Id", "").removesuffix(".service")
-        if unit not in units:
-            continue
-        state = props.get("ActiveState", "")
-        state = state if re.fullmatch(r"[a-z\-]{1,20}", state) else "unknown"
-        try:
-            t = int(props.get("ActiveEnterTimestampMonotonic", "0")) / 1e6
-        except ValueError:
-            t = 0
-        got[unit] = {"state": state, "seit": round(time.monotonic() - t) if state == "active" and t else None,
-                     "eintritt": int(t * 1e6), "da": props.get("LoadState") != "not-found"}
-    return {u: got.get(u, {"state": "unknown", "seit": None, "eintritt": 0}) for u in units}
-
-
-# the Wärter on the model computer (tarswart.py, plan Raspberry-Pi split B4): behind the TLS-Tor, own key
-WAERTER_PORT = 31007
-# Notbetrieb mit Parakeet on the panel computer (B5c, panel/notbetrieb.py): asr_proxy.py with SPEECH_SPARK_NOTASR=1
+# Notbetrieb mit Parakeet on this device (panel/notbetrieb.py): asr_proxy.py with SPEECH_SPARK_NOTASR=1
 NOTASR_PORT = 31009
 NOTASR_IDLE = 600      # seconds without a recording before Parakeet gives its memory back
-ASR_UMWEG = None       # set by panel/notbetrieb.py: callable(cfg) -> True while this computer's Parakeet hears
-# Pi-Stimme (plan alzeo-mischbetrieb M4, pistimme.py): the Piper voice Thorsten on this computer's CPU speaks while the
-# model computer's speech output is gone (Notbetrieb) or given away by its Speicher-Wache (Mischbetrieb)
+ASR_UMWEG = None       # set by panel/notbetrieb.py: callable() -> True while this computer's Parakeet hears
+# Pi-Stimme (pistimme.py): the Piper voice Thorsten on this computer's CPU speaks while the Sprachausgabe endpoint is gone
+# (Notbetrieb, Einstellungen → Endpunkte)
 NOTTTS_PORT = 31022
 NOTTTS_IDLE = 600      # seconds without a sentence before the voice gives its memory back
-TTS_UMWEG = None       # set by panel/notbetrieb.py: callable(cfg) -> True while this computer's voice speaks
+TTS_UMWEG = None       # set by panel/notbetrieb.py: callable() -> True while this computer's voice speaks
 
 
 def ist_pistimme(url):
     """The address goes to this computer's Pi-Stimme (its sound is never kept as another voice's)."""
     return str(url).startswith(f"http://127.0.0.1:{NOTTTS_PORT}/")
-WAERTER_KEY = os.path.join(STATE, "waerter.key")
-WARTUNG_FILE = os.path.join(STATE, "wartung.json")   # the Wartungspause (panel/wartung.py); on the model computer its wish
+WARTUNG_FILE = os.path.join(STATE, "wartung.json")   # the Wartungspause (panel/wartung.py)
 
 
 def installed_version():
@@ -852,191 +650,9 @@ def unit_exists(unit):
     return code == 0 and out.startswith(unit + ".service")
 
 
-def gpu_stats():
-    """The GPU from nvidia-smi (name, load, temperature, power, clock, compute processes, the clock cap), None without one."""
-    import shutil
-    if not shutil.which("nvidia-smi"):
-        return None
-    fields = "name,utilization.gpu,temperature.gpu,power.draw,clocks.sm,memory.used,memory.total"
-    code, out = run(["nvidia-smi", f"--query-gpu={fields}", "--format=csv,noheader,nounits"])
-    if code != 0 or not out:
-        return None
-    vals = [v.strip() for v in out.splitlines()[0].split(",")]
-
-    def num(v):
-        try:
-            return float(v)
-        except ValueError:
-            return None  # GB10 reports "[N/A]" for memory: it is the shared pool
-    g = dict(zip(fields.split(","), vals))
-    procs = []
-    code, out = run(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory",
-                     "--format=csv,noheader,nounits"])
-    for line in out.splitlines() if code == 0 else []:
-        parts = [p.strip() for p in line.split(",")]
-        if len(parts) == 3:
-            procs.append({"pid": parts[0], "name": parts[1].split("/")[-1], "mem_mib": num(parts[2])})
-    import gputakt   # the clock cap root set (Einstellungen → Betrieb → GPU-Taktgrenze), its own module imports this one
-    return {"name": g["name"], "util": num(g["utilization.gpu"]), "temp": num(g["temperature.gpu"]),
-            "power": num(g["power.draw"]), "clock": num(g["clocks.sm"]), "processes": procs, "grenze": gputakt.stand()}
-
-
-# The engines load models with --trust-remote-code: any other repo could bring its own code along.
-MODEL_ID = re.compile(r"Qwen/Qwen3-(ASR|TTS|ForcedAligner)-[\w.\-]+")
-# settings of the model side the panel sets and the model computer must know (Spark teilen, B4b): the sections and the
-# keys that stay as each computer's install made them (addresses, ports, backends)
-SYNC_SECTIONS = ("asr", "tts", "memory", "watch", "image", "music", "entwickeln")
-SYNC_KEEP = {"host", "port", "engine_port", "voicedesign_port", "klon_port", "backend"}
-# which model runs (B4c): the model computer decides (install.sh, Zustand → Modelle, `speech-spark modelle`) and
-# reports it in its status; the panel takes it over, never the other way round
-MODEL_CHOICE = {"asr": ("model", "aligner_model", "recognizer"), "tts": ("model", "voicedesign_model", "klon_model"),
-                "image": ("enabled", "variant"), "music": ("enabled", "variant"),
-                "llm": ("enabled", "modell", "sehen_modell", "platz")}
-
-
-def _keep(sec):
-    return SYNC_KEEP | set(MODEL_CHOICE.get(sec, ()))
-
-
-def model_settings(cfg):
-    """The settings the model computer takes from the panel: SYNC_SECTIONS without the install's own keys and
-    without the model choice. The developer key's hash goes only while the admin switch is on (entwickler_hash)."""
-    out = {sec: {k: v for k, v in (cfg.get(sec) or {}).items() if k not in _keep(sec)} for sec in SYNC_SECTIONS}
-    if "schluessel_sha256" in out["entwickeln"]:
-        out["entwickeln"]["schluessel_sha256"] = entwickler_hash(cfg)
-    return out
-
-
-# Entwickeln auf dem Pi (app/entwickeln.py): OpenCode of the user spark-dev asks the LLM-Tor with a key of its own.
-# Only its SHA-256 is in the config (entwickeln.schluessel_sha256, written by `speech-spark entwickeln schluessel`);
-# it counts while the admin switch chat.entwickeln is on. On the model computer of a split install the panel's synced
-# value counts as it is (the panel sends "" while the switch is off there).
-ENTWICKLER_PLAETZE = 1     # developer requests at once at the LLM-Tor (its own gate, llm_tor.entwickler_tor)
-# the language model's fixed name in /v1/models of the LLM-Tor and of the panel's own /v1 (Dominik 2026-11-10 „1“): the same
+# the language model's fixed name in /v1/models of the panel's own /v1 (Dominik 2026-11-10 „1“): the same
 # whatever model runs behind it; the real one goes along only as the extra field "modell"
 LLM_ALIAS = "sprachmodell"
-# the Spark's own API version (plan spark-entkoppeln E2, Dominik 2026-11-14 „5a“): GET /v1/spark/faehigkeiten names it;
-# clients and a paired panel go by it, not by the version number. Raised only when a path, field or rule of the services
-# changes in a way an older client would misread
-SPARK_API = 1
-
-
-def entwickler_hash(cfg):
-    h = str((cfg.get("entwickeln") or {}).get("schluessel_sha256") or "")
-    if not re.fullmatch(r"[0-9a-f]{64}", h):
-        return ""
-    if not model_side(cfg) and (cfg.get("chat") or {}).get("entwickeln") is not True:
-        return ""
-    return h
-
-
-def entwickler_ok(authorization, cfg):
-    """True when the Authorization header carries the developer key (its SHA-256 compared in constant time)."""
-    import hmac
-    h = entwickler_hash(cfg)
-    got = authorization.decode("latin-1") if isinstance(authorization, bytes) else str(authorization or "")
-    if not h or not got.startswith("Bearer ") or len(got) > 200:
-        return False
-    return hmac.compare_digest(hashlib.sha256(got[7:].encode()).hexdigest(), h)
-
-
-def model_settings_hash(cfg):
-    import hashlib
-    return hashlib.sha256(json.dumps(model_settings(cfg), sort_keys=True).encode()).hexdigest()[:16]
-
-
-def model_settings_take(cfg, got, defaults):
-    """cfg with the panel's settings `got` taken in: only known keys of SYNC_SECTIONS of the same kind as the
-    shipped default, never the install's own keys or the model choice. ValueError on anything else."""
-    if not isinstance(got, dict) or set(got) - set(SYNC_SECTIONS):
-        raise ValueError("abschnitt")
-    new = json.loads(json.dumps(cfg))
-    for sec, vals in got.items():
-        if not isinstance(vals, dict):
-            raise ValueError("abschnitt")
-        for k, v in vals.items():
-            d = (defaults.get(sec) or {}).get(k, None)
-            if k in _keep(sec) or k not in (defaults.get(sec) or {}):
-                raise ValueError("schluessel")
-            num = (int, float)
-            same = (isinstance(v, bool) == isinstance(d, bool)) and (
-                isinstance(v, type(d)) or (isinstance(d, num) and isinstance(v, num)))
-            if not same or (isinstance(v, str) and len(v) > 4000):
-                raise ValueError("wert")
-            new.setdefault(sec, {})[k] = v
-    return new
-
-
-def model_choice(cfg):
-    """{section: {key: value}} of MODEL_CHOICE as this configuration has it."""
-    return {sec: {k: (cfg.get(sec) or {}).get(k) for k in keys} for sec, keys in MODEL_CHOICE.items()}
-
-
-def model_choice_take(cfg, got, defaults, eigen=None):
-    """The changes of the model choice the model computer reports, checked: only MODEL_CHOICE keys of the same kind
-    as the shipped default, the speech models only Qwen's (MODEL_ID) or one of eigen (the model computer's own speech
-    models, {asr: [repo], tts: [repo]}, as model only), names short. {section: {key: value}} of what
-    differs from cfg; ValueError("wahl") on anything else."""
-    if not isinstance(got, dict) or set(got) - set(MODEL_CHOICE):
-        raise ValueError("wahl")
-    out = {}
-    for sec, vals in got.items():
-        if not isinstance(vals, dict) or set(vals) - set(MODEL_CHOICE[sec]):
-            raise ValueError("wahl")
-        for k, v in vals.items():
-            d = (defaults.get(sec) or {}).get(k)
-            if isinstance(d, bool) != isinstance(v, bool) or not isinstance(v, type(d)) \
-                    or (isinstance(v, str) and not re.fullmatch(r"([A-Za-z0-9][\w.\-]{0,47}(/[A-Za-z0-9][\w.\-]{0,95})?)?", v)):
-                raise ValueError("wahl")
-            if k.endswith("model") and sec in ("asr", "tts") and not (MODEL_ID.fullmatch(v) or (
-                    k == "model" and isinstance(eigen, dict) and isinstance(eigen.get(sec), list) and v in eigen[sec])):
-                raise ValueError("wahl")
-            if (cfg.get(sec) or {}).get(k) != v:
-                out.setdefault(sec, {})[k] = v
-    return out
-
-
-def waerter_key(path=None):
-    """The Wärter's shared key (32 bytes from the pairing, hex in STATE/waerter.key), b"" without one."""
-    try:
-        with open(path or WAERTER_KEY) as f:
-            k = f.read().strip()
-        return bytes.fromhex(k) if re.fullmatch(r"[0-9a-f]{64}", k) else b""
-    except (OSError, ValueError):
-        return b""
-
-
-def waerter_sign(key, body):
-    """HMAC-SHA256 of the exact request body with the Wärter key (hex); both sides use this one function."""
-    import hashlib
-    import hmac
-    return hmac.new(key, body, hashlib.sha256).hexdigest()
-
-
-# the model computer (plan Raspberry-Pi split, B1): speech recognition, speech output, pictures, music and the LLM-Tor
-# live on models.host, 127.0.0.1 when everything runs on one Spark. art -> its config section with the port
-MODEL_ARTS = {"asr": "asr", "tts": "tts", "bild": "image", "musik": "music", "llm": "llm"}
-MODEL_HOST_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|[0-9A-Fa-f:]{2,39}")
-
-
-def model_host(cfg=None):
-    """models.host, checked; anything else than a plain name or IP falls back to this Spark (127.0.0.1)."""
-    cfg = load_config() if cfg is None else cfg
-    host = str((cfg.get("models") or {}).get("host") or "").strip()
-    return host if MODEL_HOST_RE.fullmatch(host) else "127.0.0.1"
-
-
-def spark_allein(cfg=None):
-    """True on a Spark that runs alone: no panel computer (a Raspberry Pi) is paired with it (api.tls_from empty).
-    The Spark-Konsole offers the helper model, Einbetten and Nachsortieren only then (Dominik 2026-11-18)."""
-    cfg = load_config() if cfg is None else cfg
-    return not (cfg.get("api") or {}).get("tls_from")
-
-
-def model_local(cfg=None):
-    """True while the models run on this Spark (the all-in-one install)."""
-    host = model_host(cfg)
-    return host == "localhost" or _loopback(host)
 
 
 def pinned_context(pem, minimum=None):
@@ -1056,29 +672,15 @@ def pinned_context(pem, minimum=None):
     return ctx
 
 
-_mounts = {"key": None, "ctx": None}
-
-
-def model_mounts(cfg=None, sync=False):
-    """httpx mounts for the model computer (plan Raspberry-Pi split, B2): https to models.host trusts only the
-    certificate the pairing pinned (models.cert, TLS 1.3), nothing else; None on the all-in-one install."""
-    import ssl
-    import httpx
-    cfg = load_config() if cfg is None else cfg
-    if model_local(cfg):
-        return None
-    host, pem = model_host(cfg), str((cfg.get("models") or {}).get("cert") or "")
-    if _mounts["key"] != (host, pem):
-        _mounts.update(key=(host, pem), ctx=pinned_context(pem, ssl.TLSVersion.TLSv1_3))
-    kind = httpx.HTTPTransport if sync else httpx.AsyncHTTPTransport
-    return {f"https://{'[' + host + ']' if ':' in host else host}": kind(verify=_mounts["ctx"], retries=0)}
+# set by endpunkte.py: mounts(sync) -> {"https://IP:port": transport} for endpoints with a pinned certificate
+MOUNTS_HOOK = None
 
 
 def _pin_models():
-    """Every httpx client of this process that does not bring its own transport, mounts or verify reaches the model
-    computer only with the pinned certificate (model_mounts): one place instead of a mount at each of the ~50
-    clients that talk to speech, pictures or the language model. netguard.client brings its own transport, so a
-    tool never gets this way; on the all-in-one install nothing changes. tests/test_teilen.py checks it."""
+    """Every httpx client of this process that does not bring its own transport, mounts or verify reaches an
+    endpoint with a pinned certificate (Einstellungen → Endpunkte) only through that certificate (MOUNTS_HOOK): one
+    place instead of a mount at each of the ~50 clients that talk to speech, pictures or the language model.
+    netguard.client brings its own transport, so a tool never gets this way. tests/test_endpunkte.py checks it."""
     try:
         import httpx
     except ImportError:
@@ -1091,7 +693,7 @@ def _pin_models():
         def __init__(self, *args, _init=init, _sync=sync, **kw):
             if kw.get("transport") is None and kw.get("mounts") is None and kw.get("verify", True) is True:
                 try:
-                    m = model_mounts(sync=_sync)
+                    m = MOUNTS_HOOK(sync=_sync) if MOUNTS_HOOK else None
                 except (OSError, ValueError, KeyError):
                     m = None
                 if m:
@@ -1099,47 +701,6 @@ def _pin_models():
             _init(self, *args, **kw)
         __init__.pinned = True
         cls.__init__ = __init__
-
-
-def tor_zertifikat(path=None):
-    """The door's certificate (TOR_CERT, public) as PEM text, or "" without one; Spark-Clients download it to trust
-    the self-signed door (Einstellungen → Spark → Betrieb → Spark-Clients → Ein Programm verbinden)."""
-    try:
-        with open(path or TOR_CERT, encoding="ascii") as f:
-            pem = f.read(16384)
-        ssl.PEM_cert_to_DER_cert(pem)
-    except (OSError, ValueError):
-        return ""
-    return pem.strip() + "\n"
-
-
-def tor_fingerabdruck(path=None):
-    """SHA-256 of the door's certificate like browsers show it (AB:CD:…), or "" without one."""
-    pem = tor_zertifikat(path)
-    if not pem:
-        return ""
-    return ":".join(f"{b:02X}" for b in hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).digest())
-
-
-def model_side(cfg=None):
-    """True on the model computer of a split install: its TLS-Tor serves a panel on another computer (api.tls_listen)."""
-    cfg = load_config() if cfg is None else cfg
-    return bool(str((cfg.get("api") or {}).get("tls_listen") or "").strip())
-
-
-def model_url(art, path="", cfg=None):
-    """The one address of a model service (B1): http on this Spark; https to another computer, whose certificate the
-    pairing pins (B3), so speech, text and pictures never cross the network in plain text."""
-    cfg = load_config() if cfg is None else cfg
-    if art == "asr" and ASR_UMWEG is not None and ASR_UMWEG(cfg):   # Notbetrieb: the model computer is gone
-        return f"http://127.0.0.1:{NOTASR_PORT}{path}"
-    if art == "tts" and TTS_UMWEG is not None and TTS_UMWEG(cfg):   # the model computer's speech output is gone
-        return f"http://127.0.0.1:{NOTTTS_PORT}{path}"
-    host = model_host(cfg)
-    port = WAERTER_PORT if art == "waerter" else int(cfg[MODEL_ARTS[art]]["port"])
-    if model_local(cfg):
-        return f"http://127.0.0.1:{port}{path}"
-    return f"https://{'[' + host + ']' if ':' in host else host}:{port}{path}"
 
 
 def _loopback(host):
@@ -1150,79 +711,15 @@ def _loopback(host):
         return False
 
 
-# the TLS-Tor (tlstor.py) reaches the services from this address of its own: a caller through the door looks like
-# this machine otherwise, so "only this machine" (no key set, details of /health) counts only for other loopback
-# addresses (_hier); the stage rule (_stage) treats it like this machine, which only ever lowers a stage
-TOR_SOURCE = "127.0.0.2"
+def api_key_dependency():
+    """FastAPI dependency for the stand-in services on this device (Parakeet, Pi-Stimme): only this machine itself
+    may call them; the panel is their only caller."""
+    from fastapi import HTTPException, Request
 
-
-def _hier(host):
-    """True for a call from this machine itself, not through the TLS-Tor."""
-    return _loopback(host) and str(host or "") != TOR_SOURCE
-
-
-def _client_of(authorization):
-    """The Spark-Client (mandanten.py) of an Authorization header, None without one (cheap: only keys with its prefix)."""
-    got = authorization.decode("latin-1") if isinstance(authorization, bytes) else str(authorization or "")
-    if not got.startswith("Bearer sk-spark-"):
-        return None
-    import mandanten
-    return mandanten.finden(got)
-
-
-def api_key_dependency(recht=None):
-    """FastAPI dependency: if config api.key is set, require 'Authorization: Bearer <key>'. Without a key only
-    this machine itself may call (an old configuration that never went through the panel's check would
-    otherwise leave the speech APIs open to the whole network). Read per request, so a key changed in the
-    panel applies without a model reload. With `recht` (a service the TLS-Tor opens: mandanten.RECHTE) a
-    Spark-Client's key passes too while api.clients is on, when it holds that right and is within its requests per
-    minute (403 "recht", 429 "limit"); request.state.client then names it (None for api.key)."""
-    from fastapi import Header, HTTPException, Request
-
-    def dep(request: Request, authorization: str = Header(None)):
-        import hmac
-        request.state.client = None
-        cfg = load_config()
-        key = cfg.get("api", {}).get("key", "")
-        if recht is not None and str(authorization or "").startswith("Bearer sk-spark-"):
-            import mandanten
-            c = mandanten.finden(authorization, cfg)
-            if c is None:
-                raise HTTPException(401, "invalid or missing API key")
-            if not mandanten.im_netz(request.client.host if request.client else "", cfg):
-                mandanten.melden(c, "netz", recht)
-                raise HTTPException(403, "netz")
-            if not mandanten.darf(c, recht):
-                mandanten.melden(c, "recht", recht)
-                raise HTTPException(403, "recht")
-            if not mandanten.minute_ok(c, recht):
-                mandanten.melden(c, "limit", recht)
-                raise HTTPException(429, "limit")
-            request.state.client = c
-            return
-        if not key:
-            if not _hier(request.client.host if request.client else ""):
-                raise HTTPException(401, "API key required: none is set, so only this machine may call")
-            return
-        if not hmac.compare_digest(str(authorization or "").encode(), f"Bearer {key}".encode()):
-            raise HTTPException(401, "invalid or missing API key")
+    def dep(request: Request):
+        if not _loopback(request.client.host if request.client else ""):
+            raise HTTPException(401, "only this machine may call")
     return dep
-
-
-class KeyedCORS:
-    """ASGI middleware: other web pages may call the speech APIs from a browser (CORS) only while an
-    API key is set. Without a key any page someone opens in the home network could otherwise use
-    the services in the background; with one, the page also needs the key."""
-
-    def __init__(self, app):
-        from starlette.middleware.cors import CORSMiddleware
-        self.app = app
-        self.cors = CORSMiddleware(app, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and load_config().get("api", {}).get("key"):
-            return await self.cors(scope, receive, send)
-        return await self.app(scope, receive, send)
 
 
 class _TooLarge(Exception):
@@ -1283,11 +780,8 @@ class BodyLimit:
 
 
 def inside(request):
-    """The caller may see details (errors, model, voices): this machine itself, or the right API key."""
-    import ipaddress
-    if _hier(request.client.host if request.client else ""):
-        return True
-    return api_key_ok(request.scope)
+    """The caller may see details (errors, model, voices): only this machine itself."""
+    return _loopback(request.client.host if request.client else "")
 
 
 def outside_view(out):
@@ -1295,42 +789,22 @@ def outside_view(out):
     return {"service": out.get("service"), "status": out.get("status")}
 
 
-def api_key_ok(scope):
-    """For BodyLimit's gate on the speech services: the right Bearer key, or no key configured and a call
-    from this machine itself. client_ok lets a Spark-Client through as well (its right is checked after)."""
-    import hmac
-    key = load_config().get("api", {}).get("key", "")
-    if not key:
-        return _hier((scope.get("client") or ("",))[0])
-    got = dict(scope.get("headers") or []).get(b"authorization", b"")
-    return hmac.compare_digest(got, f"Bearer {key}".encode())
-
-
-def client_ok(scope):
-    """BodyLimit's gate of a service the TLS-Tor opens: api_key_ok or a key of a Spark-Client (mandanten.py) while
-    api.clients is on; its rights and limits are checked by api_key_dependency(recht)."""
-    return api_key_ok(scope) or _client_of(dict(scope.get("headers") or []).get(b"authorization", b"")) is not None
-
-
 _pin_models()
 
 
 # ---------------------------------------------------------------- update progress (update.sh, install.sh)
-# Both computers write it to STATE/update-progress.json; the panel shows it (update.py), the model computer's Wärter
-# reports its own share (tarswart.status "update_pct") so the case's display can show one bar for both.
+# update.sh and install.sh write it to STATE/update-progress.json; the panel shows it (update.py) and the case's display.
 UPDATE_PROGRESS = os.path.join(STATE, "update-progress.json")
 # install.sh sections -> (share of the bar, German label)
 # the first steps come before install.sh: the panel at the click (update.begin), then update.sh
 UPDATE_STEPS = [("Sicherung vor dem Update", 1, "Sicherung vor dem Update"), ("Update startet", 2, "Update startet"),
                 ("Lädt und prüft", 3, "Lädt und prüft die neue Version"), ("Neue Version", 5, "Neue Version geladen"),
-                ("Modell-Rechner", 5, "Modell-Rechner wird zuerst aktualisiert"), ("System packages", 10, "Systempakete"),
+                ("System packages", 10, "Systempakete"),
                 ("Service user", 14, "Dienstkonto und Ordner"), ("Git clone", 16, "Git-Kopie"),
                 ("config.json", 20, "Einstellungen übernehmen"),
                 ("certificate", 24, "Zertifikat"), ("Checking ports", 26, "Ports prüfen"),
-                ("Python env for Qwen3", 32, "Python-Umgebung Spracherkennung/-ausgabe"),
                 ("Python env for the panel", 38, "Python-Umgebung Panel"),
-                ("Python env for the engines", 48, "Python-Umgebung Engines (vLLM)"),
-                ("Downloading", 62, "Modelle prüfen"), ("Installing application files", 72, "Programmdateien installieren"),
+                ("Downloading", 62, "Ersatzmodelle prüfen"), ("Installing application files", 72, "Programmdateien installieren"),
                 ("Self-test", 76, "Selbsttest"),
                 ("systemd units", 80, "Dienste einrichten"), ("Starting services", 86, "Dienste neu starten und laden"),
                 ("Smoke test", 95, "Kurztest"), ("Fertig", 100, "Fertig")]
@@ -1351,10 +825,10 @@ _dauerlaeufe = set()     # asyncio keeps only a weak reference: an unreferenced 
 
 
 def dauerlauf(bereich, name, make, pause=DAUERLAUF_PAUSE):
-    """Starts a background loop of a model service (speech output, speech recognition, LLM-Tor) that must never
+    """Starts a background loop of a model service (endpoint checks, stand-ins) that must never
     end: keeps the task, and when the loop ends with an error writes one line ("<bereich>: hintergrundlauf <name>
     fehler | <Type> | neu in 30 s") and starts it again. Before (code review 2026-11-11, point 5) such a loop was an
-    unreferenced asyncio.create_task without a catch: one error and the VoiceDesign engine was never unloaded
+    unreferenced asyncio.create_task without a catch: one error and the loop stopped for good
     again, or an engine never warmed up, without a word in the log. make: a function returning the loop's coroutine.
     The panel's own tasks use core.spawn."""
     async def lauf():

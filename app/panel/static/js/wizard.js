@@ -1,7 +1,7 @@
-// First-start wizard for the admin: password, language model, voice, profiles, access and
+// First-start wizard for the admin: password, the endpoints (Einstellungen → Endpunkte), profiles, access and
 // features, then a live check. Opens once after the first admin login; Zustand → Prüfen can
 // start it again. Every step saves on "Weiter"; "Überspringen" leaves the step as it is.
-const wiz={step:0,cfg:null,steps:['hello','pw','llm','voice','prof','feat','done']};
+const wiz={step:0,cfg:null,steps:['hello','pw','ep','prof','feat','done']};
 const jreq=(m,b)=>({method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 async function wizCfg(){wiz.cfg=await (await api('/api/config')).json();return wiz.cfg}
 async function wizSave(change){const c=JSON.parse(JSON.stringify(await wizCfg()));change(c);
@@ -12,20 +12,12 @@ async function wizShow(){const s=wiz.steps[wiz.step],b=$('wizbody');wizMsg('');
   $('wizback').style.visibility=wiz.step?'visible':'hidden';$('wizskip').style.display=['hello','done'].includes(s)?'none':'';
   $('wiznext').textContent=s==='done'?t('Fertig','Done'):t('Weiter','Next');
   const c=wiz.cfg||await wizCfg();
-  if(s==='hello')b.innerHTML=`<h2>${t('Willkommen','Welcome')}</h2><div class="intro">${t('In ein paar Schritten ist der Assistent eingerichtet: Passwort, Sprachmodell, Stimme, Profile und Funktionen. Alles lässt sich später unter Einstellungen ändern.','A few steps set up the assistant: password, language model, voice, profiles and features. Everything can be changed later under Settings.')}</div>`;
+  if(s==='hello')b.innerHTML=`<h2>${t('Willkommen','Welcome')}</h2><div class="intro">${t('In ein paar Schritten ist der Assistent eingerichtet: Passwort, Modelle, Profile und Funktionen. Alles lässt sich später unter Einstellungen ändern.','A few steps set up the assistant: password, models, profiles and features. Everything can be changed later under Settings.')}</div>`;
   if(s==='pw')b.innerHTML=`<h2>${t('Panel-Passwort','Panel password')}</h2><div class="intro">${t('Das Passwort vom Installer ist zufällig. Wenn du ein eigenes willst, trag es hier ein; sonst überspringen.','The installer\'s password is random. Enter your own here if you like, otherwise skip.')}</div>
     <label>${t('Jetziges Passwort','Current password')}</label><input type="password" id="wpwold" autocomplete="current-password">
     <label>${t('Neues Passwort (mindestens 10 Zeichen)','New password (at least 10 characters)')}</label><input type="password" id="wpwnew" autocomplete="new-password">`;
-  if(s==='llm')b.innerHTML=`<h2>${t('Sprachmodell','Language model')}</h2><div class="intro">${t('Der Assistent denkt mit dem eigenen Sprachmodell (oder einem anderen OpenAI-kompatiblen Server).','The assistant thinks with the own language model (or another OpenAI-compatible server).')}</div>
-    <label>${t('Adresse','Address')}</label><input id="wllmurl" value="${esc(c.chat.llm_url)}">
-    <label>${t('Schlüssel','Key')}</label><input type="password" id="wllmkey" placeholder="${c.chat.llm_key?t('gespeichert, leer lassen = behalten','stored, leave empty to keep'):t('leer, wenn keiner nötig','empty if none needed')}" autocomplete="new-password">
-    <div class="row" style="margin-top:8px"><button class="b" id="wllmtest" type="button">${t('Verbindung prüfen','Test connection')}</button><span id="wllmres" class="mut"></span></div>`;
-  if(s==='voice'){b.innerHTML=`<h2>${t('Stimme','Voice')}</h2><div class="intro">${t('Mit dieser Stimme antwortet der Assistent, solange ein Profil nichts anderes wählt. Die eingebauten Sprecher sind keine deutschen Muttersprachler; eine geklonte deutsche Stimme (Einstellungen → Stimmen) klingt natürlicher.','The assistant answers with this voice unless a profile picks another. The built-in speakers are not native German speakers; a cloned German voice (Settings → Voices) sounds more natural.')}</div>
-    <label>${t('Stimme','Voice')}</label><div class="rowin"><select id="wvoice"></select><button class="b" id="wvplay" type="button">${t('Anhören','Listen')}</button></div><audio id="wvaudio" style="display:none"></audio>`;
-    let v={voices:[]};try{v=await (await api('/api/tts/voices')).json()}catch{}
-    $('wvoice').innerHTML=(v.voices||[]).map(x=>`<option${x===c.tts.default_voice?' selected':''}>${esc(x)}</option>`).join('')||`<option value="">${t('(Sprachausgabe lädt noch)','(speech output still loading)')}</option>`;
-    $('wvplay').onclick=async()=>{wizMsg(t('spricht …','speaking …'));try{const r=await api('/api/test/tts',jreq('POST',{input:t('Hallo, ich bin dein Assistent auf dem Spark.','Hello, I am your assistant on the Spark.'),voice:$('wvoice').value||null,response_format:'wav'}));
-      $('wvaudio').src=URL.createObjectURL(await r.blob());await $('wvaudio').play();wizMsg('')}catch(e){wizMsg(e.message,true)}}}
+  if(s==='ep')b.innerHTML=`<h2>${t('Modelle','Models')}</h2><div class="intro">${t('Der Assistent nutzt OpenAI-kompatible Dienste im Heimnetz: Sprachmodell, Spracherkennung und Sprachausgabe. Trag ihre Adressen unter Einstellungen → Endpunkte ein und tippe je Art auf „Prüfen“; dort wählst du auch die Stimme. Ohne Endpunkt bleibt die Art aus.','The assistant uses OpenAI-compatible services in the home network: language model, speech recognition and speech output. Enter their addresses under Settings → Endpoints and tap "Check" for each kind; the voice is chosen there too. Without an endpoint the kind stays off.')}</div>
+    <div class="row" style="margin-top:8px"><button class="b" id="wepgo" type="button">${t('Endpunkte öffnen','Open endpoints')}</button></div>`;
   if(s==='prof'){b.innerHTML=`<h2>${t('Profile','Profiles')}</h2><div class="intro">${t('Mit einem Profil merkt sich der Assistent Dinge nur für diese Person, mit eigenen Gesprächen, Dokumenten, Kalendern und Smart Home. Anmeldung mit Name und PIN.','With a profile the assistant remembers things just for that person, with their own conversations, documents, calendars and smart home. Sign-in with name and PIN.')}</div>
     <ul class="facts" id="wproflist"></ul><div class="two2"><div><label>Name</label><input id="wpname" autocomplete="off"></div><div><label>PIN</label><input id="wppin" type="password" autocomplete="new-password"></div></div>
     <div class="row" style="margin-top:8px"><button class="b" id="wpadd" type="button">${t('Profil anlegen','Create profile')}</button></div>`;
@@ -43,13 +35,9 @@ async function wizShow(){const s=wiz.steps[wiz.step],b=$('wizbody');wizMsg('');
     $('wlive').innerHTML=`<tr><td class="mut">${t('prüft …','checking …')}</td></tr>`;
     try{const r=await (await api('/api/livecheck',{method:'POST'})).json();
       $('wlive').innerHTML=(r.steps||[]).map(x=>`<tr><td style="width:40%">${ic(x.ok===true?'check':x.ok===false?'x':'minus',x.ok===true?'okc':x.ok===false?'badc':'')} ${esc(LIVE[x.name]||x.name)}</td><td class="mut">${esc(x.detail||'')}</td></tr>`).join('')}catch(e){wizMsg(e.message,true)}}
-  if($('wllmtest'))$('wllmtest').onclick=async()=>{$('wllmres').textContent=t('prüfe …','testing …');
-    try{const r=await (await api('/api/setup/llm-test',jreq('POST',{url:$('wllmurl').value.trim(),key:$('wllmkey').value}))).json();
-      $('wllmres').innerHTML=r.ok?ic('check','okc')+' '+esc(r.models.join(', ')):`<span class="err">${esc(r.error)}</span>`}catch(e){$('wllmres').innerHTML=`<span class="err">${esc(e.message)}</span>`}}}
+  if($('wepgo'))$('wepgo').onclick=()=>{$('wizmodal').style.display='none';wayGo(t('Einstellungen → Endpunkte','Settings → Endpoints'))}}
 async function wizApply(){const s=wiz.steps[wiz.step];
   if(s==='pw'&&$('wpwnew').value){await api('/api/password',jreq('POST',{old:$('wpwold').value,new:$('wpwnew').value}))}
-  if(s==='llm'){const url=$('wllmurl').value.trim(),key=$('wllmkey').value;if(url!==wiz.cfg.chat.llm_url||key)await wizSave(c=>{c.chat.llm_url=url;if(key)c.chat.llm_key=key})}
-  if(s==='voice'&&$('wvoice').value&&$('wvoice').value!==wiz.cfg.tts.default_voice)await wizSave(c=>{c.tts.default_voice=$('wvoice').value})
   if(s==='feat')await wizSave(c=>{for(const k of ['public','memory','history','reminders','calendar','homeassistant','search'])c.chat[k]=$('wf_'+k).checked;c.chat.search_url=$('wf_search_url').value.trim()})
   if(s==='done'){await api('/api/setup',jreq('POST',{done:true}));$('wizmodal').style.display='none';goSec('chat');return false}
   return true}

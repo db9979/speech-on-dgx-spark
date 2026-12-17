@@ -1,5 +1,5 @@
 // Zustand → System-Updates (systemupdates.py, admin): the card under Bereiche and its page with one column per
-// computer (Pi = Panel, tars = Modelle): 1 Betriebssystem (apt: count, security, name old → new), 2 OpenCode and the
+// computer (this Pi): 1 Betriebssystem (apt: count, security, name old → new), 2 OpenCode and the
 // pinned Python packages (OSV), 3 firmware and drivers (only shown, by hand with the guide), 4 Zeitpunkt (the night
 // switch). Only package names, versions, counts and fixed words, all through esc(); every button goes to a fixed
 // endpoint, the run itself is fixed on the server. Einspielen and Neustart ask for a fresh code (stufen.py, 428).
@@ -24,8 +24,6 @@ const suPill=r=>!r.da?'bad':r.sicherheit?'bad':r.anzahl||r.neustart?'warn':'ok';
 // [name, now, newer] of the firmware and drivers this computer has
 function suFirmware(r){const out=[],v=x=>x&&x.jetzt?x:null;
   if(r.familie==='debian'&&v(r.eeprom))out.push(['EEPROM',r.eeprom.jetzt,r.eeprom.neu&&r.eeprom.neu!==r.eeprom.jetzt?r.eeprom.neu:'']);
-  if(v(r.treiber))out.push([t('NVIDIA-Treiber','NVIDIA driver'),r.treiber.jetzt,r.treiber.neu&&r.treiber.neu!==r.treiber.jetzt?r.treiber.neu:'']);
-  if(v(r.dgx))out.push(['DGX OS',r.dgx.jetzt,r.dgx.neu&&r.dgx.neu!==r.dgx.jetzt?r.dgx.neu:'']);
   return out}
 // ---------------------------------------------------------------- the card under Zustand → Überblick
 async function zSysup(d){const box=$('zsysup');if(!box||document.hidden)return;
@@ -79,7 +77,7 @@ function suOs(r){const q=r.quellen||{eigen:[],fremd:0};let h=suSec(1,'Betriebssy
 function suCode(r,d){const oc=d.opencode,o=d.osv;let h=suSec(2,'OpenCode und Python-Pakete','OpenCode and Python packages',t('gepinnt','pinned'));
   h+='<div class="sulist2">';
   h+=r.opencode?`<div class="zrow"><span class="pill ${oc.neuer?'warn':'ok'}">OpenCode</span><span><b>${esc(oc.neuer?t(`${oc.alt} · neu: ${oc.neu}`,`${oc.alt} · new: ${oc.neu}`):oc.neu?t(`${oc.alt} · aktuell`,`${oc.alt} · up to date`):oc.alt)}</b><small>${esc(oc.fehler&&!oc.neu?t('nicht geprüft, kein Internet','not checked, no internet'):t('fest im Spark, nicht von npm','fixed in the Spark, not from npm'))}</small></span></div>`
-    :`<div class="zrow"><span class="pill">OpenCode</span><span><b>${esc(t('nicht installiert','not installed'))}</b><small>${esc(r.rolle==='panel'?t('installieren mit sudo ./install.sh --entwickeln, dann Funktionen → Entwickeln auf dem Pi','install with sudo ./install.sh --entwickeln, then Features → Develop on the Pi'):t('auf dem Modell-Rechner installieren mit sudo ./install.sh --werkstatt, dann Funktionen → Werkstatt','install on the model computer with sudo ./install.sh --werkstatt, then Features → Workshop'))}</small></span></div>`;
+    :`<div class="zrow"><span class="pill">OpenCode</span><span><b>${esc(t('nicht installiert','not installed'))}</b><small>${esc(t('installieren mit sudo ./install.sh --entwickeln, dann Funktionen → Entwickeln auf dem Pi','install with sudo ./install.sh --entwickeln, then Features → Develop on the Pi'))}</small></span></div>`;
   const off=!d.internet||o.fehler&&!o.t;
   h+=`<div class="zrow"><span class="pill ${off||!o.t?'':o.warn.length?'bad':'ok'}">${esc(t('Python-Pakete','Python packages'))}</span><span><b>${esc(off?t('nicht geprüft, kein Internet','not checked, no internet'):!o.t?t('noch nicht geprüft','not checked yet'):o.warn.length?t(`${o.warn.length} Sicherheitswarnungen (OSV)`,`${o.warn.length} security warnings (OSV)`):t('keine Warnung (OSV)','no warning (OSV)'))}</b><small>${
     o.warn.map(w=>`<code>${esc(w.n)} ${esc(w.v)}</code> ${esc(w.ids.join(', '))}`).join(' · ')}${o.warn.length?' · ':''}${esc(t(`${o.n} Pakete gepinnt`,`${o.n} packages pinned`))}${o.t?esc(t(` · geprüft ${suAgo(o.t)}`,` · checked ${suAgo(o.t)}`)):''}</small></span></div></div>`;

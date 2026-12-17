@@ -100,7 +100,7 @@ async def propose(uid):
     os.makedirs(profiles._path(uid), mode=0o700, exist_ok=True)
     with open(os.open(_file(uid, "memory-tidy-checked"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         f.write(str(int(time.time())))   # first, so a failing model does not retry every few minutes
-    if len(facts) < 2 or not ccfg.get("llm_url"):
+    if len(facts) < 2 or not llm.eingerichtet():
         return None
     lines = [f"{x['id']} | {datetime.date.fromtimestamp(x.get('created', 0)):%Y-%m-%d} | {x['text']}" for x in facts]
     prop = parse(await llm.complete(SYSTEM, "\n".join(lines)[:24000], "Gedächtnis aufräumen", 1500, timeout=180,

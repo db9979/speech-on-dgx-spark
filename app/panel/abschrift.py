@@ -9,9 +9,9 @@
   quiet minutes (wissen.quiet). One piece per step: ffmpeg cuts PIECE seconds (OVERLAP more at the front) as 16 kHz mono
   WAV, only from the local file (-protocol_whitelist file,pipe, fixed arguments, no shell, no name of the user in a
   command), and the Spark's own speech recognition writes it down through vorrang.run("Abschrift"): cancelled as soon
-  as somebody speaks, the same piece again in the next pause. The request carries stufe.headers("hinten"): with the key
-  the ASR service lets it wait behind every person and does not mark it as speech (common.SpeechMark, Fund 0.1), else
-  it would stop itself and all other background work. The words at the edge that the overlap heard twice go by a fixed
+  as somebody speaks, the same piece again in the next pause. At this device's stand-in (Parakeet, Notbetrieb) the
+  request carries the stage "hinten" with the key (endpunkte.kopf): it waits behind every person and is not marked as
+  speech (common.SpeechMark, Fund 0.1), else it would stop itself and all other background work. The words at the edge that the overlap heard twice go by a fixed
   rule (trim_edge). Recordings longer than LONG_S only after wissen.long_ok (night window "Lange Dokumente nachts
   lesen"); at most chat.doc_audio_day_min minutes per profile and day (documents.count_today key "abschrift"; none for
   a profile without daily limits, coadmin.unbegrenzt).
@@ -44,7 +44,7 @@ import documents
 import features
 import guard
 import profiles
-from common import DayCounter, fester_ordner, load_config, model_url
+from common import DayCounter, fester_ordner, load_config
 from core import assistant, browser_profile
 
 router = APIRouter()
@@ -248,16 +248,13 @@ def aufnehmen(uid, name, src):
 
 # ---------------------------------------------------------------- the quiet chain
 async def hoeren(wav, uid=None):
-    """The speech recognition's text of one piece (tests replace this). Stage "hinten" with the panel's key."""
+    """The speech recognition's text of one piece (tests replace this). Stage "hinten" (only at this device's stand-in)."""
     import httpx
-    import stufe
+    import sprachweg
     import verbrauch
-    from core import api_headers
-    cfg = load_config()
     async with httpx.AsyncClient(timeout=httpx.Timeout(ASR_TIMEOUT, connect=5)) as c:
-        r = await c.post(model_url("asr", "/v1/audio/transcriptions", cfg), files={"file": ("teil.wav", wav)},
-                         data={"language": "auto", "response_format": "json"},
-                         headers=dict(api_headers(), **stufe.headers("hinten")))
+        r = await c.post(sprachweg.asr_url(), files={"file": ("teil.wav", wav)}, data=sprachweg.asr_form("auto"),
+                         headers=sprachweg.asr_kopf("hinten"))
     verbrauch.heard("Abschrift", r, uid)
     r.raise_for_status()
     return str(r.json().get("text", "")).strip()[:20000]

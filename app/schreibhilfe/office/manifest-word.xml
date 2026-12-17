@@ -7,7 +7,7 @@
            xsi:type="TaskPaneApp">
   <Id>27be0763-da30-4c53-9e39-87f796f500ec</Id>
   <Version>1.0.0.0</Version>
-  <ProviderName>Speech on DGX Spark</ProviderName>
+  <ProviderName>Speech</ProviderName>
   <DefaultLocale>de-DE</DefaultLocale>
   <DisplayName DefaultValue="Spark Schreibhilfe"/>
   <Description DefaultValue="Markierten Text mit dem eigenen Spark korrigieren, glätten, kürzen oder übersetzen."/>

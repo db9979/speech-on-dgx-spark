@@ -8,20 +8,17 @@ import sys
 import tempfile
 import time
 
-import httpx
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import backup  # noqa: E402
 import guard  # noqa: E402
-import llm  # noqa: E402
 import health  # noqa: E402
 import kiwix  # noqa: E402
 import profiles  # noqa: E402
 import quality  # noqa: E402
 import vorrang  # noqa: E402
-from common import load_config  # noqa: E402
 from core import spawn, DEFAULTS, admin_code_fresh, auth, json_body  # noqa: E402
 
 router = APIRouter()
@@ -143,24 +140,14 @@ def _keep_admin(request):
 
 def _check_config(new):
     """Settings from a backup get the same checks as the settings page: keys of this version only
-    (newer keys from the defaults), the installed backends kept, every value validated."""
+    (newer keys from the defaults), every value validated. The endpoints (endpunkte.json) are not in a backup."""
     import admin
     with open(DEFAULTS) as fh:
         defaults = json.load(fh)
-    cur = load_config()
     out = {}
     for sec, vals in defaults.items():
         got = new.get(sec) if isinstance(new.get(sec), dict) else {}
         out[sec] = dict(vals, **{k: v for k, v in got.items() if k in vals})
-    for sec in ("asr", "tts"):
-        out[sec]["backend"] = cur.get(sec, {}).get("backend", out[sec]["backend"])
-    # the 1.7B recognizer under vLLM needs an engine share of 0.055 (admin.validate); a backup from a computer with
-    # another backend or an older share gets what install.sh gives it (--asr 1.7b), so a move to the Raspberry Pi
-    # never fails on it (V01.0.636: tars' settings were refused there)
-    a = out["asr"]
-    if a.get("backend") == "vllm" and "1.7B" in str(a.get("model")) and isinstance(a.get("engine_mem"), (int, float)) \
-            and not isinstance(a["engine_mem"], bool) and a["engine_mem"] < 0.055:
-        a["engine_mem"] = 0.06
     if isinstance(out["chat"].get("defaults"), dict):
         out["chat"]["defaults"] = profiles.clean_settings(out["chat"]["defaults"])
     try:
@@ -245,8 +232,7 @@ async def kiwix_check(request: Request):
 @router.get("/api/quality", dependencies=[Depends(auth)])
 def quality_result():
     return {"running": quality.running(), "progress": quality.progress(), "last": quality.last(), "own": quality.own(),
-            "compare": quality.compare(), "helfer": quality.helfer_last(),
-            "fremd": bool(quality.fremd_jetzt())}   # „Fremden Dienst prüfen“ only while one answers
+            "compare": quality.compare(), "helfer": quality.helfer_last()}
 
 
 @router.delete("/api/quality/cases/{cid}", dependencies=[Depends(auth)])
@@ -263,7 +249,7 @@ async def quality_now(request: Request):
     if not quality.running():   # "qwen": once with Qwen's recommended word choice (quality.QWEN_SAMPLING)
         # "helfer": Hilfsmodell vergleichen (quality.helfer_run), plain questions to both models
         spawn(quality.helfer_run("manual") if body.get("sampling") == "helfer"
-              else quality.run("manual", body["sampling"] if body.get("sampling") in ("qwen", "fremd") else "eigen"))
+              else quality.run("manual", body["sampling"] if body.get("sampling") == "qwen" else "eigen"))
         await asyncio.sleep(0.1)
     return {"running": True, "progress": quality.progress(), "last": quality.last(), "helfer": quality.helfer_last()}
 
@@ -289,28 +275,3 @@ async def setup_done(request: Request):
     with open(SETUP_FILE, "w") as f:
         json.dump({"done": done}, f)
     return {"done": done}
-
-
-@router.post("/api/setup/llm-test", dependencies=[Depends(auth)])
-async def setup_llm_test(request: Request):
-    """Can the panel reach this LLM address (with this key, or the stored one)? Lists its models."""
-    body = await request.json()
-    ccfg = load_config().get("chat", {})
-    url = str(body.get("url") or ccfg.get("llm_url", "")).rstrip("/")
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(400, "the address must start with http:// or https://")
-    # the stored key only ever goes to the stored address, never to one typed into this test
-    stored = llm.key(ccfg) if url == str(ccfg.get("llm_url", "")).rstrip("/") else ""
-    key = str(body.get("key") or stored)
-    try:
-        async with httpx.AsyncClient(timeout=10) as c:
-            r = await c.get(url + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
-    except httpx.HTTPError as e:
-        return {"ok": False, "error": f"not reachable ({type(e).__name__})"}
-    if r.status_code in (401, 403):
-        return {"ok": False, "error": "the key is rejected (401)"}
-    try:
-        models = [m["id"] for m in r.json()["data"]]
-    except Exception:
-        return {"ok": False, "error": f"no model list (HTTP {r.status_code})"}
-    return {"ok": True, "models": models[:20]}

@@ -234,10 +234,6 @@ THINGS = {
     # Lautsprecher (esp32.py, plan ios-nativ Paket 3): the own speakers, name, volume, microphone, own updates, the switch
     # „Raum“, „Test“, „Netz prüfen“, „Jetzt aktualisieren“ and the diagnosis; each path checks its owner (_mine) and the
     # release again. Setting up, pairing, removing and the voice code word stay in the browser.
-    # Eigene Stimme (stimmdesign.py, plan ios-nativ Paket 4): the 20 fixed voices and the own ones, „▶“, a probe from the
-    # fields and own words (the day's limit counts), „Übernehmen“ (only the last probe, never audio sent along), delete
-    "stimmdesign": ((("GET",), r"/api/stimmdesign"), (("GET",), r"/api/stimmdesign/hoeren/[a-z0-9-]{3,40}"),
-                    (("POST",), r"/api/stimmdesign/(?:probe|eigene)"), (("DELETE",), r"/api/stimmdesign/eigene/eigen-[0-9a-f]{16}")),
     "esp32": ((("GET",), r"/api/profile/esp32"), (("PUT",), rf"/api/profile/esp32/{_DEV}"),
               (("GET",), rf"/api/profile/esp32/{_DEV}/diag"), (("POST",), rf"/api/profile/esp32/{_DEV}/(?:test|check|update)")),
 }
@@ -588,8 +584,7 @@ def app_settings(request: Request, prof=Depends(own_profile)):
             "style": p.get("style", "") if features.allowed("style", prof["id"], chat) else None,
             "rights": {k: bool(p.get(k)) for k in RIGHTS},
             "allow": {"proactive": proactive.enabled() and not features.blocked("proactive", prof["id"], chat),
-                      "documents": features.allowed("documents", prof["id"], chat),
-                      "stimmdesign": features.allowed("stimmdesign", prof["id"], chat)},   # Gespräch → Eigene Stimme
+                      "documents": features.allowed("documents", prof["id"], chat)},
             # services the admin released for this profile ("Von selbst" can only use those)
             "services": {k: features.allowed(f, prof["id"], chat)
                          for k, f in (("wx_on", "weather"), ("par_on", "parcels"), ("fd_on", "fuerdich"), ("con_on", "contacts"))}}

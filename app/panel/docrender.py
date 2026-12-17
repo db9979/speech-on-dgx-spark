@@ -48,7 +48,7 @@ STYLES = {
               "fg": "1D2433", "muted": "5F6B85", "font": "Arial", "head": "Arial", "dark": False},
 }
 PALETTE = ("EA8034", "16A34A", "DC2626", "9333EA", "0284C7", "CA8A04")   # after accent and accent2 (charts)
-# fonts for PDF and chart pictures: the first that exists (DejaVu is on Ubuntu and DGX OS); without one the PDF
+# fonts for PDF and chart pictures: the first that exists (DejaVu is on Debian and Ubuntu); without one the PDF
 # uses the built-in Helvetica and characters outside Latin-1 are replaced (LATIN1)
 FONT_DIRS = ("/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu", "/usr/share/fonts/TTF")
 LATIN1 = {"„": '"', "“": '"', "”": '"', "‚": "'", "‘": "'", "’": "'", "–": "-", "—": "-", "…": "...", "€": "EUR",

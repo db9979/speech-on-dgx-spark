@@ -165,35 +165,32 @@ class Words(MusicBase):
 
     def test_metadata_one_key_and_tempo_per_field(self):
         """Tempo, key and time signature go as the song's metadata, the same for every piece of a field (smooth
-        crossfades) and only values the engine's planner knows (musik_server.KEYSCALE, TIMESIG, BPM)."""
-        import musik_server
+        crossfades) and only values the music protocol knows (musik.KEYSCALE, TIMESIG, BPM)."""
+        import musik
         for welt in list(dm.STIL) + ["eigene", EVIL]:
             for st in dm.STIMMUNGEN:
                 m = dm.meta(welt, st)
                 self.assertEqual(m, dm.meta(welt, st))
-                self.assertTrue(musik_server.KEYSCALE.fullmatch(m["keyscale"]), m)
-                self.assertIn(m["timesignature"], musik_server.TIMESIG)
-                self.assertTrue(musik_server.BPM[0] <= m["bpm"] <= musik_server.BPM[1])
-                self.assertTrue(musik_server.NEGATIVE.fullmatch(m["negative"]) and len(m["negative"]) <= musik_server.MAX_NEGATIVE)
+                self.assertTrue(musik.KEYSCALE.fullmatch(m["keyscale"]), m)
+                self.assertIn(m["timesignature"], musik.TIMESIG)
+                self.assertTrue(musik.BPM[0] <= m["bpm"] <= musik.BPM[1])
+                self.assertTrue(musik.NEGATIVE.fullmatch(m["negative"]) and len(m["negative"]) <= musik.MAX_NEGATIVE)
                 self.assertEqual(m["keyscale"].endswith("major"), st in dm.DUR)
         self.assertEqual(dm.meta("fantasy", "kampf")["keyscale"], "D minor")
         self.assertEqual(dm.meta("horror", "sieg")["keyscale"], "Eb major")
         self.assertNotEqual(dm.meta("fantasy", "boss")["keyscale"], dm.meta("fantasy", "kampf")["keyscale"])   # the boss: its own key
 
     def test_the_request_carries_the_metadata(self):
-        """A piece's body goes to the service with tempo, key, time signature and the negative prompt; the service
-        hands all of them to the engine (with all of them its planner keeps the caption word for word)."""
-        import musik_server
+        """A piece's body goes to the Musik-Endpunkt with tempo, key, time signature and the negative prompt as fields
+        of the music protocol (with all of them the engine's planner keeps the caption word for word)."""
         import random
         self.music_on()
         self.assertEqual(asyncio.run(dm.make("fantasy", "kampf", random.Random(3))), "ok")
         body = self.made[-1]
         self.assertEqual({k: body[k] for k in ("bpm", "keyscale", "timesignature", "negative")}, dm.meta("fantasy", "kampf"))
-        req = musik_server.request_body(dict(body, variant=None))
-        self.assertEqual((req["bpm"], req["keyscale"], req["timesignature"], req["lm_negative_prompt"]),
+        self.assertEqual((body["bpm"], body["keyscale"], body["timesignature"], body["negative"]),
                          (100, "D minor", "4", dm.NEGATIV))
-        self.assertEqual(req["caption"], body["caption"])
-        self.assertNotIn("bpm", req["caption"])
+        self.assertNotIn("bpm", body["caption"])
 
     def test_game_text_never_reaches_the_model(self):
         self.music_on()
@@ -463,11 +460,11 @@ class Doors(MusicBase):
 
     def test_quality_length_and_loudness_from_fixed_lists(self):
         """Plan dungeon-musik-tuning V6a: the admin picks a level, a length and a loudness from fixed lists only; a
-        left-out choice keeps its value; the names are the music service's own (musikmodell, one source)."""
-        import musikmodell
+        left-out choice keeps its value; the names are the music protocol's own (musik.QUALITAET, LAUT, one source)."""
+        import musik
         from tests.test_dungeon import ADMIN
-        self.assertEqual(set(dm.QUALITAETEN), set(musikmodell.QUALITAET))
-        self.assertEqual(set(dm.LAUT), set(musikmodell.LAUT))
+        self.assertEqual(set(dm.QUALITAETEN), set(musik.QUALITAET))
+        self.assertEqual(set(dm.LAUT), set(musik.LAUT))
         self.assertEqual(dm.settings(), dict(dm.STANDARD, an=False, stuecke=dm.ZIEL, mb=dm.MB))
         self.assertEqual((dm.STANDARD["qualitaet"], dm.LAENGEN[dm.STANDARD["laenge"]][0]), ("schnell", dm.LAENGE))   # as before
         base = {"an": True, "stuecke": 8, "mb": 300}

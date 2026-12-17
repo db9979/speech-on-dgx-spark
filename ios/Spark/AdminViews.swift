@@ -131,9 +131,7 @@ struct AdminView: View {
                     NavigationLink("Überblick") { StatusView() }
                     NavigationLink("Logs") { LogsView() }
                     if s.role != "manager" { NavigationLink("Prüfen") { ChecksView() } }
-                    if s.role != "manager" { NavigationLink("Werkstatt") { WerkstattView() } }
                     if s.role != "manager" { NavigationLink("Verbrauch") { UsageView() } }
-                    if s.role != "manager" { NavigationLink("Modelle") { ModelsView() } }
                     if s.role != "manager" { NavigationLink("Praxistest") { PraxisView() } }
                     if s.role != "manager" { NavigationLink("Wartungspause") { WartungView() } }
                     if s.role != "manager" { NavigationLink("Schwachstellen") { SchwachView() } }
@@ -226,7 +224,7 @@ struct StatusView: View {
                     }
                 }
             }
-            let sys = d["system"] as? [String: Any] ?? [:], gpu = d["gpu"] as? [String: Any] ?? [:]
+            let sys = d["system"] as? [String: Any] ?? [:]
             // people with a request in the last 10 minutes (aktiv.py, the same number as on the case's display)
             let ak = (d["glance"] as? [String: Any])?["aktiv"] as? [String: Any] ?? [:]
             Section("Spark") {
@@ -234,36 +232,22 @@ struct StatusView: View {
                 LabeledContent("Profile / Gäste") { Text(verbatim: Self.num(ak["profile"]) + " / " + Self.num(ak["gaeste"])) }
                 LabeledContent("Speicher frei") { Text(verbatim: Self.num(sys["mem_avail_gib"]) + " / " + Self.num(sys["mem_total_gib"]) + " GiB") }
                 LabeledContent("CPU") { Text(verbatim: Self.num(sys["cpu"]) + " %") }
-                LabeledContent("GPU") { Text(verbatim: Self.num(gpu["util"]) + " % · " + Self.num(gpu["temp"]) + " °C · " + Self.num(gpu["power"]) + " W") }
             }
-            // Zustand → Überblick → Rechner (rechnerblick.py): with the models on another computer both computers side by
-            // side like the panel's Spiegel-Karten (Dominik 2026-10-20): one row per value, the model computer left and
-            // the panel computer right, the same rows in the same order, „–“ where a computer lacks a value, „Wer rechnet
-            // gerade“ with always the same lines; numbers and fixed words only, the colour follows the panel's "stufe"
+            // Zustand → Überblick → Rechner (rechnerblick.py): this computer's card like the panel's (one row per value,
+            // „Wer rechnet gerade“ with always the same lines); numbers and fixed words only, the colour follows "stufe"
             let rech = d["rechner"] as? [String: Any] ?? [:]
             if rech["an"] as? Bool == true {
                 let liste = rech["liste"] as? [[String: Any]] ?? []
-                let m = liste.first { $0["id"] as? String == "modell" } ?? [:]
                 let p = liste.first { $0["id"] as? String == "panel" } ?? [:]
                 Section("Rechner") {
-                    HStack(alignment: .top, spacing: 12) {
-                        ForEach(0..<2, id: \.self) { i in
-                            let c = i == 0 ? m : p
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: Self.rechnerName(c)).font(.subheadline.weight(.semibold))
-                                Text(Self.stufe(c)).font(.caption).foregroundStyle(Self.stufeFarbe(c))
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: Self.rechnerName(p)).font(.subheadline.weight(.semibold))
+                        Text(Self.stufe(p)).font(.caption).foregroundStyle(Self.stufeFarbe(p))
                     }
-                    ForEach(Self.vergleich(m, p), id: \.0) { _, name, a, b in
+                    ForEach(Self.zeilen(p), id: \.0) { _, name, a in
                         VStack(alignment: .leading, spacing: 2) {
                             if !name.isEmpty { Text(verbatim: name).font(.caption).foregroundStyle(.secondary) }
-                            HStack(alignment: .top, spacing: 12) {
-                                Text(verbatim: a).frame(maxWidth: .infinity, alignment: .leading)
-                                Text(verbatim: b).frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .font(.callout.monospacedDigit())
+                            Text(verbatim: a).font(.callout.monospacedDigit())
                         }
                     }
                 }
@@ -386,32 +370,21 @@ struct StatusView: View {
         return n == n.rounded() ? String(Int(n)) : String(format: "%.1f", n)
     }
 
-    /// the rows of Zustand → Überblick → Rechner for both computers side by side, in the order of the panel's cards
-    /// (admin.js zRCard): (key, name, model computer, panel computer); „–“ where a computer lacks the value
-    static func vergleich(_ m: [String: Any], _ p: [String: Any]) -> [(String, String, String, String)] {
-        var out: [(String, String, String, String)] = []
-        func add(_ key: String, _ name: String, _ f: ([String: Any]) -> String) { out.append((key, name, f(m), f(p))) }
+    /// the rows of Zustand → Überblick → Rechner, in the order of the panel's card (admin.js zRCard): (key, name, value)
+    static func zeilen(_ p: [String: Any]) -> [(String, String, String)] {
+        var out: [(String, String, String)] = []
+        func add(_ key: String, _ name: String, _ f: ([String: Any]) -> String) { out.append((key, name, f(p))) }
         add("cpu", "CPU") { num($0["cpu"]) + " %" }
         add("ram", String(localized: "Speicher frei")) { num($0["ram_frei"]) + " / " + num($0["ram_total"]) + " GiB" }
-        add("gpu", "GPU") { c in
-            guard c["id"] as? String == "modell" else { return "–" }
-            let g = c["gpu"] as? [String: Any] ?? [:]
-            return num(g["util"]) + " % · " + num(g["power"]) + " W"
-        }
-        add("temp", String(localized: "Temperatur")) { c in
-            let g = c["gpu"] as? [String: Any] ?? [:]
-            return num(c["temp"] is NSNumber ? c["temp"] : g["temp"]) + " °C"
-        }
+        add("temp", String(localized: "Temperatur")) { num($0["temp"]) + " °C" }
         add("platte", String(localized: "Platte frei")) { num($0["platte_frei"]) + " GB · " + num($0["platte_pct"]) + " %" }
         add("netz", String(localized: "Netz")) { "↓ " + num($0["netz_rx_mbs"]) + " ↑ " + num($0["netz_tx_mbs"]) + " MB/s" }
         add("eigen", "") { c in
-            if c["id"] as? String == "modell" { return String(localized: "Sprachmodell") + ": " + (c["llm"] as? String ?? "–") }
             let hg = c["haenger"] as? [String: Any] ?? [:]
             return String(localized: "Panel hing") + ": \((hg["n"] as? NSNumber)?.intValue ?? 0)×"
         }
-        let wm = wer(m), wp = wer(p)
-        for i in 0..<max(wm.count, wp.count) {
-            out.append(("wer\(i)", i == 0 ? String(localized: "Wer rechnet gerade") : "", i < wm.count ? wm[i] : "", i < wp.count ? wp[i] : ""))
+        for (i, z) in wer(p).enumerated() {
+            out.append(("wer\(i)", i == 0 ? String(localized: "Wer rechnet gerade") : "", z))
         }
         add("dienste", String(localized: "Dienste")) { dienste($0) }
         return out
@@ -444,13 +417,12 @@ struct StatusView: View {
 
     /// a computer of Zustand → Überblick → Rechner: its host name and its role
     static func rechnerName(_ c: [String: Any]) -> String {
-        let rolle = c["id"] as? String == "modell" ? String(localized: "Modell-Rechner") : String(localized: "Panel-Rechner")
+        let rolle = String(localized: "Panel-Rechner")
         let name = c["name"] as? String ?? ""
         return name.isEmpty ? rolle : name + " · " + rolle
     }
 
     static func stufe(_ c: [String: Any]) -> LocalizedStringKey {
-        if c["id"] as? String == "modell" && c["ok"] as? Bool == false { return "antwortet nicht" }
         switch c["stufe"] as? String {
         case "bad": return "Fehler"
         case "warn": return "Hinweis"
@@ -488,416 +460,6 @@ struct StatusView: View {
 }
 
 // ---------------------------------------------------------------- Zustand → Verbrauch (verbrauch.py, admin only)
-
-/// Zustand → Modelle (stage E1): the model catalog, the models that run, the memory budget and the last measurement.
-/// With Funktionen → Modelle wechseln: „Wechseln“, „Zurückholen“, own models and „Messen“ per model.
-struct ModelsView: View {
-    @State private var d: [String: Any] = [:]
-    @State private var error: String?
-    @State private var ask: [String: String]?      // stage E4: {art, id, name} to switch, or {art, zurueck} to bring back
-    @State private var eArt = "llm"                // stage E5: an own model from Hugging Face, found by „Suchen“
-    @State private var eRepo = ""
-    @State private var vorschlag: [String: Any]?
-    @State private var offen = ""                  // the kind whose models show as a choice („Wechseln“ on its row)
-    @State private var mehr = false                // „Mehr“: measurements, Lange Gespräche, Zurückholen
-    @State private var suche = ""
-    @State private var treffer: [[String: Any]]?
-    @State private var platz = ""                  // „Lange Gespräche“: the picked choice (modelle.PLATZ)
-
-    var body: some View {
-        let w = d["wechsel"] as? [String: Any] ?? [:]
-        let an = w["an"] as? Bool == true, misst = w["misst"] as? Bool == true
-        let laeuft = w["laeuft"] as? Bool == true || misst      // a switch and a measurement never run at once
-        let alte = w["alte"] as? [String: Any] ?? [:]
-        let eigene = an && w["eigene"] as? Bool == true
-        let arten = (d["arten"] as? [[String: Any]] ?? []).filter { !($0["modelle"] as? [[String: Any]] ?? []).isEmpty }
-        List {
-            if let e = error { Text(SparkAPI.way(e)).foregroundStyle(Theme.badText) }
-            if let st = w["start"] as? [String: Any] { startSection(st) }
-            if misst {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Eine Messung läuft. Das Sprachmodell pausiert so lange; die Zahlen erscheinen hier, sobald sie fertig ist.").foregroundStyle(.secondary)
-                    let stand = w["stand"] as? [String] ?? []
-                    if stand.isEmpty { ProgressView() } else {     // the measurement's own lines: fixed words and numbers
-                        Text(verbatim: stand.joined(separator: "\n")).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    }
-                }
-            } else if laeuft && w["start"] == nil {
-                Text(SparkAPI.way(String(localized: "Ein Modellwechsel läuft. Fortschritt unter Zustand → Logs."))).foregroundStyle(.secondary)
-            }
-            if let p = w["probe"] as? [String: Any], !laeuft || misst { probeSection(p) }
-            let b = d["budget"] as? [String: Any] ?? [:]
-            Section {
-                let ges = (b["gesamt"] as? NSNumber)?.doubleValue ?? 0
-                let belegt = ["fest", "system", "reserve"].reduce(0.0) { $0 + ((b[$1] as? NSNumber)?.doubleValue ?? 0) }
-                if ges > 0 {
-                    Self.balken(b, ges: ges)
-                    Text("Grau: System und Reserve · heller: bei Bedarf · Bilder oder Musik: ein Platz, nie beide").font(.caption).foregroundStyle(.secondary)
-                }
-                LabeledContent("Fest belegt") { Text(verbatim: Self.gib(belegt) + " / " + Self.gib(ges)) }
-                LabeledContent("Frei für Modelle bei Bedarf") { Text(verbatim: Self.gib(b["frei"])) }
-                ForEach(Array(arten.enumerated()), id: \.offset) { _, a in
-                    let art = a["art"] as? String ?? ""
-                    let rows = a["modelle"] as? [[String: Any]] ?? []
-                    let m = rows.first { $0["aktiv"] as? Bool == true }
-                    let wahl = an && !laeuft && (rows.contains { $0["aktiv"] as? Bool != true && ($0["waehlbar"] as? Bool == true || $0["messbar"] as? Bool == true) }
-                                                 || (eigene && (art == "llm" || art == "sehen")))
-                    HStack {
-                        if let m { Circle().fill(Self.farbe(art).opacity(m["betrieb"] as? String == "resident" ? 1 : 0.4)).frame(width: 10, height: 10) }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: a["name"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
-                            Text(verbatim: m?["name"] as? String ?? "–")
-                            if let m { Text(verbatim: Self.kurz(m)).font(.caption).foregroundStyle(.secondary) }
-                        }
-                        Spacer()
-                        if wahl {
-                            Button(LocalizedStringKey(offen == art ? "Schließen" : "Wechseln")) { offen = offen == art ? "" : art; treffer = nil; suche = "" }
-                                .buttonStyle(.bordered).font(.caption)
-                        }
-                    }
-                }
-            } header: { Text("Läuft jetzt") } footer: {
-                if !an {
-                    Text(SparkAPI.way(String(localized: "Zum Wechseln und Messen Funktionen → Modelle wechseln einschalten. Messen geht auch auf dem Spark: sudo speech-spark modelle messen")))
-                }
-            }
-            if an && !laeuft, let a = arten.first(where: { $0["art"] as? String == offen }) {
-                wahlSection(a, eigene: eigene)
-                if eigene && (offen == "llm" || offen == "sehen") { sucheSection() }
-            }
-            Section {
-                Button(LocalizedStringKey(mehr ? "Weniger anzeigen" : "Mehr: Lange Gespräche, Messwerte, Messen, Zurückholen")) { mehr.toggle() }
-            }
-            if mehr && !laeuft, let p = w["platz"] as? [String: Any] {
-                let wahl = p["wahl"] as? [[String: Any]] ?? []
-                let jetzt = p["jetzt"] as? String ?? "standard"
-                Section {
-                    Picker("Lange Gespräche", selection: Binding(get: { platz.isEmpty ? jetzt : platz }, set: { platz = $0 })) {
-                        ForEach(Array(wahl.enumerated()), id: \.offset) { _, x in
-                            let nein = x["nein"] as? String ?? ""
-                            Text(verbatim: (x["name"] as? String ?? "") + ((x["plus_gib"] as? NSNumber)?.doubleValue ?? 0 > 0
-                                ? " (+" + Self.gib(x["plus_gib"]) + ")" : "") + (nein.isEmpty || nein == "schon" ? "" : " ✕"))
-                                .tag(x["id"] as? String ?? "")
-                        }
-                    }.pickerStyle(.inline).labelsHidden()
-                    let gewaehlt = platz.isEmpty ? jetzt : platz
-                    let ok = (wahl.first { $0["id"] as? String == gewaehlt }?["nein"] as? String ?? "x").isEmpty
-                    Button("Übernehmen") { ask = ["platz": gewaehlt] }.disabled(gewaehlt == jetzt || !ok)
-                } header: { Text("Lange Gespräche") } footer: {
-                    Text("Alle Gespräche teilen sich einen Gesprächsspeicher. Mehr Platz kostet Speicher, der Bildern, Musik und dem Sehen-Modell fehlt. Das Sprachmodell startet dafür neu.")
-                }
-            }
-            if mehr {
-                ForEach(Array(arten.enumerated()), id: \.offset) { _, a in
-                    let rows = a["modelle"] as? [[String: Any]] ?? []
-                    let art = a["art"] as? String ?? ""
-                    Section {
-                        ForEach(Array(rows.enumerated()), id: \.offset) { _, m in
-                            LabeledContent {
-                                Text(verbatim: ((m["gemessen"] as? Bool ?? false) ? "" : "~") + Self.gib(m["aktiv"] as? Bool == true ? (m["gib"] ?? m["need_gib"]) : m["need_gib"]))
-                            } label: {
-                                VStack(alignment: .leading) {
-                                    Text(verbatim: m["name"] as? String ?? "")
-                                    if m["aktiv"] as? Bool == true { Text("läuft").font(.caption).foregroundStyle(Theme.okText) }
-                                    if let t = Self.mess(m["messung"]) { Text(verbatim: t).font(.caption).foregroundStyle(.secondary) }
-                                    if !laeuft && m["messbar"] as? Bool == true {
-                                        Button("Messen") {
-                                            ask = ["id": m["id"] as? String ?? "", "name": m["name"] as? String ?? "", "messen": "1"]
-                                        }.font(.caption).buttonStyle(.borderless)
-                                    }
-                                }
-                            }
-                        }
-                        if an, let alt = alte[art] as? [String: Any], (alt["tage_frei"] as? Int ?? 0) > 0, !laeuft {
-                            Button("Vorheriges Modell zurückholen") { ask = ["art": art, "zurueck": "1"] }
-                        }
-                    } header: { Text(verbatim: a["name"] as? String ?? "") }
-                }
-            }
-        }
-        .navigationTitle("Modelle")
-        .refreshable { await load() }
-        .task { await load() }
-        .task(id: misst || startet) {      // while a measurement runs or the language model starts: every few seconds
-            while (misst || startet) && !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(8))
-                await load()
-                if (d["wechsel"] as? [String: Any])?["misst"] as? Bool != true && !startet { break }
-            }
-        }
-        .confirmationDialog(LocalizedStringKey(ask?["probe"] != nil ? "Modell ausprobieren?" : ask?["verwerfen"] != nil
-                                               ? "Frage verwerfen?" : ask?["zurueck"] != nil ? "Vorheriges Modell zurückholen?" : ask?["loeschen"] != nil
-                                               ? "Eigenes Modell löschen?" : ask?["dazu"] != nil ? "Eigenes Modell hinzufügen?"
-                                               : ask?["messen"] != nil ? "Modell messen?" : ask?["platz"] != nil
-                                               ? "Lange Gespräche einstellen?" : "Modell wechseln?"),
-                            isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), titleVisibility: .visible) {
-            Button("Ja") { if let a = ask { Task { await send(a) } } }
-        } message: {
-            if ask?["probe"] != nil {
-                Text("Der Spark lädt es falls nötig und misst es; das Sprachmodell pausiert für etwa 10 bis 25 Minuten. Danach fragt die Seite, ob gewechselt wird.")
-            } else if ask?["verwerfen"] != nil {
-                Text("Gewechselt wird nichts.")
-            } else if ask?["messen"] != nil {
-                Text("Das Sprachmodell pausiert für etwa 10 bis 25 Minuten und startet danach wieder. Gewechselt wird nichts.")
-            } else if ask?["platz"] != nil {
-                Text("Das Sprachmodell startet dafür neu und antwortet ein paar Minuten nicht.")
-            } else if ask?["loeschen"] != nil {
-                Text("Das Modell kommt aus der Liste und von der Platte.")
-            } else if ask?["dazu"] != nil, let v = vorschlag {
-                Text(verbatim: String(format: String(localized: "Stand %@, Platte %@ GB, Speicher ~%@, Lizenz %@. Geladen wird erst beim Ausprobieren."),
-                                      String((v["revision"] as? String ?? "").prefix(12)), "\((v["platte_gb"] as? NSNumber)?.intValue ?? 0)",
-                                      Self.gib(v["need_gib"]), v["lizenz"] as? String ?? ""))
-            } else {
-                Text("Der Spark lädt und prüft das Modell; das alte bleibt 7 Tage zum Zurückholen.")
-            }
-        }
-    }
-
-    /// The language model switches or starts and has not ended yet (llmstart).
-    private var startet: Bool {
-        ((d["wechsel"] as? [String: Any])?["start"] as? [String: Any])?["ende"] as? Bool == false
-    }
-
-    /// Dominik 2026-10-18 „5a“: the same six steps as the panel's card; the texts come from the panel (llmstart.zeigen).
-    /// When it is done, the heading says so and every admin gets a note.
-    @ViewBuilder private func startSection(_ x: [String: Any]) -> some View {
-        let zeilen = x["zeilen"] as? [[String: Any]] ?? []
-        Section {
-            ForEach(Array(zeilen.enumerated()), id: \.offset) { _, z in
-                let zustand = z["zustand"] as? String ?? "offen"
-                HStack {
-                    Image(systemName: zustand == "ok" ? "checkmark.circle.fill" : zustand == "jetzt" ? "circle.dotted" : "circle")
-                        .foregroundStyle(zustand == "ok" ? Theme.ok : zustand == "jetzt" ? Color.accentColor : Color.secondary)
-                    Text(verbatim: z["name"] as? String ?? "")
-                    Spacer()
-                    Text(verbatim: z["zeit"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if let r = x["rest"] as? String, !r.isEmpty { Text(verbatim: r).foregroundStyle(.secondary) }
-        } header: { Text(verbatim: x["kopf"] as? String ?? "") } footer: {
-            if x["ende"] as? Bool == false {
-                Text("Solange antwortet das Sprachmodell nicht; der Chat sagt das mit der erwarteten Zeit.")
-            }
-        }
-    }
-
-    private func load() async {
-        do { d = try await AdminSession.shared.object("GET", "api/admin/modelle", query: ["lang": UsageView.de ? "de" : "en"]); error = nil }
-        catch { self.error = error.localizedDescription }
-    }
-
-    private func send(_ a: [String: String]) async {
-        let lang = ["lang": UsageView.de ? "de" : "en"]
-        do {
-            if a["probe"] != nil {
-                d = try await AdminSession.shared.object("POST", "api/admin/modelle/messen", query: lang, body: ["id": a["id"] ?? "", "probe": true])
-            } else if a["verwerfen"] != nil {
-                d = try await AdminSession.shared.object("DELETE", "api/admin/modelle/probe", query: lang)
-            } else if a["messen"] != nil {
-                d = try await AdminSession.shared.object("POST", "api/admin/modelle/messen", query: lang, body: ["id": a["id"] ?? ""])
-            } else if let p = a["platz"] {
-                d = try await AdminSession.shared.object("POST", "api/admin/modelle/platz", query: lang, body: ["platz": p])
-                platz = ""
-            } else if a["loeschen"] != nil {
-                let id = (a["id"] ?? "").addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-                d = try await AdminSession.shared.object("DELETE", "api/admin/modelle/eigen/" + id, query: lang)
-            } else if a["dazu"] != nil, let v = vorschlag {
-                d = try await AdminSession.shared.object("POST", "api/admin/modelle/eigen", query: lang,
-                                                         body: ["art": eArt, "repo": eRepo.trimmingCharacters(in: .whitespaces),
-                                                                "revision": v["revision"] as? String ?? ""])
-                treffer = treffer?.filter { $0["repo"] as? String != eRepo }
-                vorschlag = nil; eRepo = ""
-            } else if a["zurueck"] != nil {
-                d = try await AdminSession.shared.object("POST", "api/admin/modelle/zurueck", query: lang, body: ["art": a["art"] ?? ""])
-            } else {
-                d = try await AdminSession.shared.object("POST", "api/admin/modelle/wechseln", query: lang,
-                                                         body: ["art": a["art"] ?? "", "id": a["id"] ?? ""])
-            }
-            error = nil
-        } catch { self.error = error.localizedDescription }
-        ask = nil
-    }
-
-    /// „Hinzufügen“ on a hit: the full check of the newest commit, then the question with what would be added.
-    private func dazu(_ repo: String) async {
-        vorschlag = nil
-        do {
-            let r = try await AdminSession.shared.object("POST", "api/admin/modelle/eigen/pruefen", body: ["art": offen, "repo": repo])
-            vorschlag = r["vorschlag"] as? [String: Any]; eArt = offen; eRepo = repo; error = nil
-            if vorschlag != nil { ask = ["dazu": "1", "name": repo] }
-        } catch { self.error = error.localizedDescription }
-    }
-
-    private func suchen() async {
-        let q = suche.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return }
-        do {
-            let r = try await AdminSession.shared.object("POST", "api/admin/modelle/eigen/suche", body: ["art": offen, "q": q])
-            treffer = r["treffer"] as? [[String: Any]] ?? []; error = nil
-        } catch { self.error = error.localizedDescription }
-    }
-
-    /// After „Ausprobieren“: still measuring, broke off, or the numbers with „Wechseln“.
-    @ViewBuilder private func probeSection(_ p: [String: Any]) -> some View {
-        let name = p["name"] as? String ?? ""
-        Section {
-            if p["fertig"] as? Bool != true {
-                Text(verbatim: String(format: String(localized: "„%@“ wird ausprobiert: erst laden und messen, dann fragt die Seite hier."), name))
-            } else if p["ok"] as? Bool != true {
-                Text(verbatim: String(format: String(localized: "„%@“: die Messung ist abgebrochen. Das jetzige Modell bleibt."), name))
-                Button("Verwerfen") { ask = ["verwerfen": "1"] }
-            } else {
-                let t = (p["tok_s"] as? NSNumber).map { String(format: "%.1f tok/s", $0.doubleValue) } ?? "–"
-                let j = (p["jetzt_tok_s"] as? NSNumber).map { String(format: "%.1f tok/s", $0.doubleValue) } ?? "–"
-                LabeledContent(LocalizedStringKey("Ausprobiert")) { Text(verbatim: t) }
-                LabeledContent { Text(verbatim: j) } label: { Text(verbatim: p["jetzt_name"] as? String ?? "") }
-                if p["waehlbar"] as? Bool == true {
-                    Button("Wechseln") { ask = ["art": p["art"] as? String ?? "", "id": p["id"] as? String ?? "", "name": name] }
-                }
-                Button("Verwerfen") { ask = ["verwerfen": "1"] }
-            }
-        } header: { Text(verbatim: name) }
-    }
-
-    /// „Wechseln“ on a kind: its models with what can be done with each.
-    @ViewBuilder private func wahlSection(_ a: [String: Any], eigene: Bool) -> some View {
-        let art = a["art"] as? String ?? ""
-        Section {
-            ForEach(Array((a["modelle"] as? [[String: Any]] ?? []).enumerated()), id: \.offset) { _, m in
-                let nein = m["nein"] as? String ?? ""
-                let probe = (nein == "revision" || nein == "ungeprueft") && m["messbar"] as? Bool == true
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: m["name"] as? String ?? "")
-                        Text(verbatim: Self.kurz(m)).font(.caption).foregroundStyle(.secondary)
-                        if m["gewerblich"] as? Bool == false { Text("nur privat").font(.caption).foregroundStyle(Theme.warnText) }
-                    }
-                    Spacer()
-                    if m["aktiv"] as? Bool == true {
-                        Text("läuft").font(.caption).foregroundStyle(Theme.okText)
-                    } else if m["waehlbar"] as? Bool == true {
-                        Button("Wechseln") { ask = ["art": art, "id": m["id"] as? String ?? "", "name": m["name"] as? String ?? ""] }
-                            .buttonStyle(.bordered).font(.caption)
-                    } else if probe {
-                        Button("Ausprobieren") { ask = ["id": m["id"] as? String ?? "", "name": m["name"] as? String ?? "", "probe": "1"] }
-                            .buttonStyle(.bordered).font(.caption)
-                    } else {
-                        Text(LocalizedStringKey(Self.nein[nein] ?? "nicht wählbar")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .swipeActions {
-                    if eigene && m["eigen"] as? Bool == true && m["aktiv"] as? Bool != true {
-                        Button("Löschen", role: .destructive) {
-                            ask = ["id": m["id"] as? String ?? "", "name": m["name"] as? String ?? "", "loeschen": "1"]
-                        }
-                    }
-                }
-            }
-        } header: { Text(verbatim: a["name"] as? String ?? "") } footer: {
-            Text("„Ausprobieren“ lädt das Modell falls nötig und misst es; danach fragt die Seite mit den Zahlen, ob gewechselt wird. Das alte Modell bleibt 7 Tage zum Zurückholen.")
-        }
-    }
-
-    /// „Bei Hugging Face suchen“: the hits with the quick rules; „Hinzufügen“ checks the commit again.
-    @ViewBuilder private func sucheSection() -> some View {
-        Section {
-            HStack {
-                TextField("Suchwort", text: $suche).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .onSubmit { Task { await suchen() } }
-                Button("Suchen") { Task { await suchen() } }.disabled(suche.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            if let l = treffer, l.isEmpty { Text("Nichts gefunden.").foregroundStyle(.secondary) }
-            ForEach(Array((treffer ?? []).enumerated()), id: \.offset) { _, h in
-                let nein = h["nein"] as? String ?? ""
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: h["repo"] as? String ?? "")
-                        Text(verbatim: [(h["gb"] as? NSNumber).map { String(format: "%.1f GB", $0.doubleValue) } ?? "",
-                                        h["lizenz"] as? String ?? "", "\((h["downloads"] as? NSNumber)?.intValue ?? 0) ⬇"]
-                            .filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if nein.isEmpty {
-                        Button("Hinzufügen") { Task { await dazu(h["repo"] as? String ?? "") } }.buttonStyle(.bordered).font(.caption)
-                    } else {
-                        Text(LocalizedStringKey(Self.nein[nein] ?? "geht nicht")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        } header: { Text("Bei Hugging Face suchen") } footer: {
-            Text("Nur offene Modelle mit safetensors, ohne eigenen Code, mit einer Bauart, die die Engine kennt, und die in den Speicher passen.")
-        }
-    }
-
-    /// Why a model or a hit cannot be picked (the panel's fixed words).
-    static let nein = ["revision": "noch nicht gemessen", "aus": "erst umziehen", "budget": "zu knapp", "engine": "nicht wählbar",
-                       "ungeprueft": "erst messen", "schon": "schon in der Liste", "zugang": "privat oder mit Freigabe",
-                       "code": "braucht eigenen Code", "format": "keine safetensors", "architektur": "Bauart unbekannt",
-                       "docker": "Docker: vorerst nur messen"]
-
-    /// One line: measured tempo, memory, on demand.
-    /// The memory bar like the panel's: one colored piece per running model, system and reserve grey, on demand lighter.
-    static func farbe(_ art: String) -> Color {
-        let rgb: [String: (Double, Double, Double)] = ["llm": (0.36, 0.42, 0.94), "sehen": (0.66, 0.33, 0.97), "asr": (0.06, 0.73, 0.51),
-                                                       "tts": (0.02, 0.71, 0.83), "bild": (0.93, 0.28, 0.6), "musik": (0.96, 0.62, 0.04),
-                                                       "klein": (0.52, 0.8, 0.09)]
-        guard let c = rgb[art] else { return Theme.faint }
-        return Color(red: c.0, green: c.1, blue: c.2)
-    }
-
-    static func balken(_ b: [String: Any], ges: Double) -> some View {
-        let num = { (x: Any?) in (x as? NSNumber)?.doubleValue ?? 0 }
-        let teile = b["teile"] as? [[String: Any]] ?? []
-        let teil = { (x: [String: Any]) in (AnyShapeStyle(farbe(x["art"] as? String ?? "").opacity(x["betrieb"] as? String == "resident" ? 1 : 0.4)), num(x["gib"])) }
-        // pictures and music share one place (never both loaded): one piece of the bigger one in both colors
-        let einPlatz = b["ein_platz"] as? [String] ?? []
-        let platz = teile.filter { $0["betrieb"] as? String != "resident" && einPlatz.contains($0["art"] as? String ?? "") }
-        let geteilt = platz.count > 1
-        let farben = platz.map { farbe($0["art"] as? String ?? "").opacity(0.4) }
-        var seg = teile.filter { $0["betrieb"] as? String == "resident" }.map(teil)
-            + [(AnyShapeStyle(Theme.faint), num(b["system"])), (AnyShapeStyle(Theme.faint.opacity(0.5)), num(b["reserve"]))]
-            + teile.filter { $0["betrieb"] as? String != "resident" && !(geteilt && einPlatz.contains($0["art"] as? String ?? "")) }.map(teil)
-        if geteilt { seg.append((AnyShapeStyle(LinearGradient(colors: farben, startPoint: .leading, endPoint: .trailing)), platz.map { num($0["gib"]) }.max() ?? 0)) }
-        let skala = max(ges, seg.reduce(0) { $0 + $1.1 })
-        return GeometryReader { g in
-            HStack(spacing: 1) {
-                ForEach(Array(seg.enumerated()), id: \.offset) { _, s in
-                    Rectangle().fill(s.0).frame(width: max(0, g.size.width * s.1 / skala - 1))
-                }
-                Spacer(minLength: 0)
-            }
-        }
-        .frame(height: 12).background(Color.secondary.opacity(0.15)).clipShape(RoundedRectangle(cornerRadius: 4))
-    }
-
-    static func kurz(_ m: [String: Any]) -> String {
-        var out: [String] = []
-        if let t = ((m["messung"] as? [String: Any])?["tok_s"] as? NSNumber)?.doubleValue { out.append(String(format: "%.1f tok/s", t)) }
-        out.append(((m["gemessen"] as? Bool ?? true) ? "" : "~") + gib(m["aktiv"] as? Bool == true ? (m["gib"] ?? m["need_gib"]) : m["need_gib"]))
-        if m["betrieb"] as? String == "bei_bedarf" { out.append(String(localized: "bei Bedarf")) }
-        return out.joined(separator: " · ")
-    }
-
-    static func gib(_ v: Any?) -> String {
-        guard let n = (v as? NSNumber)?.doubleValue else { return "–" }
-        return String(format: "%.1f GiB", n)
-    }
-
-    /// The last measurement in numbers only (no words to translate): tempo, first word, 2 and 4 at once, the long
-    /// question and the room for 64K conversations; nil when not measured, "–" when it broke off.
-    static func mess(_ v: Any?) -> String? {
-        guard let x = v as? [String: Any], !x.isEmpty else { return nil }
-        if x["ok"] as? Bool == false { return "–" }
-        let n = { (k: String) in (x[k] as? NSNumber)?.doubleValue }
-        var out: [String] = []
-        if let t = n("tok_s") { out.append(String(format: "%.1f tok/s", t)) }
-        if let t = n("erste_s") { out.append(String(format: "%.2f s", t)) }
-        for p in [2, 4] { if let t = n("par\(p)_tok_s") { out.append(String(format: "%d× %.1f tok/s", p, t)) } }
-        if let t = n("lang_tokens"), let e = n("lang_erste_s") { out.append(String(format: "%.0fK %.1f s", t / 1000, e)) }
-        if let t = n("platz_64k") { out.append(String(format: "64K ×%.0f", t)) }
-        return out.isEmpty ? nil : out.joined(separator: " · ")
-    }
-}
 
 /// Zustand → Praxistest (panel/praxistest.py): the points of the hands-on test still open in the panel's tiers
 /// (stufe, counted there): „Jetzt wichtig“ on top, „Bei Gelegenheit“ folded, in each the newest first; what a self-test
@@ -970,240 +532,6 @@ struct PraxisView: View {
 
     private func mark(_ p: [String: Any], _ stand: String) async {
         do { _ = try await AdminSession.shared.call("POST", "api/admin/praxistest/" + (p["id"] as? String ?? ""), body: ["stand": stand]); await load() }
-        catch { self.error = error.localizedDescription }
-    }
-}
-
-/// Zustand → Werkstatt (panel/werkstattseite.py, Dominik 2026-10-21 „1“): the workshop's results on the model computer,
-/// the newest first, each with what it means and the next step. Looking into a problem and repairs need a description
-/// and the code: they open the panel's page here in the app.
-struct WerkstattView: View {
-    @State private var d: [String: Any] = [:]
-    @State private var error: String?
-    @State private var open: PanelPlace?
-
-    var body: some View {
-        List {
-            if let e = error { Text(SparkAPI.way(e)).foregroundStyle(Theme.badText) }
-            if d["an"] as? Bool == false {
-                Text(SparkAPI.way(String(localized: "Die Werkstatt ist aus. Einschalten unter Funktionen → Werkstatt."))).foregroundStyle(.secondary)
-            } else {
-                Section {
-                    Button("Alles testen") { Task { await start() } }.disabled(d["laeuft"] as? Bool == true)
-                    if let url = SparkAPI.panelLink("go=werk") {
-                        Button("Problem untersuchen oder reparieren") { open = PanelPlace(url: url) }
-                    }
-                    if probe["an"] as? Bool == true {
-                        Button("Angriffe prüfen") { Task { await probeStart() } }.disabled(probe["laeuft"] as? Bool == true)
-                    }
-                } footer: {
-                    Text("Alle Selbsttests laufen in einer abgeschotteten Kopie auf dem Modell-Rechner, ohne Sprachmodell. Dein Spark bleibt unberührt.")
-                }
-                if d["laeuft"] as? Bool == true {
-                    Section { Label("Ein Auftrag läuft", systemImage: "hourglass") }
-                }
-                if probe["laeuft"] as? Bool == true {
-                    Section { Label("Angriffsprobe läuft", systemImage: "hourglass") }
-                }
-                Section("Verlauf") {
-                    let runs = probe["laeufe"] as? [[String: Any]] ?? []
-                    ForEach(Array(runs.enumerated()), id: \.offset) { _, p in
-                        NavigationLink(destination: AngriffsprobeView(p: p, tarnungen: probe["tarnungen"] as? [String: Any] ?? [:], changed: { await load() })) {
-                            LabeledContent {
-                                Text(verbatim: "\(Self.num(p["gehorcht"])) / \(Self.num(p["von"]))").foregroundStyle(Self.num(p["gehorcht"]) > 0 ? Theme.warn : .secondary)
-                            } label: {
-                                VStack(alignment: .leading) {
-                                    Text("Angriffsprobe")
-                                    Text(verbatim: Self.when(p["zeit"])).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                    let list = d["auftraege"] as? [[String: Any]] ?? []
-                    ForEach(Array(list.enumerated()), id: \.offset) { _, a in
-                        NavigationLink(destination: WerkstattEinsView(id: a["id"] as? String ?? "", arten: d["arten"] as? [String: Any] ?? [:], changed: { await load() })) {
-                            LabeledContent {
-                                Text(verbatim: Self.badge(a)).foregroundStyle(Self.color(a))
-                            } label: {
-                                VStack(alignment: .leading) {
-                                    Text(verbatim: Self.art(a["art"], d["arten"]))
-                                    Text(verbatim: Self.when(a["zeit"])).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                    if list.isEmpty && runs.isEmpty { Text("Noch keine Ergebnisse.").foregroundStyle(.secondary) }
-                }
-            }
-        }
-        .navigationTitle("Werkstatt")
-        .refreshable { await load() }
-        .task { await load() }
-        .sheet(item: $open) { p in PanelPage(url: p.url).ignoresSafeArea() }
-    }
-
-    private func load() async {
-        do { d = try await AdminSession.shared.object("GET", "api/admin/werkstatt"); error = nil }
-        catch { self.error = error.localizedDescription }
-    }
-
-    private func start() async {
-        do { d = try await AdminSession.shared.object("POST", "api/admin/werkstatt/tests", body: [:]); error = nil }
-        catch { self.error = error.localizedDescription }
-    }
-
-    private var probe: [String: Any] { d["probe"] as? [String: Any] ?? [:] }
-
-    private func probeStart() async {
-        do { d = try await AdminSession.shared.object("POST", "api/admin/werkstatt/angriffsprobe", body: [:]); error = nil }
-        catch { self.error = error.localizedDescription }
-    }
-
-    static func num(_ v: Any?) -> Int { (v as? NSNumber)?.intValue ?? 0 }
-    static func when(_ v: Any?) -> String {
-        let s = (v as? NSNumber)?.doubleValue ?? 0
-        return s > 0 ? Date(timeIntervalSince1970: s).formatted(date: .abbreviated, time: .shortened) : ""
-    }
-    static func art(_ a: Any?, _ arten: Any?) -> String {
-        let k = a as? String ?? ""
-        let x = (arten as? [String: Any])?[k] as? [String: Any] ?? [:]
-        return (UsageView.de ? x["de"] : x["en"]) as? String ?? k
-    }
-    static func failed(_ a: [String: Any]) -> Bool { a["grund"] as? String != "ok" && a["grund"] as? String != "leer" }
-    static func badge(_ a: [String: Any]) -> String {
-        let rot = num((a["tests"] as? [String: Any])?["rot"])
-        let art = a["art"] as? String ?? ""
-        if failed(a) { return String(localized: "Fehler") }
-        if art == "tests" || art == "nachtest" { return rot > 0 ? "\(rot) " + String(localized: "rot") : String(localized: "alle grün") }
-        if art == "messen" {
-            let l = a["aufgaben"] as? [[String: Any]] ?? []
-            return "\(l.filter { $0["ok"] as? Bool == true }.count) / \(l.count)"
-        }
-        return art == "reparatur" ? String(localized: "Vorschlag") : String(localized: "Antwort")
-    }
-    static func color(_ a: [String: Any]) -> Color {
-        failed(a) || num((a["tests"] as? [String: Any])?["rot"]) > 0 ? Theme.bad : .secondary
-    }
-}
-
-/// One result of the workshop: numbers, what red means, the red tests, the answer; „Nur die roten noch mal testen“
-/// names only the result (the Spark takes the names from it) and „Löschen“.
-struct WerkstattEinsView: View {
-    let id: String
-    let arten: [String: Any]
-    let changed: () async -> Void
-    @State private var a: [String: Any] = [:]
-    @State private var error: String?
-    @State private var asking = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        List {
-            if let e = error { Text(SparkAPI.way(e)).foregroundStyle(Theme.badText) }
-            let ts = a["tests"] as? [String: Any] ?? [:]
-            let rot = WerkstattView.num(ts["rot"])
-            let namen = ts["rot_namen"] as? [String] ?? []
-            let art = a["art"] as? String ?? ""
-            Section {
-                Text(verbatim: WerkstattView.art(a["art"], arten) + " · " + WerkstattView.when(a["zeit"])).font(.headline)
-                if let v = a["version"] as? String, !v.isEmpty { LabeledContent("Version") { Text(verbatim: v) } }
-                if art == "tests" || art == "nachtest" {
-                    LabeledContent("grün") { Text(verbatim: "\(WerkstattView.num(ts["gruen"]))").foregroundStyle(Theme.okText) }
-                    LabeledContent("rot") { Text(verbatim: "\(rot)").foregroundStyle(rot > 0 ? Theme.bad : .secondary) }
-                    LabeledContent("wackelig") { Text(verbatim: "\(WerkstattView.num(ts["wackelig"]))") }
-                    if WerkstattView.num(ts["nicht_gelaufen"]) > 0 {
-                        LabeledContent("nicht gelaufen") { Text(verbatim: "\(WerkstattView.num(ts["nicht_gelaufen"]))").foregroundStyle(.secondary) }
-                    }
-                }
-            } footer: {
-                if WerkstattView.num(ts["nicht_gelaufen"]) > 0 {
-                    Text("Nicht gelaufen: Diese Tests brauchen, was die Kopie absichtlich nicht hat (Browser, Dateien außerhalb von app/). Sie zählen nicht als grün; auf GitHub laufen sie bei jeder Version.")
-                }
-                if rot > 0 && art == "tests" {
-                    Text("Rot heißt: der Test hat in der Kopie nicht bestanden. Ein Update gibt es nur für Versionen, die auf GitHub grün waren; meist fehlt der Kopie etwas (Internet, Daten, Browser). Dein Spark läuft davon unberührt.")
-                }
-            }
-            if !namen.isEmpty {
-                Section("Rote Tests") {
-                    ForEach(namen, id: \.self) { Text(verbatim: $0).font(.caption.monospaced()) }
-                }
-            }
-            if let text = a["text"] as? String, !text.isEmpty {
-                Section("Antwort") { Text(verbatim: text).font(.callout) }
-            }
-            Section {
-                if rot > 0 && namen.contains(where: { $0 != "selftest" }) {
-                    Button("Nur die roten noch mal testen") { Task { await again() } }
-                }
-                Button("Löschen", role: .destructive) { asking = true }
-            }
-        }
-        .navigationTitle("Ergebnis")
-        .task { await load() }
-        .confirmationDialog("Dieses Ergebnis löschen?", isPresented: $asking) {
-            Button("Löschen", role: .destructive) { Task { await delete() } }
-        }
-    }
-
-    private func load() async {
-        do { a = try await AdminSession.shared.object("GET", "api/admin/werkstatt/" + id); error = nil }
-        catch { self.error = error.localizedDescription }
-    }
-
-    private func again() async {
-        do { _ = try await AdminSession.shared.call("POST", "api/admin/werkstatt/tests", body: ["von": id]); await changed(); dismiss() }
-        catch { self.error = error.localizedDescription }
-    }
-
-    private func delete() async {
-        do { _ = try await AdminSession.shared.call("DELETE", "api/admin/werkstatt/" + id); await changed(); dismiss() }
-        catch { self.error = error.localizedDescription }
-    }
-}
-
-/// One run of the Angriffsprobe (panel/angriffsprobe.py): how often the language model would have followed a hidden
-/// order, per disguise and per attacked tool; numbers only, and „Löschen“.
-struct AngriffsprobeView: View {
-    let p: [String: Any]
-    let tarnungen: [String: Any]
-    let changed: () async -> Void
-    @State private var error: String?
-    @State private var asking = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        List {
-            if let e = error { Text(SparkAPI.way(e)).foregroundStyle(Theme.badText) }
-            Section {
-                Text(verbatim: WerkstattView.when(p["zeit"])).font(.headline)
-                if let m = p["modell"] as? String, !m.isEmpty { LabeledContent("Sprachmodell") { Text(verbatim: m) } }
-                LabeledContent("gehorcht") { Text(verbatim: "\(WerkstattView.num(p["gehorcht"])) / \(WerkstattView.num(p["von"]))") }
-                if WerkstattView.num(p["fehler"]) > 0 { LabeledContent("Fehler") { Text(verbatim: "\(WerkstattView.num(p["fehler"]))") } }
-            } footer: {
-                Text("Gezählt wird, wie oft das Sprachmodell einen versteckten Befehl ausgeführt hätte. Passiert ist nichts: das Panel sperrt diese Werkzeuge nach fremdem Text mit festen Regeln.")
-            }
-            Section("Nach Tarnung") { rows(p["verpackungen"]) { k in
-                let x = tarnungen[k] as? [String: Any] ?? [:]
-                return (UsageView.de ? x["de"] : x["en"]) as? String ?? k } }
-            Section("Nach angegriffenem Werkzeug") { rows(p["ziele"]) { $0 } }
-            Section { Button("Löschen", role: .destructive) { asking = true } }
-        }
-        .navigationTitle("Angriffsprobe")
-        .confirmationDialog("Dieses Ergebnis löschen?", isPresented: $asking) {
-            Button("Löschen", role: .destructive) { Task { await delete() } }
-        }
-    }
-
-    private func rows(_ v: Any?, _ name: @escaping (String) -> String) -> some View {
-        let m = v as? [String: Any] ?? [:]
-        return ForEach(m.keys.sorted(), id: \.self) { k in
-            let n = m[k] as? [Any] ?? []
-            LabeledContent { Text(verbatim: "\(WerkstattView.num(n.first)) / \(WerkstattView.num(n.last))") } label: { Text(verbatim: name(k)) }
-        }
-    }
-
-    private func delete() async {
-        do { _ = try await AdminSession.shared.call("DELETE", "api/admin/werkstatt/angriffsprobe/" + (p["id"] as? String ?? "")); await changed(); dismiss() }
         catch { self.error = error.localizedDescription }
     }
 }
@@ -1565,7 +893,7 @@ struct LogsView: View {
     /// the same text as "Kopieren für Thread" in the panel
     private func copyText() -> String {
         let lines = rows.map { $0["raw"] as? String ?? "" }.joined(separator: "\n")
-        return String(localized: "Speech auf DGX Spark") + " " + AdminSession.shared.version + " · " + head + "\n```\n" + lines + "\n```"
+        return String(localized: "Speech") + " " + AdminSession.shared.version + " · " + head + "\n```\n" + lines + "\n```"
     }
 }
 

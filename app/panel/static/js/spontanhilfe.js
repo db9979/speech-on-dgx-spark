@@ -1,7 +1,7 @@
 'use strict';
 // Spontanhilfe (spontanhilfe.py, plan spontanhilfe S1): the admin's part of Fernzugang → Spontanhilfe, a tab of the
 // unlocked page. „Neue Hilfe“ shows a number and a link; when the person waits, „Annehmen“ opens the admin's socket; her
-// screen comes by WebRTC straight from her browser (TURN on tars when „Anrufe von unterwegs“ is on). Chat only as
+// screen comes by WebRTC straight from her browser (TURN on the Pi when „Anrufe von unterwegs“ is on). Chat only as
 // text (textContent), „Zeigen“ sends a point 0..1, nothing is recorded or sent to a model. S3 (art „shell“): the person
 // ran one line in her terminal; after her „j“ her shell comes into an xterm here (bytes, binary), nothing else.
 const SH={d:null,ws:null,pc:null,term:null,timer:0,clock:0,ntick:0,zeig:false,link:'',qr:'',befehl:'',befehlMac:'',gesendet:{},

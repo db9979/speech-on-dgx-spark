@@ -2,12 +2,14 @@
 
 Today a word list on the page (chat.js turnState) decides at each speaking pause whether the sentence is finished:
 "fertig" (it ends on . ? !) ends the turn at once, "offen" ("und", "weil", "ähm", a comma …) waits up to 2 s,
-"neutral" ends after END_MS of quiet. Smart Turn v3.2 on the model computer (smartturn.py, idea from sonia-assistant)
-also hears the tone and says from 0 to 1 how finished the speaker sounds. Here it only measures and decides nothing:
+"neutral" ends after END_MS of quiet. Smart Turn v3.2 in the panel itself (smartturn.py on the CPU, idea from
+sonia-assistant) also hears the tone and says from 0 to 1 how finished the speaker sounds. Here it only measures and
+decides nothing:
 
 1. At a pause the page sends its snapshot with "turn" (only profiles with the switch, never guests). start() gives
-   it an id and asks the model computer (POST /v1/turn, the last 8 s as 16 kHz WAV) beside the recognition; the
-   answer waits for it at most GRACE seconds after the recognition (settle), then it goes on alone.
+   it an id and asks Smart Turn (the last 8 s as 16 kHz WAV, in a thread beside the recognition); the answer waits
+   for it at most GRACE seconds after the recognition (settle), then it goes on alone. Without the model file
+   (install.sh fetches it) there is no number.
 2. Once the page knows what happened (the word list's verdict, whether the voice went on after the pause), it sends
    "id:regel:0|1" with its next recording; report() writes the line `hoeren: satzende p=0.82 regel=neutral
    weiter=nein ms=31` and keeps only these numbers in STATE/satzende.json. Never sound, never words, no profile.
@@ -78,18 +80,15 @@ def _wav(pcm):
 
 
 async def _ask(entry, data, cfg):
-    """Smart Turn's number for the recording; None when the model computer has no model or does not answer."""
-    import httpx
+    """Smart Turn's number for the recording (smartturn.py in this process, its file checked against its SHA-256
+    before it loads); no number without the model file or when it fails."""
+    import smartturn
     import speakers
-    from common import model_url
-    from core import api_headers
     try:
+        if not smartturn.present():
+            return
         body = _wav(await asyncio.to_thread(speakers.decode, data))
-        async with httpx.AsyncClient(timeout=5) as c:
-            r = await c.post(model_url("asr", "/v1/turn", cfg), content=body,
-                             headers=dict(api_headers(), **{"Content-Type": "audio/wav"}))
-        got = r.json() if r.status_code == 200 else {}
-        p, ms = got.get("p"), got.get("ms")
+        p, ms = await asyncio.to_thread(lambda: smartturn.predict(smartturn.pcm(body)))
         if isinstance(p, (int, float)) and 0 <= p <= 1:
             entry["p"] = round(float(p), 2)
             entry["ms"] = int(ms) if isinstance(ms, (int, float)) and 0 <= ms < 60000 else None

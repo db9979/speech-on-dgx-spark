@@ -1,7 +1,6 @@
 """Polled pages keep what the user is doing (Dominik 2026-11-16 „nicht benutzbar weil anzeige immer wieder zurück
-springt“, Spark-Konsole → Modelle → Eigenes Modell): zeichnen.felderNeu draws anew and keeps a field changed by hand,
-the focus with its cursor, a [data-halten] box and the scroll position; the Konsole's models tab asks again only while
-something runs."""
+springt“): zeichnen.felderNeu draws anew and keeps a field changed by hand, the focus with its cursor, a [data-halten]
+box and the scroll position (Richtlinie „Ruhig, nichts springt“)."""
 import asyncio
 import os
 import re
@@ -17,19 +16,7 @@ def lesen(name):
 
 
 class Quelle(unittest.TestCase):
-    def test_the_model_pages_draw_with_the_helper(self):
-        k, m = lesen("konsole.js"), lesen("modelle.js")
-        draw = k[k.index("function modDraw"):k.index("async function modAct")]
-        self.assertIn("felderNeu(el,", draw)
-        self.assertNotIn("el.innerHTML=`<h1>", draw)
-        self.assertIn('id="kmtreffer" data-halten', draw)
-        # a finished start stays on the page but does not ask every 5 seconds (that redraw took the fields away)
-        self.assertRegex(draw, r"if\(busy\|\|\(w\.start&&!w\.start\.ende\)\)MOD_T=setTimeout")
-        load = m[m.index("async function loadModelle"):]
-        self.assertIn("felderNeu(main,", load)
-        self.assertNotIn("main.innerHTML=", load)
-
-    def test_one_helper_shared_by_panel_and_konsole(self):
+    def test_one_helper_for_every_page(self):
         z = lesen("zeichnen.js")
         self.assertEqual(len(re.findall(r"function felderNeu\(", z)), 1)
         for name in os.listdir(JS):

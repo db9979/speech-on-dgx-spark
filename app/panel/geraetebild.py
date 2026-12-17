@@ -2,9 +2,9 @@
 wenn man ein entsprechendes Bild zum System sehen könnte“, his choice „2 Zeichnung plus eigenes Foto“).
 
 - art(geraet): which of the panel's own drawings fits the device name the computer reports (static/geraete/*.svg:
-  the Dell Pro Max with GB10 / DGX Spark, a Raspberry Pi, else a neutral computer). The name is outside text: it is
+  a Raspberry Pi, else a neutral computer). The name is outside text: it is
   only matched against fixed patterns, never shown through this module and never part of a path.
-- The admin's own photo per computer ("modell", "panel") replaces the drawing. The page makes it small before it
+- The admin's own photo of this computer ("panel") replaces the drawing. The page makes it small before it
   sends it; the panel decodes it with Pillow, takes only JPEG, PNG or WebP, makes it at most MAX_PX wide or high and
   stores it again as JPEG without any of the file's extra data (place, camera, time). Nothing is loaded from the
   internet, no manufacturer's photo is part of the Spark.
@@ -32,11 +32,10 @@ import guard
 from core import auth, json_body
 
 router = APIRouter()
-RECHNER = ("modell", "panel")
+RECHNER = ("panel",)
 PLATZ = "rechner"                                   # the neutral drawing for hardware no pattern knows
-ARTEN = (("gb10", re.compile(r"\bGB10\b|DGX Spark|Dell Pro Max", re.I)),
-         ("pi", re.compile(r"Raspberry Pi", re.I)))
-ZEICHNUNGEN = ("gb10", "pi", PLATZ)                 # static/geraete/<name>.svg, own drawings
+ARTEN = (("pi", re.compile(r"Raspberry Pi", re.I)),)
+ZEICHNUNGEN = ("pi", PLATZ)                 # static/geraete/<name>.svg, own drawings
 MAX_BODY = 2 * 1048576                              # bytes of the request (the page sends well below 1 MB)
 MAX_BILD = 1 * 1048576                              # bytes of the picture itself
 MAX_PIXEL = 40_000_000                              # width times height before it is decoded

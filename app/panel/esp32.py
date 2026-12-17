@@ -77,7 +77,7 @@ import spkcode
 import stoppwort
 import vault
 import features
-from common import STATE, beside, load_config, model_url, read_json, write_json
+from common import STATE, beside, load_config, read_json, write_json
 from textnorm import guess_language, speech_markdown
 
 NOTAUS_WORD = "spark-notaus"   # the fixed wake word of the Notaus button (firmware/patch_notaus.py)
@@ -539,22 +539,20 @@ def _asr_form(cfg):
     """The speaker's recognition: the admin's language (Einstellungen → Spracherkennung), and with Namen fürs Hören
     the profile names of the house (a shared device: never contacts, hoerwoerter.py)."""
     import hoerwoerter
-    form = {"language": (cfg.get("asr") or {}).get("default_language") or "auto", "response_format": "json"}
+    import sprachweg
     ctx = hoerwoerter.prompt(cfg, shared=True) if hoerwoerter.on(cfg) else ""
-    if ctx:
-        form["prompt"] = ctx
-    return form
+    return sprachweg.asr_form((cfg.get("asr") or {}).get("default_language") or "auto", ctx)
 
 
 async def transcribe(pcm: bytes) -> str:
-    from core import api_headers
+    import sprachweg
     import stille
     pcm = louder(pcm)
     cfg = load_config()
     form = _asr_form(cfg)
     async with httpx.AsyncClient(timeout=120) as c:
-        r = await c.post(model_url("asr", "/v1/audio/transcriptions", cfg),
-                         files={"file": ("speaker.wav", wav16k(pcm))}, data=form, headers=api_headers())
+        r = await c.post(sprachweg.asr_url(), files={"file": ("speaker.wav", wav16k(pcm))}, data=form,
+                         headers=sprachweg.asr_kopf())
     verbrauch.heard("Lautsprecher", r)
     r.raise_for_status()
     text = str(r.json().get("text", "")).strip()
@@ -580,25 +578,17 @@ async def tts_stream(uid, text):
     """The text in the profile's voice as 16-bit PCM at 24 kHz, piece by piece as the TTS makes it (the first
     sound plays while the rest is still being made; at most a minute)."""
     import base64
-    from core import api_headers
-    cfg = load_config()
+    import sprachweg
     voice = profiles.voice_for(uid)              # no profile: the speech output's own voice (pause_clip)
-    body = {"input": text[:600], "response_format": "pcm", "stream": True}
-    if voice:
-        body["voice"] = voice
+    body = sprachweg.tts_body(text[:600], voice=voice or "", stream=True)
     left = 60 * OUT_RATE * 2
     try:
+        if not body["input"]:
+            return
         async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=5)) as c:
-            async with c.stream("POST", model_url("tts", "/v1/audio/speech", cfg), json=body,
-                                headers=api_headers()) as r:
+            async with c.stream("POST", sprachweg.tts_url(), json=body, headers=sprachweg.tts_kopf()) as r:
                 r.raise_for_status()
-                async for line in r.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    try:
-                        ev = json.loads(line[5:])
-                    except ValueError:
-                        continue
+                async for ev in sprachweg.events(r):   # Server-Sent Events or raw PCM alike
                     if ev.get("type") == "speech.audio.error":
                         raise RuntimeError(str(ev.get("error"))[:120])
                     if ev.get("type") == "speech.audio.delta" and ev.get("audio"):
@@ -645,7 +635,7 @@ def pause_tone():
 
 def pause_clip(en=False, text=""):
     """What a speaker plays while the speech output pauses: the short sentence from its file, else pause_tone; in
-    Notbetrieb (the model computer does not answer) its own sentence, or the files of a fixed answer (notbetrieb.ton)."""
+    Notbetrieb (the Sprachmodell endpoint does not answer) its own sentence, or the files of a fixed answer (notbetrieb.ton)."""
     import wartung
     if text and wartung.notbetrieb():
         import notbetrieb
@@ -2173,15 +2163,10 @@ def ping():
 
 def _addr_hint(base, hier=""):
     """What is wrong with an address before anything is tried (None when nothing). hier: the address of this
-    panel (_base), named when the board still has the model computer's address from before the move."""
+    panel (_base), for the callers' shape."""
     if not base:
         return None
     host = re.sub(r"^https?://", "", base).split(":")[0].lower()
-    if _model_computer(host):
-        return ("Das ist die Adresse des Modell-Rechners. Seit dem Umzug läuft das Panel auf dem Raspberry Pi: im Board "
-                + (f"{hier} eintragen" if hier and not _model_computer(re.sub(r"^https?://", "", hier).split(":")[0]) else
-                   "die Adresse des Pi eintragen (http://<Pi-IP>:31080)")
-                + ", per USB unter Lautsprecher einrichten.")
     if host.endswith(".invalid"):
         return "Im Board steht keine Spark-Adresse. Lautsprecher per USB neu einrichten."
     if host in ("localhost", "127.0.0.1", "::1") or host.startswith("127."):
@@ -2191,21 +2176,6 @@ def _addr_hint(base, hier=""):
                 "Reverse Proxys mit echtem Zertifikat nehmen. Im Heimnetz geht auch http://<Spark-IP>:31080, dann aber unverschlüsselt "
                 "(Schlüssel und Ton) und Firmware-Updates nur per USB.")
     return None
-
-
-def _model_computer(host):
-    """True when host is the model computer (models.host) of a split install: the speakers talk to the panel only."""
-    import ipaddress
-    import netguard
-    from common import model_host, model_local
-    if model_local():
-        return False
-    if host == model_host().lower():
-        return True
-    try:
-        return ipaddress.ip_address(host) in netguard.model_addresses()
-    except ValueError:
-        return False
 
 
 def _ws_frame_text(buf):
@@ -2292,7 +2262,7 @@ async def net_check(base, hier=""):
     hint = _addr_hint(base, hier)
     if hint:
         out.append((False, hint))
-        if ".invalid" in base or _model_computer(re.sub(r"^https?://", "", base).split(":")[0].lower()):
+        if ".invalid" in base:
             return out
     try:
         async with netguard.client(netguard.HOME, max_bytes=4096, timeout=6, follow_redirects=False) as c:

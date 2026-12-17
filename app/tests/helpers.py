@@ -81,18 +81,88 @@ LLM_PORT, TTS_PORT, HA_PORT, CAL_PORT = _port(), _port(), _port(), _port()
 HA_TOKEN = "t" * 40
 
 cfg = json.load(open(os.path.join(APP, "config.default.json")))
-cfg["chat"].update(llm_url=f"http://127.0.0.1:{LLM_PORT}/v1", llm_key="", homeassistant=True, search=False)
+cfg["chat"].update(homeassistant=True, search=False)
 # „Schneller Antwortbeginn“ ships on (features.GRUNDAUSSTATTUNG, plan echtzeit-schneller) but most tests read the time and
 # the per-turn notes where they stand without it; the tests of the cache way switch it on themselves (test_fast_start,
 # test_tempotest), test_tempotest.Grundausstattung checks the shipped value in config.default.json
 cfg["chat"]["prompt_cache"] = False
-cfg["tts"]["port"] = TTS_PORT
 cfg["panel"]["allow_lan"] = True  # the fake calendar, mail and contact servers run on 127.0.0.1
-cfg["api"]["key"] = "sk-test"  # required while the services listen in the network
 with open(os.path.join(TMP, "config.json"), "w") as f:
     json.dump(cfg, f)
 for d in ("state", "users", "voices", "tls"):
     os.makedirs(os.path.join(TMP, d), exist_ok=True)
+# the endpoints (Einstellungen → Endpunkte, endpunkte.py): the fake language model and the fake speech output
+TTS_VOICES = ["ryan", "serena"]
+ENDPUNKTE = {"llm": {"url": f"http://127.0.0.1:{LLM_PORT}/v1"},
+             "tts": {"url": f"http://127.0.0.1:{TTS_PORT}/v1", "stimmen": list(TTS_VOICES)}}
+
+
+def write_endpunkte(d=None):
+    """STATE/endpunkte.json as the tests start with it (or d)."""
+    with open(os.path.join(TMP, "state", "endpunkte.json"), "w") as f:
+        json.dump(ENDPUNKTE if d is None else d, f)
+
+
+def endpunkt_an(test, art, url="http://192.168.178.50:8080"):
+    """Sets an endpoint of this kind for one test (a picture or music service in the home network; nothing answers
+    there unless the test fakes the call) and puts the file back afterwards."""
+    path = os.path.join(TMP, "state", "endpunkte.json")
+    with open(path) as f:
+        old = json.load(f)
+    test.addCleanup(write_endpunkte, old)
+    d = dict(old)
+    d[art] = {"url": url.rstrip("/") + "/v1"}
+    write_endpunkte(d)
+
+
+def endpunkt_weg(art):
+    """No endpoint of this kind any more (the test's own cleanup from endpunkt_an puts the file back)."""
+    path = os.path.join(TMP, "state", "endpunkte.json")
+    with open(path) as f:
+        d = json.load(f)
+    d.pop(art, None)
+    write_endpunkte(d)
+
+
+_PNGS = {}
+
+
+def png_of(w, h):
+    """A plain PNG of this size (what a fake picture service paints)."""
+    if (w, h) not in _PNGS:
+        import io
+        from PIL import Image
+        out = io.BytesIO()
+        Image.new("RGB", (w, h), (90, 120, 160)).save(out, "PNG")
+        _PNGS[(w, h)] = out.getvalue()
+    return _PNGS[(w, h)]
+
+
+def bild_fake(test, calls, nsfw):
+    """For one test: a Bild-Endpunkt in the home network (endpunkt_an) whose calls (bilder.call, OpenAI
+    /v1/images/generations and /edits with b64_json) answer with a picture of the asked size, and the image check on this
+    device (bildpruefung.anteil) saying nsfw[0] (None: the check is missing, so no picture). calls gets one record per
+    request: {"path", "prompt", "width", "height"} and "refs" (the sent pictures in base64) for /edits. Returns the
+    fake call."""
+    import base64
+    from unittest import mock
+    import bildpruefung
+    endpunkt_an(test, "bild")
+
+    async def call(path, body=None, timeout=0, files=None):
+        w, h = (int(x) for x in str(body["size"]).split("x"))
+        rec = {"path": path, "prompt": body.get("prompt"), "width": w, "height": h}
+        if files:
+            rec["refs"] = [base64.b64encode(f[1][1]).decode() for f in files]
+        calls.append(rec)
+        return 200, {"data": [{"b64_json": base64.b64encode(png_of(w, h)).decode()}]}
+    for p in (mock.patch("bilder.call", call), mock.patch.object(bildpruefung, "anteil", lambda im: nsfw[0])):
+        p.start()
+        test.addCleanup(p.stop)
+    return call
+
+
+write_endpunkte()
 os.environ.update(SPEECH_SPARK_CONFIG=os.path.join(TMP, "config.json"), SPEECH_SPARK_STATE=os.path.join(TMP, "state"),
                   SPEECH_SPARK_USERS=os.path.join(TMP, "users"), SPEECH_SPARK_VOICES=os.path.join(TMP, "voices"),
                   SPEECH_SPARK_TLS=os.path.join(TMP, "tls"), SPEECH_SPARK_PREFIX=TMP, PANEL_PASSWORD="secret-admin")
@@ -338,13 +408,13 @@ def fake_tts():
         del TTS_SEEN[:-20]
         TTS_TEXT.append(str(body.get("input") or ""))
         del TTS_TEXT[:-50]
-        TTS_FIRST.append(body.get("initial_codec_chunk_frames"))   # Erster Ton früher (chat.first_frames)
-        del TTS_FIRST[:-50]
+        TTS_BODY.append(body)
+        del TTS_BODY[:-50]
         if TTS_FAIL:   # a speech service that is restarting or refuses a piece (test_tempo.py): code or (code, detail)
             f = TTS_FAIL.pop(0)
             code, detail = f if isinstance(f, tuple) else (f, "restarting")
             return Response(json.dumps({"detail": detail}).encode(), status_code=code, media_type="application/json")
-        if not body.get("stream") and body.get("response_format") == "pcm":   # whole answer at once (Wyoming)
+        if body.get("stream_format") != "sse" and body.get("response_format") == "pcm":   # whole answer at once (Wyoming)
             return Response(b"\1\0" * 2400, media_type="audio/pcm")
 
         async def gen():
@@ -353,16 +423,15 @@ def fake_tts():
             yield _sse({"type": "speech.audio.done"})
         return StreamingResponse(gen(), media_type="text/event-stream")
 
-    @app.get("/v1/voices")
-    def voices():
-        return {"model_kind": "custom_voice", "voices": list(TTS_VOICES), "languages": ["German"]}
+    @app.get("/v1/models")
+    def models():
+        return {"object": "list", "data": [{"id": "tts-1", "object": "model"}]}
     return app
 
 
-TTS_VOICES = ["ryan", "serena"]
 TTS_SEEN = []   # the x-spark-* headers of the last speech requests
 TTS_TEXT = []   # the text of the last speech requests
-TTS_FIRST = []  # the first audio block each speech request asked for (None: the service's own)
+TTS_BODY = []   # the bodies of the last speech requests
 TTS_FAIL = []   # status codes the fake TTS answers next, one per request
 TODO = {"Brot": "needs_action"}
 HA_STATES = [

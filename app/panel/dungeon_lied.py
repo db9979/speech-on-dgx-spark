@@ -133,7 +133,7 @@ def caption(welt):
 
 
 def meta(welt):
-    """The song's metadata (musik_server.metadata): with all of them the engine's planner keeps the caption."""
+    """The song's metadata (the music protocol's metadata, musik.KEYSCALE/TIMESIG/BPM): with all of them the engine's planner keeps the caption."""
     import dungeon_musik
     return {"bpm": TEMPO_LIED.get(welt, TEMPO_EIGEN), "keyscale": dungeon_musik.TONART.get(welt, dungeon_musik.TONART_EIGEN)[0],
             "timesignature": "4", "negative": NEGATIV_LIED}

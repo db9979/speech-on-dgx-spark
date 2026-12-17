@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Pi-Stimme (plan alzeo-mischbetrieb M4, Dominik 2026-11-18 „Piper als eigenes Programm“): when the panel runs on a
-computer of its own and the model computer's speech output is gone (Notbetrieb) or given away by its Speicher-Wache
-(Mischbetrieb), this computer speaks by itself with the Piper voice Thorsten (CC0, 22.05 kHz) on its CPU.
+"""Pi-Stimme (Dominik 2026-11-18 „Piper als eigenes Programm“): while the Sprachausgabe endpoint (Einstellungen →
+Endpunkte) is missing or does not answer, this computer speaks by itself with the Piper voice Thorsten (CC0, 22.05 kHz)
+on its CPU.
 
-It runs as its own service speech-spark-nottts, only on 127.0.0.1:NOTTTS_PORT, with the API key like every speech
-service, and only while the admin switch chat.notbetrieb_tts is on (panel/notbetrieb.py spricht): common.model_url
-sends "tts" here then. The voice loads at the first sentence and gives its memory back after NOTTTS_IDLE seconds
+It runs as its own service speech-spark-nottts, only on 127.0.0.1:NOTTTS_PORT, only this computer may call it, and
+only while the admin switch chat.notbetrieb_tts is on (panel/notbetrieb.py spricht): endpunkte.url sends "tts" here
+then. The voice loads at the first sentence and gives its memory back after NOTTTS_IDLE seconds
 without one. It speaks the same small part of the speech API the panel uses: POST /v1/audio/speech with "pcm" or
-"wav" (16 bit, 24 kHz, mono, like Qwen3-TTS), "stream": true as speech.audio.delta events, one sentence at a time.
+"wav" (16 bit, 24 kHz, mono), "stream": true as speech.audio.delta events, one sentence at a time.
 Voice, instructions and language of the request are ignored: there is one German voice.
 
 Fixed rules: the runtime is sherpa-onnx from the panel's lock file (Apache-2.0, already there for Parakeet), the voice
@@ -41,7 +41,7 @@ STIMME = "thorsten"
 DIR = os.path.join(STATE, "pistimme")
 MAX_BYTES = 100 * 1024**2      # the package is about 64 MiB
 RATE_IN = 22050
-RATE = 24000                   # what every caller of the speech output reads (Qwen3-TTS)
+RATE = 24000                   # what every caller of the speech output reads
 THREADS = 2                    # the panel keeps the other cores
 MAX_INPUT = 3000               # characters per request
 FORMATE = ("pcm", "wav")
@@ -237,9 +237,11 @@ def app_bauen(stimme=None):
     from fastapi import Depends, FastAPI, HTTPException, Request
     from fastapi.responses import Response, StreamingResponse
 
-    from common import BodyLimit, api_key_dependency
+    from common import BodyLimit, SpeechMark, api_key_dependency
     stimme = stimme or Stimme()
     app = FastAPI(title="Pi-Stimme (Piper Thorsten)")
+    # innermost: only requests that passed the size limit count as speech (vorrang)
+    app.add_middleware(SpeechMark)
     app.add_middleware(BodyLimit, limits=[], default=64 * 1024)
     auth = [Depends(api_key_dependency())]
     app.state.stimme = stimme

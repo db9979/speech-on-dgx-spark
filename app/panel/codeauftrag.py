@@ -6,8 +6,7 @@ Fixed rules, the panel decides: the tool code_auftrag is offered only to an admi
 the typed chat of the panel and the apps (never the speakers, the car, Telegram, Siri, the watch, the Begleiter, MCP
 or guests), only while the admin switch chat.entwickeln_auftrag is on, and only on the admin's own words (WORDS). The
 goal is data for OpenCode with a fixed maximum length (entwickeln.ZIEL_MAX), fenced in a fixed prompt; it is never a
-rule. Nothing is installed: the card's „Lokal einspielen“ and „An GitHub geben“ open Zustand → Werkstatt →
-Entwickeln, where each asks for a fresh code; „Verwerfen“ deletes the branch. Das Modell schlägt nur vor.
+rule. Nothing is installed: the card's „Lokal einspielen“ and „An GitHub geben“ open Zustand → Entwickeln, where each asks for a fresh code; „Verwerfen“ deletes the branch. Das Modell schlägt nur vor.
 
     the wish     STATE/code-auftrag-wunsch: {aktion, id, ziel, von, t} (the service user's file); root's oneshot
                  speech-spark-auftrag takes it (entwickeln.auftrag_lauf) and writes STATE/code-auftraege.json
@@ -30,7 +29,7 @@ import entwickeln  # noqa: E402
 
 KEY = "entwickelnauftrag"
 CARD = "codeauftrag"
-WEG = "Zustand → Werkstatt → Entwickeln"
+WEG = "Zustand → Entwickeln"
 CLIENTS = ("web", "app", "android")       # typed chat of the panel and the apps; every other channel never
 PRO_STUNDE = 6                            # orders an admin may start per hour
 VORSCHAU = 400                            # characters of the changed paths on the card (the page shows the change)

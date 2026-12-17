@@ -43,7 +43,7 @@ struct SchwachView: View {
                         if busy { ProgressView() } else { Text("Jetzt prüfen") }
                     }.disabled(busy)
                 } footer: {
-                    Text(SparkAPI.way(String(localized: "Fragt OSV nach allen Paketen auf Pi, tars, in den Abbildern und Apps. Ein Update spielt „Spark-Version“ in den Einstellungen der App ein.")))
+                    Text(SparkAPI.way(String(localized: "Fragt OSV nach allen Paketen auf dem Pi und in den Apps. Ein Update spielt „Spark-Version“ in den Einstellungen der App ein.")))
                 }
             }
         }

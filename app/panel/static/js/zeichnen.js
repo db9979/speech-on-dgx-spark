@@ -1,5 +1,5 @@
-// Zeichnen: the three helpers the panel (index.html, before base.js) and the Spark-Konsole (konsole.html, before
-// modellgenau.js) share; nothing else, no state, no fetch.
+// Zeichnen: the three helpers of the panel (index.html, before base.js);
+// nothing else, no state, no fetch.
 // writes HTML only when it differs from what this place shows (polled tables: marking, focus and hover stay)
 function setHtml(el,h){if(el&&el._h!==h){el.innerHTML=h;el._h=h}}
 // draws a polled page with fields anew and keeps what the user is doing (Dominik 2026-11-16 „anzeige springt immer

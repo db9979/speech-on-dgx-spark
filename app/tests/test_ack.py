@@ -159,6 +159,9 @@ class Rules(unittest.TestCase):
     def test_record_missing_in_a_pause(self):
         body = {"voice": "ackrec"}
         texts = ["Ich schau in deinen Kalender.", "Moment."]
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, tts=dict(helpers.ENDPUNKTE["tts"],
+                                                                 stimmen=helpers.TTS_VOICES + ["ackrec"])))
+        self.addCleanup(helpers.write_endpunkte)
         got = []
 
         async def fake(c, url, headers, b):
@@ -170,7 +173,8 @@ class Rules(unittest.TestCase):
             again = asyncio.run(ack.record_missing("http://tts", {}, body, "German", texts))
         self.assertEqual((made, again), (2, 0))                            # once per voice
         self.assertEqual(got[0][0]["voice"], "ackrec")
-        self.assertEqual(got[0][0]["language"], "German")
+        self.assertEqual(got[0][0]["input"], "Ich schau in deinen Kalender.")
+        self.assertNotIn("language", got[0][0])                          # only the OpenAI fields
         self.assertEqual(ack.clip(ack.key(body, "Moment.", "German")), CLIP)
 
     def test_stats_show_what_went_without(self):

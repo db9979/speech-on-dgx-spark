@@ -127,8 +127,7 @@ def speak(dm, r, rd, e):
     f = (e or {}).get("fremd")
     if not f:
         return []
-    fest, klang = dm._npc_voice(r, rd, f["name"], dm._stimmen["design"])
-    return [(fest, f["laut"], klang)]
+    return [(dm._npc_voice(r, rd, f["name"]), f["laut"])]
 
 
 def for_live():

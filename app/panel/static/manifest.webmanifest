@@ -1,7 +1,7 @@
 {
   "name": "Speech Assistent",
   "short_name": "Assistent",
-  "description": "Sprach-Assistent auf der DGX Spark",
+  "description": "Sprach-Assistent im Heimnetz",
   "start_url": "/?app=1",
   "scope": "/",
   "display": "standalone",

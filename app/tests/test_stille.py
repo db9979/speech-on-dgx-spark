@@ -137,19 +137,8 @@ class Rule(unittest.TestCase):
 
 class Endpoint(unittest.TestCase):
     def setUp(self):
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            self.port = json.load(f)["asr"]["port"]
-        self.set_port(ASR_PORT)
+        helpers.endpunkt_an(self, "asr", f"http://127.0.0.1:{ASR_PORT}")
         self.client = profile("Stella")
-
-    def tearDown(self):
-        self.set_port(self.port)
-
-    def set_port(self, port):
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        c["asr"]["port"] = port
-        helpers.write_config(c)
 
     def heard(self, text, x):
         ASR_TEXT[0] = text

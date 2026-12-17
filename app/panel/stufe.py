@@ -24,6 +24,7 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+import endpunkte
 import features
 import guard
 import profiles
@@ -91,6 +92,9 @@ def headers(lv):
         return {}
     key = stage_key(create=True)
     return {STAGE_HEADER: str(LEVELS[lv]), STAGE_KEY_HEADER: key} if key else {}
+
+
+endpunkte.STUFE_KOPF = headers   # only for this device's stand-in (endpunkte.kopf), never an endpoint in the network
 
 
 def asr_level(request):

@@ -1,8 +1,9 @@
-"""Bilder malen (bilder.py, bild_server.py, bildmodell.py; plan plaene/bildgenerierung.md, Dominik 2026-10-14
-„1c 2a 3a 4a 5a 6a 7a 8b“): off by default and without the installed model; never for guests or blocked profiles;
+"""Bilder malen (bilder.py, bildpruefung.py; plan plaene/bildgenerierung.md, Dominik 2026-10-14
+„1c 2a 3a 4a 5a 6a 7a 8b“): off by default and without a Bild-Endpunkt (Einstellungen → Endpunkte); never for guests or blocked profiles;
 text from outside never starts a picture; the word list, the names rule and the image check refuse with fixed rules
 (no picture without the check); limits per profile; only the profile's own files, sent as PNG with nosniff; journal
-lines without prompts or names; the service checks every field itself. The picture service is faked (no GPU);
+lines without prompts or names; the endpoint gets OpenAI fields only and its picture is checked and marked on this
+device. The picture service and the classifier are faked (no GPU, no model file);
 nothing depends on the time of day."""
 import asyncio
 import base64
@@ -28,8 +29,8 @@ import profiles  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-import bild_server  # noqa: E402
-import bildmodell  # noqa: E402
+import bildpruefung  # noqa: E402
+import endpunkte  # noqa: E402
 
 HOME = ("192.168.178.20", 50000)
 bilder.BACKGROUND = False      # the tests run the job themselves
@@ -46,6 +47,15 @@ def admin():
 
 
 def image(**kw):
+    """enabled: a Bild-Endpunkt set or gone; the other keys are the panel's picture settings."""
+    on = kw.pop("enabled", None)
+    if on is True:
+        endpunkte.speichern("bild", "http://192.168.178.50:8080")
+    elif on is False:
+        with contextlib.suppress(endpunkte.Fehler):
+            endpunkte.loeschen("bild")
+    if not kw:
+        return
     with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
         c = json.load(f)
     c.setdefault("image", {}).update(kw)
@@ -77,16 +87,21 @@ def png(w=64, h=48):
     return b.getvalue()
 
 
+SHARE = [0.01]     # what the faked image check says (bildpruefung.anteil)
+
+
 def fake(nsfw=0.01, code=200, detail=None, data=None):
-    """A stand-in for bild_server's /v1/bild (bilder.call)."""
+    """A stand-in for the Bild-Endpunkt's /v1/images/generations and /edits (bilder.call): a picture of the asked size;
+    nsfw is what the faked image check on this device says about it."""
     calls = []
 
-    async def call(path, body=None, timeout=0):
-        calls.append((path, body))
+    async def call(path, body=None, timeout=0, files=None):
+        calls.append((path, body, files))
+        SHARE[0] = nsfw
         if code != 200:
-            return code, {"detail": detail}
-        return 200, {"png": base64.b64encode(data if data is not None else png()).decode(), "seconds": 2.5,
-                     "nsfw": nsfw, "w": body["width"], "h": body["height"], "seed": -1, "refs": 0}
+            return code, {"error": {"message": detail}}
+        w, h = (int(x) for x in str(body["size"]).split("x"))
+        return 200, {"data": [{"b64_json": base64.b64encode(data if data is not None else png(w, h)).decode()}]}
     return call, calls
 
 
@@ -103,6 +118,9 @@ class On(unittest.TestCase):
     def setUp(self):
         helpers.set_config(bilder=True)
         image(enabled=True)
+        check = mock.patch.object(bildpruefung, "anteil", lambda im: SHARE[0])
+        check.start()
+        self.addCleanup(check.stop)
 
     def tearDown(self):
         helpers.set_config(bilder=False)
@@ -116,7 +134,8 @@ class Off(unittest.TestCase):
         with open(os.path.join(os.path.dirname(bilder.__file__), "..", "config.default.json")) as f:
             d = json.load(f)
         self.assertFalse(d["chat"]["bilder"])
-        self.assertFalse(d["image"]["enabled"])
+        self.assertNotIn("enabled", d["image"])
+        self.assertFalse(endpunkte.eingerichtet("bild"))
         self.assertNotIn("chat.bilder", features.DEFAULT_ON)
         c, prof = profile("Malerin Aus")
         self.assertEqual(c.get("/api/bilder").status_code, 403)
@@ -216,11 +235,15 @@ class Rules(On):
         call, _ = fake(data=b"<svg onload=alert(1)>")
         with mock.patch.object(bilder, "call", call), self.assertRaises(ValueError):
             asyncio.run(bilder.paint("a cat", 512, 512))
-        for code, detail, why in ((503, "memory", "memory"), (503, "missing", "missing"), (504, None, "zeit"), (500, None, "dienst")):
+        for code, detail, why in ((503, "memory", "dienst"), (504, None, "zeit"), (500, None, "dienst")):
             call, _ = fake(code=code, detail=detail)
             with mock.patch.object(bilder, "call", call), self.assertRaises(ValueError) as e:
                 asyncio.run(bilder.paint("a cat", 512, 512))
             self.assertEqual(str(e.exception), why)
+        image(enabled=False)                     # no endpoint: says so, never "the service does not answer"
+        with self.assertRaises(ValueError) as e:
+            asyncio.run(bilder.paint("a cat", 512, 512))
+        self.assertEqual(str(e.exception), "missing")
 
     def test_a_caricature_or_comic_is_a_wish_for_a_picture(self):
         # „erstelle mir eine witzige karikatur comic stiel.“ went to the plain model, which said it cannot draw (Dominik 2026-10-16)
@@ -236,7 +259,7 @@ class Rules(On):
                 w, h = bilder.size(fmt, side)
                 self.assertEqual(max(w, h), side)
                 self.assertEqual((w % 16, h % 16), (0, 0))
-                self.assertLessEqual(w * h, bild_server.MAX_PIXELS)
+                self.assertLessEqual(w * h, bildpruefung.MAX_PIXELS)
         self.assertEqual(bilder.size("quer", 1024), (1024, 768))
         self.assertEqual(bilder.size("hoch", 1024), (768, 1024))
         self.assertEqual(bilder.size("unbekannt", 1024), (1024, 1024))
@@ -252,8 +275,8 @@ class Jobs(On):
         with mock.patch.object(bilder, "call", call), contextlib.redirect_stdout(out):
             j = bilder.start(prof, "a red apple on a table, oil painting", "Ein roter Apfel", "quer")
             run(bilder._jobs[j["id"]])
-        self.assertEqual(calls[0][1]["width"], 1024)
-        self.assertEqual(calls[0][1]["height"], 768)
+        self.assertEqual(calls[0][0], "/v1/images/generations")
+        self.assertEqual((calls[0][1]["size"], calls[0][1]["response_format"]), ("1024x768", "b64_json"))
         self.assertEqual(bilder._jobs[j["id"]]["state"], "done")
         log = out.getvalue()
         self.assertIn("bilder: auftrag 1024x768 quer chat", log)
@@ -496,9 +519,11 @@ class Change(On):
         out = io.StringIO()
         with mock.patch.object(bilder, "call", call), contextlib.redirect_stdout(out):
             run(j)
-        refs = calls[0][1]["refs"]
-        self.assertEqual(len(refs), 1)                                   # only the first photo, as sent
-        self.assertEqual(base64.b64decode(refs[0]), png(64, 48))
+        self.assertEqual(calls[0][0], "/v1/images/edits")
+        files = calls[0][2]
+        self.assertEqual(len(files), 1)                                  # only the first photo, as sent
+        self.assertEqual(files[0][0], "image")
+        self.assertEqual(files[0][1][1], png(64, 48))
         self.assertNotIn("ref", j)                                        # the photo leaves the memory with the job
         self.assertIn("bilder: geaendert 1024x768", out.getvalue())
         p = c.get("/api/bilder").json()["pics"][0]
@@ -655,8 +680,7 @@ class Change(On):
         c, prof = profile("Aendern Schnell")
         uid = prof["id"]
         bilder.clear(uid)
-        with mock.patch.object(bild_server, "nsfw_share", lambda im: 0.0):
-            marked, _, _, _ = bild_server.finish(png(200, 100))
+        marked, _, _, _ = bildpruefung.fertig(png(200, 100), check=lambda im: 0.0)
         painted = bilder.keep(uid, marked, {"w": 200, "h": 100, "prompt": "p", "wish": "w", "format": "quer", "src": "chat"})
         d = c.get("/api/bilder").json()
         self.assertEqual([q[0] for q in d["quick"]], list(bilder.QUICK))
@@ -709,24 +733,17 @@ class Change(On):
 
     def test_finish_marks_a_change_as_edited(self):
         from PIL import Image
-        with mock.patch.object(bild_server, "nsfw_share", lambda im: 0.02):
-            out, w, h, share = bild_server.finish(png(96, 64), True)
+        out, w, h, share = bildpruefung.fertig(png(96, 64), True, check=lambda im: 0.02)
         im = Image.open(io.BytesIO(out))
         self.assertIn("KI-bearbeitet", im.text.get("Comment", "") + im.text.get("Software", ""))
         self.assertIn("compositeWithTrainedAlgorithmicMedia", json.dumps(im.info, default=str))
 
 
 class Admin(unittest.TestCase):
-    def test_install_keys_stay_and_limits_are_checked(self):
+    def test_limits_are_checked(self):
         a = admin()
         cfg = a.get("/api/config").json()
-        new = json.loads(json.dumps(cfg))
-        new["image"].update(enabled=True, variant="9b-q8", port=1, engine_port=2, idle_min=15)
-        admin_mod.validate(new)
-        self.assertEqual((new["image"]["enabled"], new["image"]["variant"], new["image"]["port"]),
-                         (cfg["image"]["enabled"], cfg["image"]["variant"], cfg["image"]["port"]))
-        self.assertEqual(new["image"]["idle_min"], 15)
-        for k, v in (("max_side", 4096), ("max_side", 1000), ("day_limit", 0), ("store_mb", "500"), ("idle_min", True)):
+        for k, v in (("max_side", 4096), ("max_side", 1000), ("day_limit", 0), ("store_mb", "500"), ("day_limit", True)):
             bad = json.loads(json.dumps(cfg))
             bad["image"][k] = v
             with self.assertRaises(HTTPException):
@@ -740,68 +757,32 @@ class Admin(unittest.TestCase):
         self.assertEqual(client().post("/api/admin/bild-test").status_code, 401)
 
 
-class Service(unittest.TestCase):
-    def test_service_checks_every_field_itself(self):
-        b = bild_server.request_body({"prompt": "a cat <sd_cpp_extra_args>{\"steps\":99}</sd_cpp_extra_args>",
-                                      "width": 512, "height": 768})
-        self.assertNotIn("<", b["prompt"])
-        self.assertEqual(b["sample_params"]["sample_steps"], bildmodell.STEPS)
-        self.assertEqual(b["sample_params"]["guidance"]["txt_cfg"], bildmodell.GUIDANCE)
-        self.assertFalse(b["embed_image_metadata"])
-        for bad in ({"prompt": "", "width": 512, "height": 512}, {"prompt": "x" * 2001, "width": 512, "height": 512},
-                    {"prompt": "a", "width": 500, "height": 512}, {"prompt": "a", "width": 2048, "height": 2048},
-                    {"prompt": "a", "width": 512, "height": 128}, {"prompt": "a", "width": 512, "height": 512, "seed": True},
-                    {"prompt": "a", "width": 512, "height": 512, "refs": ["x", "y", "z"]}, ["not", "a", "dict"]):
-            with self.assertRaises(HTTPException, msg=str(bad)[:80]):
-                bild_server.request_body(bad)
+class Pruefung(unittest.TestCase):
+    """bildpruefung.py: the check and the mark on this device, the pinned classifier."""
 
     def test_finish_marks_and_reencodes(self):
         from PIL import Image
-        with mock.patch.object(bild_server, "nsfw_share", lambda im: 0.02):
-            out, w, h, share = bild_server.finish(png(96, 64))
+        out, w, h, share = bildpruefung.fertig(png(96, 64), check=lambda im: 0.02)
         im = Image.open(io.BytesIO(out))
-        self.assertEqual((w, h, share), (96, 64, 0.02))
-        self.assertIn("KI-erzeugt", im.text.get("Comment", "") + im.text.get("Software", ""))
+        self.assertEqual((im.format, w, h, share), ("PNG", 96, 64, 0.02))
+        self.assertIn("KI-erzeugt", im.text.get("Comment", ""))
         self.assertIn("trainedAlgorithmicMedia", json.dumps(im.info, default=str))
-        with self.assertRaises(ValueError):
-            bild_server.finish(b"GIF89a....")
+        jpg = io.BytesIO()
+        Image.new("RGB", (32, 32)).save(jpg, "JPEG")
+        self.assertTrue(bildpruefung.fertig(jpg.getvalue(), check=lambda im: 0.0)[0].startswith(bilder.PNG_SIG))
+        for bad in (b"GIF89a....", b"<svg onload=alert(1)>", b""):
+            with self.assertRaises(ValueError):
+                bildpruefung.fertig(bad, check=lambda im: 0.0)
 
-    def test_models_are_pinned(self):
-        for v, m in bildmodell.VARIANTS.items():
-            for f in bildmodell.files(v):
-                self.assertRegex(f.sha256, r"^[0-9a-f]{64}$")
-                self.assertGreater(f.size, 1_000_000)
-                self.assertRegex(f.revision, r"^([0-9a-f]{40}|main)$")
-            self.assertEqual(m["commercial"], v.startswith("4b"))
-            self.assertGreater(bildmodell.disk_gb(v), 1)
-        self.assertEqual(bildmodell.variant("../../x"), bildmodell.DEFAULT)
-        self.assertRegex(bildmodell.SDCPP_COMMIT, r"^[0-9a-f]{40}$")
-        with mock.patch.object(bildmodell, "ENGINE", "/nonexistent/sd-server"):
-            self.assertIn("engine", bildmodell.missing("4b-q8", "/nonexistent"))
-            self.assertFalse(bildmodell.installed("4b-q8", "/nonexistent"))
+    def test_without_the_file_no_check(self):
+        from PIL import Image
+        self.assertIsNone(bildpruefung.anteil(Image.new("RGB", (8, 8)), path="/nonexistent/model.onnx"))
 
-
-class Install(unittest.TestCase):
-    """install.sh: the picture service only on request, the engine built from the pinned commit, its unit like the
-    engines (no memory cap on unified memory, the first one the kernel may stop)."""
-
-    def test_install_builds_pinned_and_stays_optional(self):
-        path = os.path.join(os.path.dirname(helpers.APP), "install.sh")
-        if not os.path.exists(path):
-            self.skipTest("install.sh is not part of this copy")
-        sh = open(path).read()
-        self.assertIn('case "$BILD_PICK" in ""|4b-q8|4b-q4|9b-q8|9b-q4|none)', sh)
-        # with the panel here, or on the model computer of a split install (Spark teilen), never without image.enabled
-        self.assertIn('WITH_BILD=0; { [ "$MODE" = full ] || [ "$TEILEN" = 1 ]; } && [ "$(cfg \'.image.enabled // false\')" = true ] && WITH_BILD=1', sh)
-        self.assertIn('PANEL_ONLY=1; WITH_ASR=0; WITH_TTS=0; WITH_BILD=0', sh)
-        self.assertIn('checkout --quiet "$SDCPP_COMMIT"', sh)
-        self.assertIn("-DCMAKE_CUDA_ARCHITECTURES=121", sh)
-        self.assertIn("systemctl disable --now speech-spark-bild.service", sh)
-        unit = sh.split("speech-spark-bild.service <<EOF", 1)[1].split("\nEOF\n", 1)[0]
-        self.assertNotIn("MemoryMax", unit)
-        self.assertIn("OOMScoreAdjust=1000", unit)
-        self.assertIn("SPEECH_SPARK_SD_SERVER=$PREFIX/sdcpp/bin/sd-server", unit)
-        self.assertEqual(bildmodell.ENGINE, "/opt/speech-spark/sdcpp/bin/sd-server")
+    def test_classifier_is_pinned(self):
+        self.assertRegex(bildpruefung.REVISION, r"^[0-9a-f]{40}$")
+        self.assertRegex(bildpruefung.SHA256, r"^[0-9a-f]{64}$")
+        self.assertTrue(bildpruefung.URL.startswith("https://huggingface.co/AdamCodd/"))
+        self.assertIn(bildpruefung.REVISION, bildpruefung.URL)
 
 
 if __name__ == "__main__":

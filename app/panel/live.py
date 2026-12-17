@@ -39,12 +39,9 @@ import anmeldehinweis
 import dungeon_live
 import guard
 import features
-import fremdmodell
-import modellgenau
 import quellenangabe
 import schwachstellen_stand
 import steckbrief
-import steuer
 from common import DayCounter, STATE, load_config, write_json
 from core import auth
 
@@ -76,14 +73,14 @@ TOOLS = {
     "Ablage-Eingang": "nasablage", "Ablegen": "nasablage",
     # Docling-Server (doclingdienst.py): a document read a second time in a quiet moment
     "Docling": "docling",
-    "Web Push": "webpush", "Apple Push": "push", "Fernzugang-Assistent": "modell", "Android-App": "android", "Spark-Begleiter": "desk", "Telegram": "tg", "Panel-Seite": "page",
+    "Web Push": "webpush", "Apple Push": "push", "Fernzugang-Assistent": "qwen", "Android-App": "android", "Spark-Begleiter": "desk", "Telegram": "tg", "Panel-Seite": "page",
     # steps the panel runs itself (tracelog "… (Panel)")
     "Erst lokal": "mem", "remarkable": "rm", "Ablauf": "mem", "Nachsortieren": "mem",
     # Probleme melden (meldung.py): a draft stays on the Spark, sending goes to GitHub
     "Meldung": "mem", "GitHub-Meldung": "issues",
-    # Bilder malen (bilder.py): the picture is painted on the Spark (bild_server.py, 127.0.0.1)
+    # Bilder malen (bilder.py): the picture is painted by the Bilder endpoint (Einstellungen → Endpunkte)
     "Bild malen": "bild", "Bild ändern (Panel)": "bild",
-    # Musik machen (musik.py): the song is made on the model computer (musik_server.py)
+    # Musik machen (musik.py): the song is made by the Musik endpoint (Einstellungen → Endpunkte)
     "Musik machen": "musik", "Code-Auftrag": "mem", "Musik bearbeiten": "musik",
     # Der Spark ruft an (telefon_anruf.py): planned on the Spark, the call goes through the PBX
     "Anrufen lassen": "telefon",
@@ -97,7 +94,7 @@ TOOLS = {
 }
 # The targets: name, short line, zone (spark = on this machine, lan = home network, net = internet), fixed = always shown
 TARGETS = {
-    "qwen": ("Sprachmodell", "LLM · auf dem Spark", "spark", True),
+    "qwen": ("Sprachmodell", "LLM · Endpunkt im Heimnetz", "lan", True),
     "ha": ("Home Assistant", "HTTP · Heimnetz", "lan", True),
     "kiwix": ("Kiwix", "Archiv · Heimnetz", "lan", True),
     "mem": ("Spark-Speicher", "Dokumente, Erinnerungen", "spark", False),
@@ -135,8 +132,6 @@ TARGETS = {
     "gehaeuse": ("Gehäuse", "Pironman 5 · am Panel-Rechner", "spark", False),
     # Steuerzentrale (schirm.py, steuerzentrale.py): the text screen on the panel computer's HDMI output; status only
     "schirm": ("Steuerzentrale", "Bildschirm am Panel-Rechner", "spark", False),
-    # Werkstatt (werkstattseite.py): test runs, code measurement, diagnosis and repairs in the sandbox; kinds and counts
-    "werkstatt": ("Werkstatt", "Sandbox · auf dem Modell-Rechner", "spark", False),
     # Entwickeln auf dem Pi (entwickelnseite.py): local changes of spark-dev, installed like an update; counts and fixed words
     "entwickeln": ("Entwickeln", "OpenCode · Panel-Rechner · lokale Änderungen", "spark", False),
     # Fernzugang (fernzugang.py): servers elsewhere whose anchor calls the panel; counts and status only, never what runs
@@ -151,8 +146,8 @@ TARGETS = {
     "inet": ("Internet", "erreichbar? zwei feste Adressen", "net", False),
     # firmware and apps for the devices (geraeteupdate.py): shown while that function is on, its line with the counts
     "geraete": ("Geräte-Updates", "Firmware und Apps · GitHub · Internet", "net", False),
-    # System-Updates (systemupdates.py): the operating system of both computers, OSV and OpenCode; counts and fixed words
-    "systemupdate": ("System-Updates", "Betriebssystem beider Rechner · OSV und npm · Internet", "net", False),
+    # System-Updates (systemupdates.py): the operating system of this computer, OSV and OpenCode; counts and fixed words
+    "systemupdate": ("System-Updates", "Betriebssystem · OSV und npm · Internet", "net", False),
     # tools of MCP services (mcp_… of the admin, mcpu_… a profile's own, meinmcp.py); the line under Ereignisse names the service
     "mcp": ("MCP-Dienste", "eigene und angebundene Dienste · Netz", "net", False),
     # Sprachmodell per API (llmapi.py): own programs ask the plain model at /v1; keys, answers and tokens in numbers only
@@ -163,10 +158,10 @@ TARGETS = {
     "issues": ("GitHub (Meldungen)", "Issues · Internet", "net", False),
     # Dokumente erstellen (docmake.py): the line shows jobs in numbers, never a title or text
     "make": ("Dokumente erstellen", "Aufträge · auf dem Spark", "spark", False),
-    # Bilder malen (bilder.py, bild_server.py): the line shows pictures in numbers, never a wish or a prompt
-    "bild": ("Bilder malen", "FLUX.2 klein · auf dem Spark", "spark", False),
-    # Musik machen (musik.py, musik_server.py): shown while it is installed or on; songs and the measurement in numbers
-    "musik": ("Musik machen", "ACE-Step 1.5 · auf dem Spark", "spark", False),
+    # Bilder malen (bilder.py): the line shows pictures in numbers, never a wish or a prompt
+    "bild": ("Bilder malen", "Bilder-Endpunkt · Heimnetz", "lan", False),
+    # Musik machen (musik.py): shown while it is on; songs in numbers
+    "musik": ("Musik machen", "Musik-Endpunkt · Heimnetz", "lan", False),
     # Einstellungs-Assistent (berater.py): shown while it is on, the line with 👍/👎, cases and proposals in numbers
     "verb": ("Verbessern", "Fälle und Vorschläge · auf dem Spark", "spark", False),
     # Gedächtnis prüfen (gedaechtnis.py): shown while it is on, the facts of all profiles by mark, numbers only
@@ -197,9 +192,6 @@ TARGETS = {
     # Hörstück aus einer Mappe (hoerstueck.py): shown while it is on, Hörstücke of all profiles, waiting and speaking,
     # lines left, today's scripts, lines spoken, dropped, stops for speech, a missing speech output, the admin's forced
     # one („erzwungen": what it does now, how many today, refused), what the work waits for (vorrang.grund) (numbers only)
-    # Eigene Stimmen gestalten (stimmdesign.py): shown while it is on, fixed voices ready of 20, what the background
-    # run does, probes kept in memory right now (numbers and fixed words only, never a name or a description)
-    "stimmdesign": ("Eigene Stimmen", "20 fertige und eigene Antwortstimmen über VoiceDesign · auf dem Spark", "spark", False),
     "hoerstueck": ("Hörstück", "Gespräch aus einer Mappe über die eigene Sprachausgabe · auf dem Spark", "spark", False),
     # Aufnahmen abschreiben (abschrift.py): shown while it is on, recordings waiting and minutes left of all profiles,
     # today's pieces and minutes, stops for speech, a missing speech recognition (numbers only, never a name)
@@ -213,10 +205,11 @@ TARGETS = {
     "geteilt": ("Geteilt", "Teilen mit Profilen · auf dem Spark", "spark", False),
     # Den Spark anrufen (telefon.py): the PBX in the home network; signed in, calls now and today in numbers, never a number
     "telefon": ("Telefonanlage", "SIP · Heimnetz", "lan", False),
-    # Spark teilen (steuer.py): the DGX with the models while the panel runs on another computer; reachable, counts
-    "modell": ("Modell-Rechner", "Sprache, LLM und Bilder · Heimnetz", "lan", False),
-    # Spark teilen (rechnerblick.py): the computer the panel runs on, next to the model computer; numbers only
-    "panelrechner": ("Panel-Rechner", "Panel und Dienste · Heimnetz", "spark", False),
+    # Endpunkte (endpunkte.py): the OpenAI-compatible services of Einstellungen → Endpunkte; kinds set, reachable,
+    # gone, the stand-ins of the Notbetrieb on this device (numbers and fixed words only, never an address or a key)
+    "endpunkte": ("Endpunkte", "OpenAI-kompatibel · Heimnetz", "lan", False),
+    # this computer (rechnerblick.py): CPU, memory, temperature, disk; numbers only
+    "panelrechner": ("Panel-Rechner", "Panel und Dienste · auf dem Spark", "spark", True),
 }
 RETURNS = {"cal": "Termine oder Aufgaben", "ha": "Zustände oder Schaltung", "web": "Suchergebnisse", "pages": "Seitentext", "kiwix": "Archiv-Treffer",
            "wiki": "Artikel", "mail": "Mails (nur Anzahl und Größe)", "contacts": "Kontakte", "rm": "Ablage", "push": "Zustellung",
@@ -227,7 +220,8 @@ RETURNS = {"cal": "Termine oder Aufgaben", "ha": "Zustände oder Schaltung", "we
            "issues": "Nummer der Meldung", "make": "Gliederung, Auftrag oder Zustellung", "bild": "Bild (Größe und Sekunden)",
            "musik": "Lied (Länge und Sekunden)", "links": "Dokument (Art und Größe)",
            "geraete": "Versionsnummern und geprüfte Dateien", "systemupdate": "Paketzahlen und Kennungen von Warnungen", "telefon": "Anruf und Ton",
-           "modell": "Antwort (nur Anzahl der Befehle)",
+           "endpunkte": "erreichbar oder nicht",
+           "qwen": "Antwort (nur Anzahl der Befehle)",
            **steckbrief.live_rueckgabe()}   # the functions with a Steckbrief (steckbrief.py)
 CLIENT = {"web": "Browser", "speaker": "Lautsprecher", "telefon": "Telefon", "watch": "Uhr", "siri": "Siri", "telegram": "Telegram",
           "app": "iPhone-App", "android": "Android-App", "car": "CarPlay", "mcp": "MCP-Client", "ha": "Home Assistant", "auto": "Von selbst", "desk": "Spark-Begleiter",
@@ -951,16 +945,18 @@ SVC_WORD = {"ok": "läuft", "load": "lädt", "down": "antwortet nicht", "off": "
 
 
 def services(health, cfg, now=None):
-    """The sampler (panel.py, every 3 s) read the front ends' /health: a dot on Hören and Sprechen."""
+    """The sampler (panel.py, every 3 s): a dot on Hören and Sprechen from their endpoints (endpunkte.py: not set,
+    gone, answering), the queue of this device's stand-in while it works (its /health in `health`)."""
+    import endpunkte
     now = time.time() if now is None else now
-    for name, h in health.items():
-        if name not in ("asr", "tts"):
-            continue
-        st = "off" if not (cfg.get(name) or {}).get("enabled", True) else "down" if not isinstance(h, dict) \
-            else "down" if h.get("status") in ("blocked", "error") else "load" if h.get("status") == "loading" else "ok"
-        word = SVC_WORD[st]
-        if st == "down" and _misch_stimme():   # Mischbetrieb gave Hören and Sprechen away on purpose (Dominik 2026-12-01:
-            st, word = "off", _misch_word(name)   # they read „antwortet nicht“ while the Pi heard and spoke)
+    for name in ("asr", "tts"):
+        h = (health or {}).get(name)
+        if not endpunkte.eingerichtet(name):
+            st, word = "off", "kein Endpunkt"
+        elif endpunkte.weg(name):
+            st, word = "down", SVC_WORD["down"] + _ersatz_word(name)
+        else:
+            st, word = "ok", SVC_WORD["ok"]
         old = _svc.get(name)
         _svc[name] = (st, word, now)
         q = (h or {}).get("queue") if isinstance(h, dict) else None
@@ -970,25 +966,15 @@ def services(health, cfg, now=None):
             event("Dienste", f"{'Hören' if name == 'asr' else 'Sprechen'}: {word}", now)
 
 
-def _misch_stimme():
-    """The model computer's Speicher-Wache stopped Hören's and Sprechen's engines in Mischbetrieb (steuer.stimme_frei,
-    also for good with „mischbetrieb ganz“): their front ends do not answer on purpose."""
-    try:
-        import steuer
-        return steuer.stimme_frei()
-    except Exception:
-        return False
-
-
-def _misch_word(name):
-    """Fixed words for Hören or Sprechen given away in Mischbetrieb: who does it instead (notbetrieb.py on this computer)."""
+def _ersatz_word(name):
+    """Fixed words: this device hears or speaks instead (notbetrieb.py)."""
     try:
         import notbetrieb
         if notbetrieb.hoert() if name == "asr" else notbetrieb.spricht():
-            return "Mischbetrieb: der Panel-Rechner " + ("hört" if name == "asr" else "spricht")
+            return " · der Panel-Rechner " + ("hört" if name == "asr" else "spricht")
     except Exception:
         pass
-    return "aus im Mischbetrieb"
+    return ""
 
 
 # ------------------------------------------------------------------ background work (vorrang.py)
@@ -1040,8 +1026,8 @@ def _bg_now(now):
             out.append({"job": "Nachsortieren", "st": "run", "secs": 0})
     except Exception:
         pass
-    try:   # pictures and songs on the model computer (schwer.py): waiting for a pause, for the one place or for
-        import schwer   # memory, or being made; never a wish
+    try:   # pictures and songs (schwer.py): waiting for a pause or for the one place, or being made; never a wish
+        import schwer
         out += schwer.busy(now)
     except Exception:
         pass
@@ -1062,24 +1048,6 @@ def llm_seen(ok, code="", now=None):
             dienstwacht.saw("qwen")
         except Exception:
             pass
-
-
-def restarted(name, reason, done):
-    """The watchdog (health.py) restarted a service, or would have but may not."""
-    event("Dienste", f"{name} {'neu gestartet' if done else 'nicht neu gestartet'} · {str(reason)[:60]}")
-
-
-def _genau(box):
-    """The line of Modell-Rechner genau at the language model (requests running and waiting there, tokens per second)
-    and at the model computer (all its requests), "" without a look; numbers only."""
-    try:
-        g = modellgenau.fuer_live(box == "qwen")
-    except Exception:
-        return ""
-    if not g:
-        return ""
-    out = f" · {_n(g.get('laufen'))} laufen" + (f", {_n(g['warten'])} warten" if g.get("warten") else "")
-    return out + (f" · {_n(g['tok_s'])} tok/s" if g.get("tok_s") else "")
 
 
 def _svc_now(now):
@@ -1148,14 +1116,11 @@ def hints(now=None):
         return _hint_cache[1]
     out = []
     try:
+        import endpunkte
         import health
-        m = health.memory_state
-        if m.get("low"):
-            out.append({"at": "llm", "level": "bad", "word": f"Speicher knapp: {_num(round(m.get('avail') or 0, 1))} GiB frei"})
-        for e in [e for e in health.events if now - e.get("t", 0) < 3600][-3:]:
-            at = "asr" if str(e.get("unit", "")).upper().startswith("ASR") else "tts"
-            out.append({"at": at, "level": "warn" if e.get("done") else "bad",
-                        "word": "vom Wächter neu gestartet" if e.get("done") else "hängt, Neustart-Grenze erreicht"})
+        for art, at in (("llm", "llm"), ("asr", "asr"), ("tts", "tts")):
+            if endpunkte.weg(art):
+                out.append({"at": at, "level": "bad", "word": "Endpunkt antwortet nicht"})
         lc = health.last_live()
         if lc and not lc.get("ok") and now - lc.get("t", 0) < 86400:
             for st in lc.get("steps", []):
@@ -1209,9 +1174,6 @@ def _upd(now):
             out.update(pct=int(p.get("percent") or 0), step=str(p.get("text") or "")[:60],
                        ver=str(p.get("version") or "")[:20], ok=p.get("ok") if p.get("done") else None,
                        secs=int(now - p["started"]) if isinstance(p.get("started"), (int, float)) else None)
-        g = update.gesamt(now)     # both computers as one bar (Dominik 2026-10-18): TARS first, then this one
-        if g and g["run"]:
-            out.update(pct=g["pct"], step=(g["teil"] + ": " if g["teil"] else "") + g["step"], teil=g["teil"])
         return out
     except Exception:
         return {"run": False}
@@ -1232,16 +1194,8 @@ def _sys():
         h = []
     last = h[-1] if h else {}
     num = lambda v: round(v, 1) if isinstance(v, (int, float)) else None  # noqa: E731
-    out = {"gpu": num(last.get("gpu")), "cpu": num(last.get("cpu")), "free": num(last.get("avail")), "temp": num(last.get("temp")),
-           "power": num(last.get("power")), "hist": {k: [num(x.get(k)) for x in h] for k in ("gpu", "cpu", "avail")}}
-    try:      # models on another computer: the numbers above are its; the panel computer's CPU next to them
-        import rechnerblick
-        if rechnerblick.an():
-            c = rechnerblick.kurven("panel")["cpu"][-60:]
-            out["pi"] = {"cpu": num(c[-1]) if c else None, "hist": [num(x) for x in c]}
-    except Exception:
-        pass
-    return out
+    return {"cpu": num(last.get("cpu")), "free": num(last.get("avail")), "temp": num(last.get("temp")),
+            "hist": {k: [num(x.get(k)) for x in h] for k in ("cpu", "avail")}}
 
 
 def node_stats(now=None):
@@ -1550,13 +1504,6 @@ def snapshot(view="admin", now=None):
     if awn.get("on"):
         used.add("auswertung")
     try:
-        import stimmdesign
-        sdn = stimmdesign.for_live()
-    except Exception:
-        sdn = {"on": False}
-    if sdn.get("on"):
-        used.add("stimmdesign")
-    try:
         import hoerstueck
         hsn = hoerstueck.for_live(now)
     except Exception:
@@ -1781,14 +1728,6 @@ def snapshot(view="admin", now=None):
         szr = {"on": False}
     if szr.get("on"):
         used.add("schirm")
-    frm = fremdmodell.fuer_live(features.admin_on("fremdmodelle"))   # Fremde Modell-Dienste: numbers only
-    try:
-        import werkstattseite
-        wks = werkstattseite.for_live(now)
-    except Exception:
-        wks = {"on": False}
-    if wks.get("on"):
-        used.add("werkstatt")
     try:
         import entwickelnseite
         ewk = entwickelnseite.for_live()
@@ -1852,22 +1791,17 @@ def snapshot(view="admin", now=None):
     except Exception:
         vb = {"on": False}
     try:
-        import modellseite
-        mb = modellseite.for_live()
+        import endpunkte
+        epl = endpunkte.fuer_live()
     except Exception:
-        mb = {"on": False}
-    try:
-        import steuer
-        mr = steuer.for_live(now)
-    except Exception:
-        mr = {"on": False}
+        epl = {"on": False}
     try:
         import notbetrieb
         nbl = notbetrieb.for_live(now) or {}
     except Exception:
         nbl = {}
-    if mr.get("on"):
-        used.add("modell")
+    if epl.get("on") or nbl.get("on") or nbl.get("stimme"):
+        used.add("endpunkte")
     try:
         import rechnerblick
         rb = rechnerblick.for_live()
@@ -1880,24 +1814,10 @@ def snapshot(view="admin", now=None):
     targets = [{"id": k, "name": v[0], "sub": _devup_sub(devup) if k == "geraete" and devup else v[1], "zone": v[2]}
                for k, v in TARGETS.items() if (v[3] and k not in off) or k in used]
     for x in targets:      # Probleme melden: open drafts and sent today, in numbers (no titles, no text)
-        if x["id"] == "qwen" and frm.get("on"):   # Fremde Modell-Dienste: services, checked, reachable (no name, no address)
-            x["sub"] += " · fremd: " + fremdmodell.live_sub(frm, steuer.weg())
         if x["id"] == "qwen" and vb.get("on"):   # Verbrauchszähler: tokens of the last minute and today (numbers only)
             x["sub"] = f"{x['sub']} · {vb.get('rate', 0)} Tokens/min · heute {vb.get('today', 0)}"
             if vb.get("full"):   # Kontingent: how many profiles are at a used-up limit
                 x["sub"] += f" · {vb['full']} am Kontingent"
-        if x["id"] == "qwen" and mb.get("on"):   # Modell-Budget: memory left for models (a number and a fixed word)
-            x["sub"] = f"{x['sub']} · frei {mb['frei']:g} GiB" + (" · knapp" if mb["regel"] != "alle" else "")
-            if mb.get("eigen"):                  # the own model behind the LLM-Tor: the box keeps its fixed name, the
-                # model that really runs (its catalog name, never an address) comes first in the line below it
-                x["sub"] = mb["eigen"] + " · " + x["sub"].replace("LLM · auf dem Spark", "LLM-Tor · auf dem Spark", 1)
-            if mb.get("start"):                  # it switches or starts: step n of 6 first, so the Steuerzentrale's
-                import llmstart
-                x["sub"] = f"{llmstart.kurz(mb['start'])} · {x['sub']}"   # short line keeps it (never which model)
-            elif mb.get("wechsel"):              # stage E4: a model switch runs (that it runs, never which model)
-                x["sub"] += " · Modellwechsel läuft"
-            if mb.get("messen"):                 # a measurement runs (that it runs, never which model)
-                x["sub"] += " · Messung läuft"
         if x["id"] == "nas" and nasl.get("on"):   # NAS: connections and how many failed their last check (no address)
             x["sub"] = (f"{nasl.get('conns', 0)} Verbindungen · {nasl.get('profiles', 0)} Profile"
                         + (f" · {nasl['bad']} mit Fehler" if nasl.get("bad") else "")
@@ -2026,9 +1946,7 @@ def snapshot(view="admin", now=None):
         if x["id"] == "gehaeuse" and geh.get("on"):   # Gehäuse: display, LEDs, temperature, fan (no page content)
             x["sub"] = (f"Display {geh.get('oled', '-')} · LEDs {geh.get('led', '-')} · {geh.get('temp', '?')} °C"
                         + f" · Lüfter {geh.get('luefter', '?')}" + (" · Neustart nötig" if geh.get("neustart") else ""))
-        if x["id"] == "werkstatt" and wks.get("on"):   # Werkstatt: what runs, last night, the measurement (no text, no patch)
-            x["sub"] = werkstattseite.live_sub(wks)
-        if x["id"] == "systemupdate" and sup.get("on"):   # System-Updates: per computer counts, running n of m, waiting (no package name)
+        if x["id"] == "systemupdate" and sup.get("on"):   # System-Updates: counts, running n of m, waiting (no package name)
             x["sub"] = systemupdates.live_sub(sup) or x["sub"]
         if x["id"] == "schwachstellen" and swc.get("on"):   # Schwachstellen: findings, critical and high (counts, no name)
             x["sub"] = schwachstellen_stand.live_sub(swc)
@@ -2144,11 +2062,6 @@ def snapshot(view="admin", now=None):
                             + (" · holt" if ytn.get("laeuft") else "")
                             + (f", {ytn['abgelehnt']} abgelehnt" if ytn.get("abgelehnt") else "")
                             + (f", {ytn['host']}× fremder Host gesperrt" if ytn.get("host") else "")) if ytn.get("on") else ""))
-        if x["id"] == "stimmdesign":   # Eigene Stimmen: fixed voices ready, the background run, probes kept (numbers only)
-            x["sub"] = (f"{sdn.get('fertig', 0)} von {sdn.get('von', 20)} fertigen Stimmen · Hintergrund: "
-                        + {"laeuft": "macht Stimmen", "laedt": "wartet, VoiceDesign lädt", "fehler": "Fehler, neuer Versuch später",
-                           "fertig": "alle fertig"}.get(sdn.get("zustand"), "ruht")
-                        + (f" · {sdn['proben']} Proben bereit zum Übernehmen" if sdn.get("proben") else ""))
         if x["id"] == "hoerstueck":   # Hörstück: kept, waiting, speaking, lines left, today's work (numbers only, never a title or text)
             x["sub"] = (f"{hsn.get('stuecke', 0)} Hörstücke · Hintergrund: {hsn.get('warten', 0)} warten, {hsn.get('sprechen', 0)} sprechen"
                         + f" ({hsn.get('zeilen_offen', 0)} Zeilen offen)"
@@ -2159,14 +2072,6 @@ def snapshot(view="admin", now=None):
                             "wartet": " · erzwungen: wartet"}.get(hsn.get("erzwungen"), ""))
                         + ({"gespraech": " · wartet auf: Gespräch", "wartung": " · wartet auf: Wartung des Sprachmodells",
                             "andere": " · wartet auf: andere Hintergrundarbeit"}.get(hsn.get("wartet_auf"), ""))
-                        # VoiceDesign on demand (2026-11-12): a line waits while it loads, fixed voices stood in, the
-                        # admin's „▶ Probe“ (made, asked while loading, failed)
-                        + (" · wartet auf: VoiceDesign lädt" if hsn.get("laedt_stimmen") else "")
-                        + (f" · heute {hsn['stimmen_laden']}× auf VoiceDesign gewartet" if hsn.get("stimmen_laden") else "")
-                        + (f" · {hsn['feste_stimmen']} Hörstücke mit festen Stimmen statt VoiceDesign" if hsn.get("feste_stimmen") else "")
-                        + (f" · Stimmproben: {hsn.get('stimmproben', 0)} neu, {hsn.get('stimmproben_laedt', 0)}× lädt,"
-                           f" {hsn.get('stimmproben_fehler', 0)} Fehler"
-                           if hsn.get("stimmproben") or hsn.get("stimmproben_laedt") or hsn.get("stimmproben_fehler") else "")
                         + ((f" · Diskussion: heute {hsn.get('kapitel_geplant', 0)} Kapitel geplant"
                             + (f" ({hsn['plan_fest']}× Plan des Panels)" if hsn.get("plan_fest") else "")
                             + f", {hsn.get('kapitel', 0)} geschrieben, {hsn.get('kapitel_neu', 0)} neu geschrieben (flach),"
@@ -2267,7 +2172,6 @@ def snapshot(view="admin", now=None):
                         + (f" · Vorlesen läuft ({dgn['liest']})" if dgn.get("liest") else "")
                         + (f" · Vorlesen: {dgn['vorlesen_ersatz']} Teile mit Ersatzstimme" if dgn.get("vorlesen_ersatz") else "")
                         + (f" · Vorlesen: {dgn['vorlesen_fehler']} Fehler" if dgn.get("vorlesen_fehler") else "")
-                        + (f" · {dgn['klone']} Klon-Stimmen" + (f", heute {dgn['klone_neu']} neu" if dgn.get("klone_neu") else "") if dgn.get("klone") else "")
                         + (f" · {dgn['am_boden']} am Boden" if dgn.get("am_boden") else "")
                         + (f" · {dgn['am_rand']} warten am Rand" if dgn.get("am_rand") else "")
                         + (f" · heute {dgn.get('rand', 0)} Beitritte im Kampf, {dgn.get('held_geflohen', 0)} im Kampf gegangen, {dgn.get('neu_gesperrt', 0)} Hilfen im ersten Zug gesperrt, {dgn.get('geraet', 0)} zweite Helden am selben Gerät abgelehnt"
@@ -2470,26 +2374,15 @@ def snapshot(view="admin", now=None):
         if x["id"] == "wmessen" and wms.get("on"):    # Wissen messen: running or the newest run's numbers, never a title
             import wissensmessung
             x["sub"] = wissensmessung.live_sub(wms)
-        if x["id"] == "modell" and mr.get("on"):   # Modell-Rechner: reachable, units active, version (no address)
-            x["sub"] = (("nicht erreichbar" + (" · Notbetrieb" if mr.get("notbetrieb") else "")) if not mr.get("ok") else
-                        f"{mr.get('aktiv', 0)} von {mr.get('n', 0)} Diensten aktiv" + (f" · {mr['version']}" if mr.get("version") else "")
-                        + (" · Wartungspause" if mr.get("pause") else "")
-                        + (" · Mischbetrieb: nur Hören und Sprechen" if mr.get("mischbetrieb") and not mr.get("stimme_frei") else "")
-                        + (" · Mischbetrieb: Hören und Sprechen pausieren, das andere Projekt startet" if mr.get("stimme_frei") else "")
-                        + (f" · {mr['clients']} Spark-Clients" if mr.get("clients") else "")
-                        + (f" · Spark-API {mr['api']}" if mr.get("api") else ""))
-            rm = rb.get("modell") or {}   # Rechner: GPU, free memory and CPU of the model computer (numbers only)
-            if mr.get("ok") and rm.get("frei") is not None:
-                x["sub"] += f" · GPU {_n(rm.get('gpu'))} % · {_n(rm['frei'], 1)} GiB frei · CPU {_n(rm.get('cpu'))} %"
-                x["sub"] += _spitze(rm.get("spitze"))
+        if x["id"] == "endpunkte":   # Endpunkte: kinds set, reachable, gone; the stand-ins (never an address or a key)
+            x["sub"] = (f"{epl.get('arten', 0)} Arten · {epl.get('erreichbar', 0)} von {epl.get('adressen', 0)} erreichbar"
+                        + (f" · {epl['weg']} weg" if epl.get("weg") else ""))
             if nbl.get("on"):   # Notbetrieb mit Parakeet: hearing or not, fixed commands, speaker files (numbers only)
                 x["sub"] += ((f" · Parakeet hört · {nbl.get('commands', 0)} Befehle · {nbl.get('fixed', 0)} feste Sätze")
                              if nbl.get("hoert") else f" · Notbetrieb-Sätze {nbl.get('files', 0)} von {nbl.get('need', 0)}")
             if nbl.get("stimme"):   # Pi-Stimme: speaking now or ready, the voice there or missing (no text)
                 x["sub"] += (" · Pi-Stimme spricht" if nbl.get("spricht") else
                              " · Pi-Stimme bereit" if nbl.get("stimme_da") else " · Pi-Stimme fehlt")
-        if x["id"] in ("qwen", "modell"):   # Modell-Rechner genau (modellgenau.py): requests and tokens, numbers only
-            x["sub"] += _genau(x["id"])
         if x["id"] == "panelrechner":   # Panel-Rechner: CPU, memory, temperature, disk (numbers only, no name)
             rp = rb.get("panel") or {}
             x["sub"] = (f"CPU {_n(rp.get('cpu'))} % · RAM {_n(rp.get('belegt'), 1)} von {_n(rp.get('total'), 1)} GiB"

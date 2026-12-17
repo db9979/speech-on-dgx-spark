@@ -281,8 +281,8 @@ class Services(Base):
                 await job
         asyncio.run(go())
 
-    def test_every_speech_service_has_the_mark_inside_the_key_check(self):
-        for name in ("tts_proxy.py", "tts_server.py", "asr_proxy.py", "asr_server.py"):
+    def test_every_speech_stand_in_has_the_mark_inside_the_key_check(self):
+        for name in ("asr_proxy.py", "pistimme.py"):
             src = _read(os.path.join(helpers.APP, name))
             mark, limit = src.find("app.add_middleware(SpeechMark)"), src.find("app.add_middleware(BodyLimit")
             self.assertTrue(0 < mark < limit, name)   # added first = innermost: a request without key never counts
@@ -333,7 +333,7 @@ class Panel(Base):
             vorrang._test["running"] = False
 
     def test_with_priority_the_question_is_heard_first_and_stops_the_load(self):
-        calls, saved = [], (vorrang._speak, vorrang._hear, vorrang._load, vorrang._people)
+        calls, saved = [], (vorrang._speak, vorrang._hear, vorrang._load)
 
         async def speak(c, cfg, h):
             calls.append("speak")
@@ -351,15 +351,12 @@ class Panel(Base):
 
         async def sleep(s):
             self.silence()
-        async def people(c, cfg, h):
-            calls.append("people")
-            return {"load": 4}
-        vorrang._speak, vorrang._hear, vorrang._load, vorrang._people = speak, hear, load, people
+        vorrang._speak, vorrang._hear, vorrang._load = speak, hear, load
         try:
             res = asyncio.run(vorrang.measure(sleep=sleep))
         finally:
-            vorrang._speak, vorrang._hear, vorrang._load, vorrang._people = saved
-        self.assertEqual(calls, ["speak", "hear", "load", "speak", "hear", "load", "hear", "speak", "people"])
+            vorrang._speak, vorrang._hear, vorrang._load = saved
+        self.assertEqual(calls, ["speak", "hear", "load", "speak", "hear", "load", "hear", "speak"])
         self.assertTrue(res["vorrang"]["stopped"])
 
     def test_verdict_rules(self):
@@ -386,7 +383,7 @@ class Units(unittest.TestCase):
         if not os.path.exists(path):   # the self-test during an update only has app/ itself
             raise unittest.SkipTest("install.sh is not part of this copy")
         src = _read(path)
-        for unit in ("speech-spark-asr.service", "speech-spark-tts.service", "speech-spark-$1.service"):
+        for unit in ("speech-spark-notasr.service", "speech-spark-nottts.service"):
             body = src[src.index(unit):]
             body = body[:body.index("\nEOF")]
             for want in ("Nice=-5", "CPUWeight=1000", "IOWeight=1000", "OOMScoreAdjust=500"):

@@ -314,12 +314,6 @@ class Klar6(unittest.TestCase):
         for sel in (".tk-zone.net rect", ".tk-zone.lan rect"):
             self.assertEqual(rules(css, sel), [], sel)                        # zones as hairlines, not tinted
 
-    def test_werkstatt_is_calm(self):
-        css = read("app.css")
-        self.assertIn("box-shadow:none", "".join(rules(css, ".wkact")))
-        self.assertNotIn("gradient", "".join(rules(css, ".wkbar i")))
-        self.assertIn("background:var(--fill)", "".join(rules(css, ".wkic")))
-
 
 class Klar7(unittest.TestCase):
     """Redesign Stufe 7 (Dungeon-Master, Tafel redesign/a-rechner-dungeon.png „eigener Tisch-Ton“): the table keeps the
@@ -397,7 +391,7 @@ class Emoji(Ratchet, unittest.TestCase):
     symbols) and the game stay; the rest of the old list shrinks (setting names with thumbs in index.html, guides.js
     texts, the Dungeon). i18n.js follows the German texts."""
     WHAT = "an emoji as a symbol in the user interface; take a line symbol of icons.js (ic('name'))"
-    ALT = {"app.css": 1, "index.html": 7, "js/dungeon-ton.js": 9, "js/dungeon.js": 206, "js/dungeonbuch.js": 1, "js/dungeonregeln.js": 19,
+    ALT = {"app.css": 1, "index.html": 7, "js/dungeon-ton.js": 9, "js/dungeon.js": 202, "js/dungeonbuch.js": 1, "js/dungeonregeln.js": 19,
            "js/dungeonfenster.js": 38, "js/dungeonkarte.js": 21, "js/dungeonwarten.js": 9, "js/fernzugang.js": 2,
            "js/guides.js": 136, "js/i18n.js": 14}
 
@@ -424,7 +418,7 @@ class HexColours(Ratchet, unittest.TestCase):
 
 class FontSizes(Ratchet, unittest.TestCase):
     WHAT = "a font size outside the scale (SCALE); take a size of the scale"
-    ALT = {"app.css": 345, "live.css": 21, "technik.css": 2, "weiche.css": 14}
+    ALT = {"app.css": 344, "live.css": 21, "technik.css": 2, "weiche.css": 14}
 
     def hits(self):
         return {n: c for n in sheets() if n != TOKENS and (c := off_scale(read(n)))}
@@ -658,7 +652,7 @@ class AppColours(Ratchet, AppsHere):
     WHAT = "a colour written in place in an app; take Theme (ios/Shared/Theme.swift) or @color/… (themes.xml)"
     ALT = {"android/app/src/main/java/io/github/db9979/spark/MainActivity.kt": 3,
            "android/app/src/main/java/io/github/db9979/spark/TalkActivity.kt": 1,
-           "ios/Spark/AdminViews.swift": 1, "ios/Spark/DocumentsView.swift": 9, "ios/Spark/KalenderPost.swift": 7}
+           "ios/Spark/DocumentsView.swift": 9, "ios/Spark/KalenderPost.swift": 7}
 
     def hits(self):
         out = {}

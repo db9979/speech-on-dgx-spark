@@ -27,7 +27,6 @@ from tests import helpers
 helpers.start()
 import panel  # noqa: E402
 import admin  # noqa: E402
-import steuer  # noqa: E402
 import berater  # noqa: E402
 import berater_katalog as K  # noqa: E402
 import faelle  # noqa: E402
@@ -87,7 +86,7 @@ class Base(unittest.TestCase):
         berater._rt.update(wake=0.0, melder=0.0, confirm={})
         helpers.feste_uhr(self, T0 + 600, *UHR)
         guard._rate.clear()     # the per-minute limits of the endpoints: every test starts with a fresh minute
-        sysd = mock.patch.object(steuer, "run", return_value=(0, ""))   # never systemctl from a test
+        sysd = mock.patch.object(admin, "run", return_value=(0, ""))    # never systemctl from a test
         sysd.start()
         self.addCleanup(sysd.stop)
 
@@ -362,8 +361,8 @@ class Proposals(Base):
         ids = call["response_format"]["json_schema"]["schema"]["properties"]["wahl"]["enum"]
         self.assertGreaterEqual(len(ids), 2)
         self.assertEqual(p["model"], "Der letzte passt am besten.")
-        # not in the home network: nothing is sent, the rule picks
-        helpers.set_config(llm_url="https://example.com/v1")
+        # no language model endpoint (endpunkte takes only home addresses): nothing is sent, the rule picks
+        helpers.write_endpunkte({})
         try:
             self.assertFalse(berater.lan_model(features.chat_cfg()))
             n = len(helpers.LLM_CALLS)
@@ -371,7 +370,7 @@ class Proposals(Base):
             self.assertEqual(len(helpers.LLM_CALLS), n)
             self.assertEqual(p2["model"] if p2 else "", "")
         finally:
-            helpers.set_config(llm_url=f"http://127.0.0.1:{helpers.LLM_PORT}/v1")
+            helpers.write_endpunkte()
 
     def test_words_go_to_the_model_as_data(self):
         self.on()
@@ -443,6 +442,9 @@ class Proposals(Base):
         self.on(bewerten=True, bewerten_back=True)
         _, uid = profile("FaeGerd")
         profiles.save_settings(uid, {"rate_back": True})
+        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
+            self.addCleanup(helpers.write_config, json.load(f))   # the change it takes stays in this test
+        helpers.set_config(instant_ack=True)     # the fake model takes the last candidate: a value, not this switch
         case = faelle.add("schlecht", {"group": "", "who": uid}, grund="langsam", now=T0)
         p = run(berater.propose(case, T0))
         berater.take(p["id"], "main", now=T0 + 10)
@@ -686,7 +688,9 @@ class Gaps(Base):
         gaps.steps.append({"k": "tts", "n": "Sprachausgabe", "a": 0, "d": 9, "x": {"behind": 3}})
         faelle.turn_end(gaps, who, "Erzähl was", "x", now=T0 + 5)
         case = next(x for x in faelle.cases(T0 + 6) if x["kind"] == "aussetzer")
-        self.assertIn("erster_ton", [c["key"] for c in berater.candidates(case)])
+        with mock.patch.object(berater.features, "admin_on", side_effect=lambda k, *a: k == "berateru" or None):
+            steps = [c for c in berater.candidates(case) if c["key"] == "umgebung"]
+        self.assertEqual([c["change"]["svc"] for c in steps], ["sprechen"], "the steps to look at the speech endpoint")
 
     def test_switched_off_function_is_a_hint_not_a_case(self):
         self.on()

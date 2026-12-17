@@ -46,10 +46,10 @@ class Abbreviations(unittest.TestCase):
     def test_english_unchanged(self):
         self.assertEqual(textnorm.speak_abbreviations("This is e.g. fine, ca. 5.", "en"), "This is e.g. fine, ca. 5.")
 
-    def test_both_speech_services_use_it(self):
-        for name in ("tts_proxy.py", "tts_server.py"):   # read, not imported: the server needs soundfile/torch
-            with open(os.path.join(APP, name), encoding="utf-8") as f:
-                self.assertIn("speak_abbreviations(", f.read(), name)
+    def test_every_text_to_the_speech_output_uses_it(self):
+        """The panel prepares the text for every Sprachausgabe endpoint (sprachweg.text): abbreviations in full."""
+        import sprachweg
+        self.assertIn("zum Beispiel", sprachweg.text("Das gilt z. B. heute.", "German", tcfg={}))
 
 
 if __name__ == "__main__":

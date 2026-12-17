@@ -6,7 +6,7 @@ one pasted line runs the anchor program once in her terminal; when either side e
     person (no profile, no guest)              panel (this module)                    admin's browser
     /hilfe  number + first name  ──POST /api/hilfe/start──►  one help, waiting
             WS /api/hilfe/ws  ◄────── relay of fixed message kinds ──────►  WS /api/spontanhilfe/admin?t=<ticket>
-            getDisplayMedia ═══════════ WebRTC (DTLS-SRTP), TURN on tars when „Anrufe von unterwegs“ is on ════════► <video>
+            getDisplayMedia ═══════════ WebRTC (DTLS-SRTP), TURN on the Pi when „Anrufe von unterwegs“ is on ════════► <video>
 
 Rules (fixed, Sicherheits-Checkliste):
 - Admin switch chat.spontanhilfe (Funktionen → Fernzugang zu Servern → Spontanhilfe, off, under the Fernzugang switch).

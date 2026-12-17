@@ -1,14 +1,12 @@
-"""Schwere Aufträge (schwer.py, bedarf.py; plan plaene/schwere-auftraege.md, Dominik 2026-10-18 „soll immer nur ein
+"""Schwere Aufträge (schwer.py; plan plaene/schwere-auftraege.md, Dominik 2026-10-18 „soll immer nur ein
 Model geladen sein, beide nicht gleichzeitig“, „ja wie Empfehlung“): pictures and songs share one place, never two
 models at once; the loaded kind goes first at most BUNDLE times in a row; the other model ends before a new kind
 starts; too little memory waits instead of failing; who waits behind others gets a fixed sentence with place and
-time; the services refuse a second model themselves (bedarf.lock); journal lines in numbers only. The clock and the
+time; journal lines in numbers only. The clock and the
 waiting are faked: nothing depends on the time of day."""
 import asyncio
 import contextlib
 import io
-import os
-import tempfile
 import unittest
 from unittest import mock
 
@@ -22,7 +20,6 @@ import logfilter  # noqa: E402
 import musik  # noqa: E402
 import schwer  # noqa: E402
 
-import bedarf  # noqa: E402
 
 
 def fresh():
@@ -243,34 +240,6 @@ class Live(Base):
             self.assertIn("schwer", snap)
             self.assertNotIn("rain", repr(snap))
         self.assertIn("schwer", dict(logfilter.AREAS))
-
-
-class Lock(unittest.TestCase):
-    """bedarf.py: a service takes the one place before its engine starts; a second one gets Belegt (503 "belegt")."""
-
-    def test_only_one_engine_holds_the_place(self):
-        d = tempfile.mkdtemp()
-        with mock.patch.object(bedarf, "LOCK", os.path.join(d, "bedarf.lock")), contextlib.redirect_stdout(io.StringIO()) as out:
-            a, b = bedarf.OnDemand("bild"), bedarf.OnDemand("musik")
-            a.claim()
-            a.claim()                    # again: it holds it already
-            with self.assertRaises(bedarf.Belegt):
-                b.claim()
-            a.stop("leerlauf")           # the stop frees the place
-            b.claim()
-            with self.assertRaises(bedarf.Belegt):
-                a.claim()
-            b.release()
-            a.claim()
-            a.release()
-        self.assertIn("musik: engine nicht gestartet belegt", out.getvalue())
-
-    def test_both_services_answer_belegt_before_they_load(self):
-        for name in ("bild_server.py", "musik_server.py"):
-            with open(os.path.join(os.path.dirname(bedarf.__file__), name)) as f:
-                src = f.read()
-            self.assertIn('raise HTTPException(503, "belegt")', src, name)
-            self.assertLess(src.index("self.claim()"), src.index("check_memory("), name)
 
 
 if __name__ == "__main__":

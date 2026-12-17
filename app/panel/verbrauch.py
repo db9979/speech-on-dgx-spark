@@ -629,7 +629,8 @@ def _model_row(m, v):
 
 def _model_name(m, c):
     if m == "llm":
-        name = str(c.get("llm_model") or "").strip()
+        import endpunkte
+        name = endpunkte.modell("llm").strip()
         return [name[:60], name[:60]] if name else list(MODELS[m][:2])
     return list(MODELS[m][:2])
 

@@ -1,7 +1,7 @@
-"""Musik bearbeiten, stage E1 (musik.py, musik_server.py; plan musik-experte/plan.md, Dominik 2026-10-20 „alles nach
+"""Musik bearbeiten, stage E1 (musik.py and the Musik-Endpunkt; plan musik-experte/plan.md, Dominik 2026-10-20 „alles nach
 Empfehlung umsetzten“, „texte anpassen strophen hinzufügen und verschieben … mit drag and drop“): an own admin switch,
 off by default, below Musik machen; guests and blocked profiles never edit; an own file only with the rights tick and
-a known format; every number of a change is checked by the panel and again by the service; every change is a new
+a known format; every number of a change is checked by the panel; every change is a new
 version at its song, the original stays; the tool always takes the newest own song, never one the model names; ffmpeg
 gets fixed arguments only; the journal never names a wish, lyrics or a file name. The music service is faked (no GPU);
 nothing depends on the time."""
@@ -21,9 +21,7 @@ import panel  # noqa: E402,F401
 import features  # noqa: E402
 import intent  # noqa: E402
 import musik  # noqa: E402
-import musik_server  # noqa: E402
-from fastapi import HTTPException  # noqa: E402
-from tests.test_musik import FRAME, block, client, fake_song, music, no_wait, profile  # noqa: E402
+from tests.test_musik import FRAME, block, client, fake_song, finish, music, no_wait, profile  # noqa: E402
 
 LIM = {"max_s": 300, "default_s": 120, "day": 10, "store_mb": 500}
 
@@ -36,16 +34,16 @@ def song(uid, **kw):
     """One made song of 120 s in the profile's folder, as Musik machen keeps it."""
     meta = dict({"wish": "Ruhiges Klavier", "caption": "calm piano", "lyrics": "", "sung": False, "language": "",
                  "length_s": 120, "model": "2b", "src": "seite"}, **kw)
-    return musik.keep(uid, musik_server.finish(FRAME, "x"), meta)
+    return musik.keep(uid, finish(FRAME, "x"), meta)
 
 
 def fake_service():
-    """A stand-in for musik_server (musik.call): edits give one MP3 per suggestion, Erkennen fixed fields."""
+    """A stand-in for the Musik-Endpunkt (musik.call): edits give one MP3 per suggestion, Erkennen fixed fields."""
     calls = []
 
     async def call(path, body=None, timeout=0):
         calls.append((path, body))
-        mp3 = base64.b64encode(musik_server.finish(FRAME, "x", "edited")).decode()
+        mp3 = base64.b64encode(finish(FRAME, "x")).decode()
         if path == "/v1/musik/erkennen":
             return 200, {"bpm": 92, "key": "A minor", "caption": "soft piano"}
         if path == "/v1/musik/ton":
@@ -144,7 +142,7 @@ class Upload(On):
             status_code = 200
 
             def json(self):
-                return {"mp3": base64.b64encode(musik_server.finish(FRAME, "x", "")).decode(), "length_s": 182.4}
+                return {"mp3": base64.b64encode(finish(FRAME, "x")).decode(), "length_s": 182.4}
 
         class Client:
             def __init__(self, **kw):
@@ -277,7 +275,7 @@ class Versions(On):
             self.assertEqual((r.json()["song"]["kind"], r.json()["song"]["length_s"]), ("edit", 60))
             self.assertEqual((calls[0][0], calls[0][1]["mark"]), ("/v1/musik/ton", "made"))
             for _ in range(musik.MAX_VERSIONS - 2):    # versions kept before (without the rate limit of the page)
-                musik.keep(uid, musik_server.finish(FRAME, "x"), musik._new_row(s, ["x", "x"], "tempo", 120))
+                musik.keep(uid, finish(FRAME, "x"), musik._new_row(s, ["x", "x"], "tempo", 120))
             r = c.post(f"/api/musik/{s['id']}/bearbeiten", json={"art": "tempo", "tempo": 90})
         self.assertEqual(r.status_code, 409)
         self.assertIn("Fassungen", r.json()["detail"])
@@ -328,45 +326,6 @@ class Tool(On):
         self.assertIn(musik.TOOL_EDIT, o["tools"])
         self.assertIn("musik_bearbeiten", intent.classify("Mach aus meinem Lied eine Reggae-Version").tools())
         self.assertNotIn("musik_bearbeiten", intent.classify("Spiel Musik im Wohnzimmer").tools())
-
-
-class Service(unittest.TestCase):
-    def test_edit_body_fixed_fields(self):
-        v = next(iter(musik_server.musikmodell.VARIANTS))
-        b = musik_server.edit_body({"art": "verlaengern", "length_s": 120, "caption": "piano <b>", "add_s": 30,
-                                    "where": "vorne", "suggestions": 2}, v)
-        self.assertEqual((b["task_type"], b["repainting_start"], b["repainting_end"], b["synth_batch_size"]),
-                         ("repaint", -30, -1, 2))
-        self.assertNotIn("<", b["caption"])
-        b = musik_server.edit_body({"art": "text", "length_s": 120, "caption": "pop", "lyrics": "[verse]\nHallo",
-                                    "language": "de", "near": 0.45}, v)
-        self.assertEqual((b["task_type"], b["vocal_language"], b["audio_cover_strength"]), ("cover", "de", 0.45))
-        b = musik_server.edit_body({"art": "text", "length_s": 120, "caption": "pop", "lyrics": "[verse]\nHallo"}, v)
-        self.assertEqual(b["vocal_language"], "unknown")
-        for bad in ({"art": "lego", "length_s": 120, "caption": "x"}, {"art": "remix", "length_s": 120, "caption": ""},
-                    {"art": "abschnitt", "length_s": 120, "caption": "x", "start": 5, "end": 5.5},
-                    {"art": "remix", "length_s": 120, "caption": "x", "suggestions": 9},
-                    {"art": "remix", "length_s": 120, "caption": "x", "near": 3}, []):
-            with self.assertRaises(HTTPException, msg=bad):
-                musik_server.edit_body(bad, v)
-
-    def test_ffmpeg_gets_fixed_filters_only(self):
-        f = musik_server.tone_filters({"length_s": 120, "start": 10, "end": 70, "fade_out": 5})
-        self.assertTrue(f.startswith("atrim=start=10"))
-        self.assertIn("afade=t=out", f)
-        self.assertIn("atempo=0.8", musik_server.tone_filters({"length_s": 120, "tempo": 0.8}))
-        self.assertIn("asetrate=", musik_server.tone_filters({"length_s": 120, "halftones": 2}))
-        for bad in ({"length_s": 120}, {"length_s": 120, "tempo": 3}, {"length_s": 120, "halftones": 7},
-                    {"length_s": 120, "start": 0, "end": 0.5}, {"length_s": 120, "tempo": "0.8;rm"}, "x"):
-            with self.assertRaises(HTTPException, msg=bad):
-                musik_server.tone_filters(bad)
-        args = musik_server.decode_args("mp3")
-        i = args.index("-i")
-        w = args.index("-protocol_whitelist")
-        self.assertTrue(w < i and args[w + 1] == "file,pipe")
-        self.assertIn("pipe:0", args)
-        with self.assertRaises(HTTPException):
-            musik_server.source({"mp3": base64.b64encode(b"<html>").decode()})
 
 
 if __name__ == "__main__":

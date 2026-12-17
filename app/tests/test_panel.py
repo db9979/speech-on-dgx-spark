@@ -3,6 +3,8 @@
 Run:  python -m unittest discover -s app/tests -t app     (from the repository root)
 """
 import base64
+import contextlib
+import io
 import hashlib
 import json
 import os
@@ -159,27 +161,13 @@ class Isolation(unittest.TestCase):
         self.assertEqual(TestClient(panel.app).get("/api/assistant/voices").status_code, 401)
 
     def test_profile_gets_the_voices_even_while_the_tts_loads(self):
-        import admin
-        admin._last_voices.clear()
+        """The voices are the names of the Sprachausgabe endpoint (Einstellungen → Endpunkte), kept there: a service that
+        restarts or names nothing for a while never shrinks the list to "Standard"."""
         p = profile("Vronika")
         self.assertEqual(p.get("/api/assistant/voices").json()["voices"], ["ryan", "serena"])
-        # the TTS restarts and names nothing for a while: the last list stands in, not just "Standard"
         with mock.patch.object(helpers, "TTS_VOICES", []):
             self.assertEqual(p.get("/api/assistant/voices").json()["voices"], ["ryan", "serena"])
-            # another model: the old names do not fit it
-            cfg = json.load(open(os.environ["SPEECH_SPARK_CONFIG"]))
-            model = cfg["tts"]["model"]
-            try:
-                cfg["tts"]["model"] = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
-                helpers.write_config(cfg)
-                os.makedirs(admin.VOICES_DIR, exist_ok=True)
-                open(os.path.join(admin.VOICES_DIR, "Oma.wav"), "wb").close()
-                # a Base model speaks the cloned voices, which the panel lists itself
-                self.assertEqual(p.get("/api/assistant/voices").json()["voices"], ["Oma"])
-            finally:
-                os.remove(os.path.join(admin.VOICES_DIR, "Oma.wav"))
-                cfg["tts"]["model"] = model
-                helpers.write_config(cfg)
+            self.assertEqual(ADMIN.get("/api/tts/voices").json()["voices"], ["ryan", "serena"])
         self.assertEqual(TestClient(panel.app).get("/api/assistant/voices").status_code, 401)
 
 
@@ -709,21 +697,10 @@ class Errors(unittest.TestCase):
     def setUp(self):
         helpers.set_config(public=True)   # guests may chat (as Access sets it): the class passes on its own too
 
-    def _set(self, sec, **kw):
-        with open(helpers.os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        old = dict(c[sec])
-        c[sec].update(kw)
-        helpers.write_config(c)
-        return old
-
     def test_tts_down_still_gives_the_text(self):
-        old = self._set("tts", port=helpers._port())
-        try:
-            with mock.patch.object(chat, "TTS_WAITS", (0.01, 0.01)):   # V01.0.405 waits for a restart first
-                evs = ask(TestClient(panel.app), "Hallo")
-        finally:
-            self._set("tts", **old)
+        helpers.endpunkt_an(self, "tts", f"http://127.0.0.1:{helpers._port()}")
+        with mock.patch.object(chat, "TTS_WAITS", (0.01, 0.01)):   # V01.0.405 waits for a restart first
+            evs = ask(TestClient(panel.app), "Hallo")
         self.assertEqual(answer(evs), "Hallo.")
         self.assertEqual([e["code"] for e in evs if e["type"] == "error"], ["tts_down"])
 
@@ -763,11 +740,10 @@ class Errors(unittest.TestCase):
                             f'data: {json.dumps({"type": "speech.audio.done"})}\n\n').encode()
                     conn.sendall(head + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
         threading.Thread(target=serve, daemon=True).start()
-        old = self._set("tts", port=srv.getsockname()[1])
+        helpers.endpunkt_an(self, "tts", f"http://127.0.0.1:{srv.getsockname()[1]}")
         try:
             evs = ask(TestClient(panel.app), "Hallo")
         finally:
-            self._set("tts", **old)
             srv.close()
         self.assertEqual(answer(evs), "Hallo.")
         self.assertEqual(len(calls), 2)
@@ -775,11 +751,8 @@ class Errors(unittest.TestCase):
         self.assertFalse([e for e in evs if e["type"] == "error"])
 
     def test_llm_down_is_named(self):
-        old = self._set("chat", llm_url=f"http://127.0.0.1:{helpers._port()}/v1", llm_model="x")
-        try:
-            evs = ask(TestClient(panel.app), "Hallo")
-        finally:
-            self._set("chat", **old)
+        helpers.endpunkt_an(self, "llm", f"http://127.0.0.1:{helpers._port()}")
+        evs = ask(TestClient(panel.app), "Hallo")
         self.assertEqual([e["code"] for e in evs if e["type"] == "error"], ["llm_down"])
         # V01.0.158: said out loud too, so a speaker or the watch does not just stay silent
         self.assertEqual(answer(evs), chat.LLM_GONE["llm_down"]["de"])
@@ -946,32 +919,16 @@ class Stability(unittest.TestCase):
         self.assertIn("max_mb", r.text)
         self.assertNotEqual(json.load(open(common.CONFIG_PATH))["logs"].get("max_mb"), "a[$(id)]")
 
-    def test_watchdog_judges(self):
-        import health
-        u = "unit-x"
-        health._seen.clear()
-        self.assertIsNone(health.judge(u, None, 1000, 60))            # just started: grace time
-        self.assertIsNone(health.judge(u, None, 1000, 600))
-        self.assertIn("antwortet", health.judge(u, None, 1000 + health.HUNG_AFTER, 600))
-        health._seen.clear()
-        busy = {"status": "ready", "busy": True, "requests": 7}
-        self.assertIsNone(health.judge(u, busy, 2000, 600, front=False))
-        self.assertIsNone(health.judge(u, busy, 2100, 600, front=False))
-        self.assertIn("arbeitet", health.judge(u, busy, 2100 + health.HUNG_AFTER, 600, front=False))
-        health._seen.clear()
-        health.judge(u, busy, 3000, 600, front=False)
-        self.assertIsNone(health.judge(u, dict(busy, requests=8), 3000 + health.HUNG_AFTER, 600, front=False))
-
-    def test_memory_warning(self):
-        import health
-        health.memory_state.update(low=False)
-        health.check_memory(20.0)
-        self.assertFalse(health.alerts() and health.alerts()[0]["kind"] == "memory")
-        health.check_memory(7.5)
-        self.assertEqual(health.alerts()[0]["kind"], "memory")
-        self.assertIn("alerts", ADMIN.get("/api/status").json())
-        health.check_memory(20.0)
-        self.assertFalse(health.memory_state["low"])
+    def test_status_shows_endpoints_and_stand_ins(self):
+        """Zustand: this computer's stand-ins and the endpoints (never a key), no model computer, no GPU."""
+        import core
+        d = ADMIN.get("/api/status").json()
+        self.assertIn("alerts", d)
+        self.assertEqual(set(d["services"]), set(core.SERVICES))
+        self.assertEqual({x["art"] for x in d["endpunkte"]}, set(__import__("endpunkte").ARTEN))
+        for k in ("gpu", "watchdog", "genau"):
+            self.assertNotIn(k, d)
+        self.assertNotIn("Bearer", json.dumps(d))
 
     def test_rollback_needs_known_version(self):
         self.assertEqual(ADMIN.post("/api/update/rollback").status_code, 404)
@@ -1713,31 +1670,32 @@ class Mail(unittest.TestCase):
         self.assertNotIn("Grillen", text)
 
 
-class AsrRecognizer(unittest.TestCase):
-    """Switching to Parakeet stops the Qwen3-ASR engine; switching back starts it again."""
+class StandIns(unittest.TestCase):
+    """Zustand → Dienste: only this computer's stand-ins (core.SERVICES) are started or stopped, through sudo systemctl;
+    every other name is refused; every result writes one journal line."""
 
-    def test_switch(self):
-        import steuer   # systemctl for the speech units goes through steuer (here or the model computer)
+    def test_only_the_stand_ins(self):
+        import admin
         calls = []
-        orig = steuer.run
-        steuer.run = lambda cmd, **kw: (calls.append(cmd), (0, ""))[1]
-        try:
-            cfg = ADMIN.get("/api/config").json()
-            cfg["asr"]["backend"] = "vllm"
-            bad = json.loads(json.dumps(cfg))
-            bad["asr"]["recognizer"] = "whisper"
-            self.assertEqual(ADMIN.put("/api/config", json=bad).status_code, 400)
-            cfg["asr"]["recognizer"] = "parakeet"
-            r = ADMIN.put("/api/config", json=cfg)
-            self.assertEqual(r.status_code, 200, r.text)
-            self.assertIn("asr-engine", r.json()["stopped"])
-            self.assertIn("asr", r.json()["restarted"])
-            cfg["asr"]["recognizer"] = "qwen"
-            r = ADMIN.put("/api/config", json=cfg)
-            self.assertIn("asr-engine", r.json()["restarted"])
-            self.assertIn(["sudo", "-n", "/usr/bin/systemctl", "stop", "speech-spark-asr-engine"], calls)
-        finally:
-            steuer.run = orig
+        with mock.patch.object(admin, "run", lambda cmd, **kw: (calls.append(cmd), (0, ""))[1]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            for name in ("asr-engine", "tts-engine", "llm", "panel"):
+                self.assertEqual(ADMIN.post(f"/api/service/{name}/restart").status_code, 400, name)
+            self.assertEqual(ADMIN.post("/api/service/asr/reboot").status_code, 400)
+            self.assertEqual(calls, [])
+            self.assertEqual(ADMIN.post("/api/service/asr/restart").status_code, 200)
+        self.assertEqual(calls, [["sudo", "-n", "/usr/bin/systemctl", "restart", "speech-spark-notasr"]])
+        self.assertIn("notbetrieb: dienst restart asr ok", out.getvalue())
+        with mock.patch.object(admin, "run", lambda cmd, **kw: (1, "denied")), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(ADMIN.post("/api/service/tts/stop").status_code, 500)
+        self.assertIn("notbetrieb: dienst stop tts fehler", out.getvalue())
+        self.assertEqual(TestClient(panel.app).post("/api/service/asr/restart").status_code, 401)
+
+    def test_saving_restarts_nothing(self):
+        cfg = ADMIN.get("/api/config").json()
+        r = ADMIN.put("/api/config", json=cfg)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["restarted"], r.json()["stopped"], r.json()["errors"]), ([], [], []))
 
 
 if __name__ == "__main__":

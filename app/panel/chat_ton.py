@@ -3,9 +3,10 @@ Same code, same order; chat._answer hands every value over by name."""
 import asyncio
 import chat
 import echo
+import endpunkte
 import httpx
-import json
 import re
+import sprachweg
 import time
 import verbrauch
 import vorrang
@@ -14,9 +15,9 @@ from textnorm import speakable
 
 
 async def speech_out(*, body, c, device_owner, messages, out, play_clip, request, sentences, t0, tm, tr, tts_body, tts_headers,
-                     tts_url, who, tts_first=None):
+                     tts_url, who):
     """The speech output of one answer (was chat._answer's inner tts): takes the finished sentences, asks the speech
-    service piece by piece and streams the sound. Every value comes from chat._answer by name; names of chat.py are read
+    service piece by piece and streams the sound (tts_url "": no Sprachausgabe endpoint, the answer stays text). Every value comes from chat._answer by name; names of chat.py are read
     as chat.NAME at call time, so a test that patches chat still reaches them."""
     first, played_until, ttfa = True, 0.0, 0.5
     mute = body.get("speak") is False  # text only (Siri) or speech output failed: no TTS
@@ -64,9 +65,13 @@ async def speech_out(*, body, c, device_owner, messages, out, play_clip, request
                 lang = chat.guess_language(" ".join([messages[-1]["content"], text]))
                 if lang:
                     tts_body["language"] = lang
-            req = dict(tts_body, input=text, stream=True, response_format="pcm")
-            if first and tts_first:   # Erster Ton früher (chat.first_frames): a smaller first block, only for the first piece
-                req["initial_codec_chunk_frames"] = tts_first
+            req = sprachweg.tts_body(text, voice=tts_body.get("voice", ""), speed=tts_body.get("speed"), stream=True,
+                                     instructions=tts_body.get("instructions", ""), sprache=tts_body.get("language", ""))
+            if not req["input"]:   # nothing left once the text is prepared for speaking
+                said["empty"] += 1
+                continue
+            if not tts_url:   # no Sprachausgabe endpoint: like one that does not answer (tts_down below)
+                raise endpunkte.NichtEingerichtet("endpunkt tts fehlt")
             said["start"] = said["start"] or time.time()
             said["pieces"] += 1
             said["chars"] += len(text)
@@ -105,13 +110,7 @@ async def speech_out(*, body, c, device_owner, messages, out, play_clip, request
                                            "message": f"TTS HTTP {r.status_code}: {detail}"})
                             mute = True
                             break
-                        async for line in r.aiter_lines():
-                            if not line.startswith("data:"):
-                                continue
-                            try:
-                                ev = json.loads(line[5:])
-                            except ValueError:
-                                continue
+                        async for ev in sprachweg.events(r):   # Server-Sent Events or raw PCM alike
                             if ev.get("type") == "speech.audio.delta" and ev.get("audio"):
                                 now, opening = time.time(), not got
                                 if not got:

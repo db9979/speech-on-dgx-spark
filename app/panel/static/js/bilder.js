@@ -49,8 +49,8 @@ async function showBilder(){const box=$('bildbox');if(!box)return;if(!PROFILE||!
   const r=await apiTry('/api/bilder');box.textContent='';
   if(!r.r.ok){box.appendChild(icEmpty(String(r.d.detail||t('Gerade nicht erreichbar.','Not reachable right now.'))));return}
   const d=BL.d=r.d,lim=d.limits;
-  box.appendChild(icEl('div','intro',t('Beschreib ein Bild, der Spark malt es selbst (FLUX.2 klein), ohne Internet. Im Gespräch geht es auch: „Mal mir eine Katze auf einem Skateboard“. Jedes Bild ist als KI-Bild gekennzeichnet; Nacktes, Gewalt und Personen, die der Spark kennt, malt er nicht.',
-    'Describe a picture and the Spark paints it itself (FLUX.2 klein), without the internet. It works in the conversation too: "Paint me a cat on a skateboard". Every picture is marked as made by an AI; the Spark paints no nudity, no violence and no people it knows.')));
+  box.appendChild(icEl('div','intro',t('Beschreib ein Bild, der Bild-Endpunkt im Heimnetz malt es, ohne Internet. Im Gespräch geht es auch: „Mal mir eine Katze auf einem Skateboard“. Jedes Bild ist als KI-Bild gekennzeichnet; Nacktes, Gewalt und Personen, die der Spark kennt, malt er nicht.',
+    'Describe a picture and the picture endpoint in the home network paints it, without the internet. It works in the conversation too: "Paint me a cat on a skateboard". Every picture is marked as made by an AI; the Spark paints no nudity, no violence and no people it knows.')));
   if(BILDAE_ON)box.appendChild(icEl('div','fh',t('Ändern: Bild antippen und sagen, was anders sein soll, oder im Chat ein Foto anhängen und „Mach den Himmel blau“ schreiben. Das Original bleibt.',
     'Change: tap a picture and say what should be different, or attach a photo in the chat and write "Make the sky blue". The original stays.')));
   const sub=t(`${blMb(d.used)} von ${lim.store_mb} MB · heute ${d.today}${d.frei?' · ohne Tageslimit':' von '+lim.day}`,`${blMb(d.used)} of ${lim.store_mb} MB · today ${d.today}${d.frei?' · no daily limit':' of '+lim.day}`);

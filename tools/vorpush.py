@@ -19,7 +19,7 @@ What it does, in this order, and it stops loudly at the first problem:
 1. app/VERSION is higher than on origin/main and is the top line of CHANGELOG.md (bump forgotten or stale).
 1a. Known holes (Schwachstellen, Dominik 2026-11-13; security checklist "known holes are checked before a version with
    new packages ships"): every package version that is new or changed against origin/main in app/requirements-*.lock
-   or among the engines in install.sh is asked at OSV (tools/pakete_pruefen.py, only names and versions go out). It
+   is asked at OSV (tools/pakete_pruefen.py, only names and versions go out). It
    stops when a new version brings a hole the old one did not have; a raise that only closes holes passes. When OSV
    cannot be asked, it says so and goes on (the nightly "Pakete prüfen" still asks).
 1b. The system packages GitHub "Tests" installs with apt (the `apt-get install` lines in .github/workflows/tests.yml,
@@ -102,22 +102,21 @@ def check_version(base):
 
 
 def pakete_neu(base, root=ROOT):
-    """({name: version} new or changed against base, {name: version} of base) for the lock files and engines."""
+    """({name: version} new or changed against base, {name: version} of base) for the lock files."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("pakete_pruefen", os.path.join(root, "tools", "pakete_pruefen.py"))
     t = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(t)
-    jetzt = dict(t.gepinnt(root), **t.motoren(root))
+    jetzt = t.gepinnt(root)
     with tempfile.TemporaryDirectory() as d:
-        for rel in [os.path.relpath(p, root) for p in __import__("glob").glob(os.path.join(root, "app", "requirements-*.lock"))] \
-                + ["install.sh"]:
+        for rel in [os.path.relpath(p, root) for p in __import__("glob").glob(os.path.join(root, "app", "requirements-*.lock"))]:
             r = subprocess.run(["git", "show", "%s:%s" % (base, rel)], cwd=root, capture_output=True)
             if r.returncode == 0:
                 os.makedirs(os.path.join(d, os.path.dirname(rel)), exist_ok=True)
                 with open(os.path.join(d, rel), "wb") as f:
                     f.write(r.stdout)
         os.makedirs(os.path.join(d, "app"), exist_ok=True)
-        alt = dict(t.gepinnt(d), **(t.motoren(d) if os.path.exists(os.path.join(d, "install.sh")) else {}))
+        alt = t.gepinnt(d)
     return {n: v for n, v in jetzt.items() if alt.get(n) != v}, alt, t
 
 

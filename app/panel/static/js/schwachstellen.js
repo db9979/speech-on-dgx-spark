@@ -1,24 +1,22 @@
 // Zustand → Schwachstellen (schwachstellen.py, admin; Bild schwachstellen/entwurf.png): the card under Bereiche and its
-// page: the light on top with one sentence, a tile per place (Pi, tars, Docker, Apps, Betriebssystem), the filter by
+// page: the light on top with one sentence, a tile per place (Pi, Apps, Betriebssystem), the filter by
 // weight, the findings grouped by what to do and, beside them, the one that is picked. Only names, versions, ids,
 // numbers and fixed words, all through esc(); the only button asks the check again (a fixed endpoint).
 let SW=null,SW_SEL='',SW_F='alle';
 const swAgo=s=>s?new Date(s*1000).toLocaleString([], {weekday:'short',hour:'2-digit',minute:'2-digit'}):t('noch nie','never');
 const SW_STUFE={kritisch:['Kritisch','Critical','bad'],hoch:['Hoch','High','warn'],mittel:['Mittel','Medium',''],niedrig:['Niedrig','Low',''],unbekannt:['Unbekannt','Unknown','']};
-const SW_ORT={pi:['Pi · Python','Pi · Python'],tars:['tars · Python','tars · Python'],docker:['Docker-Abbilder','Docker images'],apps:['Apps und Begleiter','Apps and companion'],os:['Betriebssystem','Operating system']};
+const SW_ORT={pi:['Pi · Python','Pi · Python'],apps:['Apps und Begleiter','Apps and companion'],os:['Betriebssystem','Operating system']};
 // the fixed groups, in the order of the page: what to do
 // the apps' parts (osv.APP_TEILE)
 const SW_TEIL={ios:['iPhone-App','iPhone app'],android:['Android-App','Android app'],pebble:['Pebble-App','Pebble app'],begleiter:['Begleiter','Companion'],'panel-js':['Panel (JavaScript)','Panel (JavaScript)']};
 // how far the place is reachable (Paket 4, fixed sentences): helps to weigh a hole
 const SW_ERREICH={pi:['Läuft im Panel, das Heimnetz und eingetragene Geräte erreichen; von außen nur über den Proxy.','Runs in the panel, reached from the home network and paired devices; from outside only through the proxy.'],
-  tars:['Läuft auf tars hinter dem TLS-Tor: nur der Panel-Rechner erreicht es.','Runs on tars behind the TLS-Tor: only the panel computer reaches it.'],
-  docker:['Läuft im Abbild auf tars hinter dem TLS-Tor: nur der Panel-Rechner erreicht es.','Runs inside the image on tars behind the TLS-Tor: only the panel computer reaches it.'],
   apps:['Läuft auf den Geräten der Profile (App, Begleiter) oder im Browser.','Runs on the devices of the profiles (app, companion) or in the browser.'],
   os:['Das Betriebssystem des Rechners selbst.','The operating system of the computer itself.']};
 const swAkt=f=>f.hin?[t('Bewusst hingenommen','Accepted knowingly'),'']:((SW&&SW.aktionen)||{})[f.aktion]||[f.aktion,f.aktion];
 const swPill=s=>{const x=SW_STUFE[s]||SW_STUFE.unbekannt;return `<span class="pill ${x[2]} swpill">${esc(t(x[0],x[1]))}</span>`};
-function swLvl(d){const z=d.zahl||{};return z.kritisch?'bad':z.hoch||d.funde.some(f=>['anheben','neu','abbild','os'].includes(f.aktion))?'warn':'ok'}
-function swSatz(d){const z=d.zahl||{},neu=d.funde.filter(f=>['anheben','neu','abbild'].includes(f.aktion)).length;
+function swLvl(d){const z=d.zahl||{};return z.kritisch?'bad':z.hoch||d.funde.some(f=>['anheben','neu','os'].includes(f.aktion))?'warn':'ok'}
+function swSatz(d){const z=d.zahl||{},neu=d.funde.filter(f=>['anheben','neu'].includes(f.aktion)).length;
   if(!d.t)return t('Noch nicht geprüft.','Not checked yet.');
   if(!d.funde.length)return t('Keine bekannte Lücke.','No known hole.');
   const a=[];if(z.kritisch)a.push(t(`${z.kritisch} kritische Lücke${z.kritisch>1?'n':''}`,`${z.kritisch} critical hole${z.kritisch>1?'s':''}`));
@@ -29,16 +27,12 @@ function swSatz(d){const z=d.zahl||{},neu=d.funde.filter(f=>['anheben','neu','ab
 function swTun(f){if(f.aktion==='anheben')return t(`Neue Version ${f.behoben} nötig. Ist „Lücke schließen“ auf GitHub eingeschaltet, hebt es das Paket nach grünen Tests an; danach kommt es mit dem nächsten Spark-Update.`,`New version ${f.behoben} needed. When "Lücke schließen" is switched on at GitHub, it raises the package after green tests; then it comes with the next Spark update.`);
   if(f.aktion==='neu'&&f.ort==='apps'){const p=t(...(SW_TEIL[f.wo]||[f.wo,f.wo]));return t(`Neue Version ${f.behoben} nötig. ${p} bringt das Paket mit: ein Mensch oder ein Claude-Thread hebt es an, es kommt mit dem nächsten Bau.`,`New version ${f.behoben} needed. ${p} brings the package along: a person or a Claude thread raises it, it comes with the next build.`)}
   if(f.aktion==='neu'&&f.ort==='pi')return t(`Neue Version ${f.behoben} nötig: ein Mensch oder ein Claude-Thread hebt sie an, sie kommt mit dem nächsten Spark-Update.`,`New version ${f.behoben} needed: a person or a Claude thread raises it, it comes with the next Spark update.`);
-  if(f.aktion==='abbild')return t(`Im Abbild steckt ${f.n} ${f.v}, behoben in ${f.behoben}. Ein neueres Abbild (Digest) bringt den Fix: ein Mensch oder ein Claude-Thread pinnt es und testet es auf tars.`,`The image carries ${f.n} ${f.v}, fixed in ${f.behoben}. A newer image (digest) brings the fix: a person or a Claude thread pins it and tests it on tars.`);
-  if(f.aktion==='neu')return t(`Neue Version ${f.behoben} nötig. Engines prüfen die Tests auf GitHub nicht: ein Mensch oder ein Claude-Thread zieht sie nach und testet sie auf tars.`,`New version ${f.behoben} needed. GitHub's tests do not check engines: a person or a Claude thread pins it anew and tests it on tars.`);
-  if(f.aktion==='alt')return t(`Das Abbild ist ${f.tage} Tage alt (mehr als ${SW.docker_tage}). OSV kennt Abbilder nicht: nach einem neueren Digest sehen.`,`The image is ${f.tage} days old (more than ${SW.docker_tage}). OSV does not know images: look for a newer digest.`);
   if(f.aktion==='os')return t(`${f.anzahl} Sicherheits-Updates warten. Einspielen unter Zustand → System-Updates.`,`${f.anzahl} security updates wait. Install under Status → System updates.`);
   return t('OSV nennt noch keine Version mit Fix. Beobachten; die nächste Prüfung sieht es von selbst.','OSV names no version with a fix yet. Watch; the next check sees it by itself.')}
-function swName(f){return f.ort==='os'?t(f.n==='panel'?'Panel-Rechner':'Modell-Rechner',f.n==='panel'?'Panel computer':'Model computer'):f.n}
-function swWo(f){if(!f.wo)return '';if(f.ort==='apps')return t(...(SW_TEIL[f.wo]||[f.wo,f.wo]));if(f.ort==='pi'||f.ort==='tars')return /\.lock$/.test(f.wo)||f.wo==='install.sh'?f.wo:'venv-'+f.wo;return f.wo}
+function swName(f){return f.ort==='os'?t('Panel-Rechner','Panel computer'):f.n}
+function swWo(f){if(!f.wo)return '';if(f.ort==='apps')return t(...(SW_TEIL[f.wo]||[f.wo,f.wo]));if(f.ort==='pi')return /\.lock$/.test(f.wo)||f.wo==='install.sh'?f.wo:'venv-'+f.wo;return f.wo}
 function swUnter(f){const o=SW_ORT[f.ort]||[f.ort,f.ort],p=[t(o[0],o[1])];if(f.wo&&f.ort!=='os')p[0]+=' · '+swWo(f);
   if(f.behoben)p.push(t(`behoben in ${f.behoben}`,`fixed in ${f.behoben}`));
-  if(f.aktion==='alt')p.push(t(`${f.tage} Tage alt`,`${f.tage} days old`));
   if(f.aktion==='os')p.push(t(`${f.anzahl} Sicherheits-Updates`,`${f.anzahl} security updates`));
   if(f.neu)p.push(t('neu','new'));return p.join(' · ')}
 // ---------------------------------------------------------------- the card under Zustand → Überblick
@@ -78,7 +72,7 @@ function swDraw(){const d=SW,p=$('zswdet');if(!d||!p||!d.on)return;
   p.querySelector('.swtopx').textContent=[t(`${Object.values(d.n||{}).reduce((a,b)=>a+b,0)} Bestandteile geprüft`,`${Object.values(d.n||{}).reduce((a,b)=>a+b,0)} parts checked`),'OSV',
     d.fehler?t(`zuletzt ohne Antwort, Stand ${swAgo(d.t)}`,`no answer last time, state of ${swAgo(d.t)}`):t(`zuletzt ${swAgo(d.t)}`,`last ${swAgo(d.t)}`),t(`nächste Prüfung ${swAgo(d.next)}`,`next check ${swAgo(d.next)}`)].join(' · ');
   const n=d.n||{},orte=d.orte||{};
-  setHtml(p.querySelector('.swtiles'),['pi','tars','docker','apps','os'].map(o=>{const c=orte[o]||0,sub=o==='os'?(d.system_updates?t('Sicherheits-Updates','security updates'):t('System-Updates ist aus','System updates is off')):o==='docker'?t(`${n.docker||0} Pakete in ${n.abbilder||0} Abbildern`+(n.ungelesen?`, ${n.ungelesen} noch nicht gelesen`:''),`${n.docker||0} packages in ${n.abbilder||0} images`+(n.ungelesen?`, ${n.ungelesen} not read yet`:'')):o==='tars'&&n.tars_da===false?t(`${n.tars||0} aus install.sh, tars antwortet nicht`,`${n.tars||0} from install.sh, tars does not answer`):t(`${n[o]||0} geprüft`,`${n[o]||0} checked`);
+  setHtml(p.querySelector('.swtiles'),['pi','apps','os'].map(o=>{const c=orte[o]||0,sub=o==='os'?(d.system_updates?t('Sicherheits-Updates','security updates'):t('System-Updates ist aus','System updates is off')):t(`${n[o]||0} geprüft`,`${n[o]||0} checked`);
     return `<div class="dvtile swtile"><span class="dvtk">${esc(t(...SW_ORT[o]))}</span><b class="dvtw ${c?(d.funde.some(f=>f.ort===o&&f.stufe==='kritisch')?'bad':'warn'):'ok'}"><span class="dvtv">${c}</span></b><small>${esc(sub)}</small></div>`}).join(''));
   const z=d.zahl||{},F=[['alle',t(`Alle ${d.funde.length}`,`All ${d.funde.length}`)],['kritisch',t(`Kritisch ${z.kritisch||0}`,`Critical ${z.kritisch||0}`)],['hoch',t(`Hoch ${z.hoch||0}`,`High ${z.hoch||0}`)],['mittel',t(`Mittel ${(z.mittel||0)+(z.niedrig||0)+(z.unbekannt||0)}`,`Medium ${(z.mittel||0)+(z.niedrig||0)+(z.unbekannt||0)}`)]];
   setHtml(p.querySelector('.swseg'),F.map(([k,l])=>`<button type="button" class="${SW_F===k?'on':''}" data-swf="${k}" aria-pressed="${SW_F===k}">${esc(l)}</button>`).join(''));

@@ -5,9 +5,9 @@ The case of a panel computer. The first one is the SunFounder Pironman 5 around 
 through the Pi's device files, no extra package and no service of its own:
 
     OLED            pages of fixed words and numbers for the admin, never a name or a text of a profile (the display
-                    is seen by everyone in the room): Spark, Dienste und Wartung, Pi, DGX weg oder in Pause, Netz, …,
+                    is seen by everyone in the room): Spark, Dienste und Wartung, Pi, Endpunkt weg oder in Pause, Netz, …,
                     Aktiv 10 min (one big number of people, aktiv.py)
-    LEDs            the status as a colour: green ready, yellow Wartungspause or an open hint, red model computer gone
+    LEDs            the status as a colour: green ready, yellow Wartungspause or an open hint, red an endpoint gone
                     or a service down; brightness of its own, off at night
     case fans       the kernel switches them by the CPU temperature (overlay gpio-fan in config.txt, nothing runs for it);
                     the thresholds are the admin's, they count after the next restart
@@ -66,16 +66,15 @@ GLEICH_HELL = 10
 # the pages: key -> (German, English); the order is the order on the display unless the admin dragged another one
 # (chat.gehaeuse_reihenfolge); 6 to 11 came with B7b (Dominik 2026-10-15 "ergänze diese noch")
 SEITEN = (("spark", "Spark", "Spark"), ("dienste", "Dienste und Wartung", "Services and maintenance"),
-          ("pi", "Pi", "Pi"), ("dgx", "DGX weg oder in Pause", "DGX gone or paused"), ("netz", "Netz", "Network"),
-          ("dgxdetail", "DGX im Detail", "DGX in detail"), ("sicherheit", "Sicherheit", "Security"),
+          ("pi", "Pi", "Pi"), ("endpunkte", "Endpunkt weg oder in Pause", "Endpoint gone or paused"),
+          ("netz", "Netz", "Network"), ("modelle", "Modelle", "Models"), ("sicherheit", "Sicherheit", "Security"),
           ("geraete", "Geräte", "Devices"), ("haus", "Haus", "House"), ("strom", "Strom", "Power"),
           ("version", "Version", "Version"), ("aktiv", "Aktiv 10 min", "Active 10 min"),
-          ("lastpi", "CPU und RAM Pi", "CPU and RAM Pi"), ("lasttars", "CPU und RAM TARS", "CPU and RAM TARS"))
+          ("lastpi", "CPU und RAM Pi", "CPU and RAM Pi"))
 # pages drawn with one big number instead of lines (bild): "Aktiv 10 min" (Dominik 2026-10-17 "1b 2a 3a")
 GROSS = ("aktiv",)
-# pages drawn with two big numbers, CPU left and RAM right in % (Dominik 2026-10-17 "1a, Namen Pi und TARS");
-# "TARS" only while the models run on another computer
-ZWEI = ("lastpi", "lasttars")
+# pages drawn with two big numbers, CPU left and RAM right in % (Dominik 2026-10-17 "1a")
+ZWEI = ("lastpi",)
 FARBEN = {"gruen": (0, 255, 0), "gelb": (255, 150, 0), "rot": (255, 0, 0), "blau": (0, 90, 255), "aus": (0, 0, 0)}
 NACHT = ("aus", "dunkel", "an")
 ANZEIGE = ("immer", "probleme")   # "probleme": dark while everything is green
@@ -246,39 +245,36 @@ def _num(v, d=0):
     return "?" if v is None else (f"{v:.{d}f}".replace(".", ",") if d else str(int(round(v))))
 
 
+def _weg():
+    """How many set endpoints do not answer (endpunkte.py), 0 when it cannot tell."""
+    try:
+        import endpunkte
+        return sum(1 for a in endpunkte.ARTEN if endpunkte.weg(a))
+    except Exception:
+        return 0
+
+
+def _pause():
+    """The Wartungspause holds (wartung.py)."""
+    try:
+        import wartung
+        return bool(wartung.state()["on"] and wartung.admin_on())
+    except Exception:
+        return False
+
+
 def lage(now=None):
     """The status for the LEDs and the page order: (farbe, Wort)."""
-    import steuer
-    try:
-        if steuer.remote() and steuer.weg(now):
-            return "rot", "DGX weg"
-    except Exception:
-        pass
-    start = _llm_start()       # before the pause: a switch pauses the language model while it runs
-    if start:
-        return "gelb", start
-    try:
-        if steuer.remote() and ((steuer.cached() or {}).get("pause") or {}).get("on"):
-            return "gelb", "DGX in Pause"
-    except Exception:
-        pass
+    if _weg():
+        return "rot", "Endpunkt weg"
+    if _pause():
+        return "gelb", "Pause"
     down, hints = _hinweise()
     if down:
         return "rot", "Dienst weg"
     if hints:
         return "gelb", "Hinweis offen"
     return "gruen", "bereit"
-
-
-def _llm_start():
-    """While the language model switches or starts: "LLM wechselt (4/6)" (modellseite.for_live, step numbers only)."""
-    try:
-        import llmstart
-        import modellseite
-        st = modellseite.for_live().get("start")
-        return "LLM " + llmstart.kurz(st) if st else ""
-    except Exception:
-        return ""
 
 
 def _hinweise():
@@ -311,11 +307,10 @@ def _pi():
 
 
 def _ip():
-    """This computer's address in the home network (a UDP socket towards the model computer sends nothing)."""
+    """This computer's address in the home network (a UDP socket "towards" a documentation address sends nothing)."""
     try:
-        from common import model_host
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect((model_host() if model_host() not in ("127.0.0.1", "localhost") else "192.0.2.1", 9))
+            s.connect(("192.0.2.1", 9))
             return s.getsockname()[0]
     except (OSError, ValueError):
         return "?"
@@ -331,18 +326,11 @@ def _offen(port):
 
 def zeilen(key, now=None):
     """The lines of one page: a title and up to four lines of fixed words and numbers."""
-    import steuer
     now = time.time() if now is None else now
-    d = (steuer.cached() or {}) if steuer.remote() else {}
     if key == "spark":
-        units = d.get("einheiten") or {}
-
-        def dot(part):
-            st = (units.get(f"speech-spark-{part}") or {}).get("state")
-            return {"active": "an", None: "-"}.get(st, "aus")
         farbe, wort = lage(now)
         return ["Spark " + time.strftime("%H:%M", time.localtime(now)),
-                f"LLM {dot('llm')}  Bild {dot('bild')}", f"Hoeren {dot('asr')}  Sprechen {dot('tts')}", wort]
+                f"LLM {_ep('llm')}  Bild {_ep('bild')}", f"Hoeren {_ep('asr')}  Sprechen {_ep('tts')}", wort]
     if key == "dienste":
         down, hints = _hinweise()
         out = ["Dienste", f"Weg {down}  Hinweise {hints}"]
@@ -363,27 +351,29 @@ def zeilen(key, now=None):
         p = _pi()
         return ["Pi " + _ip(), f"CPU {_num(p['temp'])} C  {_num(p['cpu'])} %", f"RAM {_num(p['ram'])} %  SSD {_num(p['platte'])} %",
                 "Luefter " + {True: "an", False: "aus", None: "?"}[p["luefter"]]]
-    if key == "dgx":
-        pause = d.get("pause") or {}
-        if steuer.remote() and steuer.weg(now):
-            return ["DGX weg", "Notbetrieb", "feste Saetze"]
-        if pause.get("on"):
-            rest = (pause.get("until") or 0) - now
-            return ["DGX in Pause", f"noch {_num(max(0, rest) / 60)} min" if pause.get("until") else "ohne Ende"]
-        return ["DGX", "bereit" if steuer.remote() else "auf diesem Rechner"]
+    if key == "endpunkte":
+        n = _weg()
+        if n:
+            return ["Endpunkt weg", f"{n} weg", "Notbetrieb", "feste Saetze"]
+        try:
+            import wartung
+            s = wartung.state()
+            if s["on"]:
+                return ["Pause", f"noch {_num(wartung.left_min(now))} min", "+".join(s["parts"])]
+        except Exception:
+            pass
+        return ["Endpunkte", "bereit"]
     if key == "netz":
-        lines = ["Netz", "DGX " + ("weg" if steuer.remote() and steuer.weg(now) else "erreichbar" if d else "-")]
-        lines.append("HTTPS 31443 " + ("offen" if _offen(31443) else "zu"))
-        lines.append("TURN 3478 " + ("offen" if _offen(3478) else "zu"))
-        return lines
-    if key == "dgxdetail":
-        if not steuer.remote():
-            from common import mem_available_gib
-            return ["DGX Detail", "auf diesem Rechner", f"Frei {_num(_safe(mem_available_gib))} GiB", "LLM " + _kurz(_llm((load_config().get("llm") or {}).get("modell")))]
-        gpu = d.get("gpu") or {}
-        llm = ((d.get("modellwahl") or {}).get("llm") or {})
-        return ["DGX Detail", f"GPU {_num(gpu.get('temp'))} C", f"Frei {_num(d.get('mem_avail_gib'))} GiB",
-                "LLM " + (_kurz(_llm(llm.get("modell"))) if llm.get("enabled", True) else "aus")]
+        try:
+            import endpunkte
+            v = endpunkte.fuer_live()
+            ep = f"{v['erreichbar']}/{v['adressen']}" if v.get("on") else "-"
+        except Exception:
+            ep = "?"
+        return ["Netz", "Endpunkte " + ep, "HTTPS 31443 " + ("offen" if _offen(31443) else "zu"),
+                "TURN 3478 " + ("offen" if _offen(3478) else "zu")]
+    if key == "modelle":
+        return ["Modelle", "LLM " + _kurz(_llm()), f"Hoeren {_ep('asr')}", f"Sprechen {_ep('tts')}"]
     if key == "sicherheit":
         n = _zaehler()
         try:
@@ -413,24 +403,16 @@ def zeilen(key, now=None):
         import aktiv
         n = aktiv.zahlen(now)
         return ["Aktiv 10 min", str(n["gesamt"]), f"Profile {n['profile']}", f"Gaeste {n['gaeste']}"]
-    if key in ZWEI:       # CPU and RAM in %: the Pi measured here, TARS from its last status (rechnerblick.py)
-        if key == "lastpi":
-            p = _pi()
-            return ["Pi", _num(p["cpu"]), _num(p["ram"])]
-        if steuer.remote() and steuer.weg(now):
-            return ["TARS weg", "-", "-"]
-        import rechnerblick
-        t = rechnerblick.last("modell")
-        return ["TARS", _num(t["cpu"]), _num(t["ram"])]
+    if key in ZWEI:       # CPU and RAM in %, measured here
+        p = _pi()
+        return ["Pi", _num(p["cpu"]), _num(p["ram"])]
     if key == "version":
         try:
             import core as _core
             mine = _core.app_version() or "?"
         except Exception:
             mine = "?"
-        other = str(d.get("version") or "")[:20] if steuer.remote() else mine
-        return ["Version", "Pi " + mine, "DGX " + (other or "-"),
-                "gleich" if other == mine else "abweichend" if other else "DGX unbekannt"]
+        return ["Version", "Pi " + mine]
     return []
 
 
@@ -446,10 +428,24 @@ def _kurz(name):
     return str(name or "-").rsplit("/", 1)[-1][:17]
 
 
-def _llm(setting):
-    """The language model that really runs (what the LLM-Tor last said, llm.known_model), else the setting llm.modell."""
-    import llm
-    return llm.known_model() or setting
+def _llm():
+    """The language model as set or last listed by its endpoint (llm.known_model)."""
+    try:
+        import llm
+        return llm.known_model()
+    except Exception:
+        return ""
+
+
+def _ep(art):
+    """One endpoint in one word: an (answers), weg (gone), - (not set)."""
+    try:
+        import endpunkte
+        if not endpunkte.eingerichtet(art):
+            return "-"
+        return "weg" if endpunkte.weg(art) else "an"
+    except Exception:
+        return "?"
 
 
 def _zaehler():
@@ -502,33 +498,19 @@ def _dauer(s):
 
 
 def seiten(c, now=None):
-    """The pages to show, in their order: an open problem brings its page first; "DGX" only while it is gone or paused."""
+    """The pages to show, in their order: an open problem brings its page first; "Endpunkte" only while one is gone or
+    a pause holds."""
     aus = set(c.get("gehaeuse_seiten_aus") or [])
     keys = [k for k in reihenfolge(c) if k not in aus]
     farbe, wort = lage(now)
-    try:
-        import steuer
-        dgx = steuer.remote() and (steuer.weg(now) or bool(((steuer.cached() or {}).get("pause") or {}).get("on")))
-    except Exception:
-        dgx = False
-    if not dgx and "dgx" in keys:
-        keys.remove("dgx")
-    elif dgx and "dgx" in keys:
-        keys.remove("dgx")
-        keys.insert(0, "dgx")
-    try:
-        import steuer
-        geteilt = steuer.remote()
-    except Exception:
-        geteilt = False
-    if not geteilt and "lasttars" in keys:
-        keys.remove("lasttars")
-    if farbe != "gruen" and "dienste" in keys and not dgx:
+    ep = bool(_weg()) or _pause()
+    if "endpunkte" in keys:
+        keys.remove("endpunkte")
+        if ep:
+            keys.insert(0, "endpunkte")
+    if farbe != "gruen" and "dienste" in keys and not ep:
         keys.remove("dienste")
         keys.insert(0, "dienste")
-    if wort.startswith("LLM ") and "spark" in keys:   # the language model switches or starts: its step comes first
-        keys.remove("spark")
-        keys.insert(0, "spark")
     return keys or ["spark"]
 
 
@@ -599,7 +581,7 @@ def _zwei(draw, font, lines, dx, dy):
 
 def update_zeilen(u):
     """The update page: a title, the share as a big number (or a fixed word at the end) and the step."""
-    titel = "Update " + u["teil"] if u["teil"] else "Update"
+    titel = "Update"
     if u["done"]:
         return ["Update fertig", "100%", "neue Version laeuft"] if u["ok"] else ["Update", "Fehler", "fehlgeschlagen"]
     step = _ascii(u["step"])
@@ -709,7 +691,7 @@ def tick(now=None, c=None):
         night_off = dark and c.get("gehaeuse_nacht", "aus") == "aus"
         upd = _update(now)
         if upd and upd["run"]:   # the LEDs while an update runs (Dominik 2026-10-18 "4a"); the update goes first:
-            farbe = "blau"       # it restarts the models, so "LLM wechselt" and "DGX weg" come up meanwhile
+            farbe = "blau"       # it restarts the panel, so other words would only flicker meanwhile
         _oled(c, now, farbe, dark, night_off, upd)
         if now - _st["led_t"] >= LED_EVERY:
             _st["led_t"] = now

@@ -21,7 +21,6 @@ import dungeon_fraktionen as fraktionen
 import dungeon_orakel as orakel
 import dungeon_geben as geben
 import dungeon_warten as warten
-import dungeon_stimmen as stimmen
 import dungeon_gast as gastkonto
 import dungeon_auto as auto_car
 import dungeon_echt as echt
@@ -712,8 +711,7 @@ async def zufall_setzen(rid: str, request: Request, prof=Depends(browser_profile
 
 @router.post("/api/profile/dungeon/{rid}/erzaehler", dependencies=[Depends(assistant)])
 async def erzaehler(rid: str, request: Request, prof=Depends(browser_profile)):
-    """Host: {k} one of the world's narrator voices, "" rolls a new one (dungeon_stimmen.choose); or {weise} the round's
-    way of telling (WEISEN) from the next turn on; or {anleitung} the level of „Spieler anleiten“ (dungeon_anleiten.STUFEN);
+    """Host: {weise} the round's way of telling (WEISEN) from the next turn on; or {anleitung} the level of „Spieler anleiten“ (dungeon_anleiten.STUFEN);
     or {regler_fest} holds the game master's dial (Idee 6) or lets it go;
     or {kampfstufe} the stage of the next encounters (leicht, mittel, schwer, toedlich; Tabletop-Punkt 13);
     or {mail_vorschau} the narrator's last sentence in a guest's „Du bist dran“ mail (on unless switched off);
@@ -762,7 +760,7 @@ async def erzaehler(rid: str, request: Request, prof=Depends(browser_profile)):
             elif "anleitung" in b:
                 anleiten.choose(rd, b["anleitung"])     # Spieler anleiten: the round's level
             else:
-                stimmen.choose(rd, str(b.get("k") or ""))
+                raise ValueError()
             dm._write(d)
         if "regler_fest" in b:
             print(f"dungeon: regler | {'festgehalten' if b['regler_fest'] else 'frei'}", flush=True)
@@ -782,8 +780,6 @@ async def erzaehler(rid: str, request: Request, prof=Depends(browser_profile)):
             print(f"dungeon: erzaehlweise | {b['weise']}", flush=True)
         elif "anleitung" in b:
             print(f"dungeon: anleitung | stufe | {b['anleitung']}", flush=True)
-        else:
-            print(f"dungeon: erzaehler | {'gewaehlt' if b.get('k') else 'neu'}", flush=True)
         return dm.view(rid, dm._seat_uid(rid, uid))
     try:
         return await asyncio.to_thread(go)
@@ -915,26 +911,20 @@ async def kampagne_bild(kid: str, n: int, request: Request, prof=Depends(own_pro
 
 
 @router.get("/api/profile/dungeon/{rid}/probe", dependencies=[Depends(assistant)])
-async def stimm_probe(rid: str, request: Request, stimme: str = "", klang: str = "", erzaehler: str = "", prof=Depends(own_profile)):
-    """A fixed sentence in a voice the own hero at this table may take, or (erzaehler) one of the narrator voices of
-    the round's world, as WAV."""
+async def stimm_probe(rid: str, request: Request, stimme: str = "", prof=Depends(own_profile)):
+    """A fixed sentence in a voice the own hero at this table may take, as WAV."""
     uid = prof["id"]
     dm._need(uid)
     guard.limit(request, "dungeonprobe", uid)
     try:
         await asyncio.to_thread(dm._seat_uid, rid, uid)
-        if erzaehler:
-            if erzaehler not in [x["k"] for x in stimmen.view(dm._round(dm._read(), rid), "de", True)["erzaehler_liste"]]:
-                raise ValueError("stimme")
-            stimme, klang = "", stimmen.probe_text(erzaehler)
-        wav, ersatz = await dm.probe(stimme, "en" if request.query_params.get("lang") == "en" else "de", klang[:100],
-                                  dm.voices(await asyncio.to_thread(dm.rules))["erzaehler"] if erzaehler else "")
+        wav = await dm.probe(stimme, "en" if request.query_params.get("lang") == "en" else "de")
     except dm.KNOWN as e:
         raise dm._http(e)
     except (RuntimeError, asyncio.TimeoutError) as e:
-        print(f"dungeon: stimmprobe | fehler | {'klang' if klang else 'stimme'} | {str(e)[:20] or type(e).__name__}", flush=True)
+        print(f"dungeon: stimmprobe | fehler | stimme | {str(e)[:20] or type(e).__name__}", flush=True)
         raise HTTPException(503, "Die Sprachausgabe ist gerade belegt.")
-    return dm._probe_out(wav, ersatz)
+    return dm._probe_out(wav)
 
 
 @router.post("/api/profile/dungeon/{rid}/hoeren", dependencies=[Depends(assistant)])
@@ -1396,14 +1386,13 @@ async def gast_probe(request: Request):
     b, rid, pid = await dm._guest(request)
     guard.limit(request, "dungeonprobe")
     try:
-        wav, ersatz = await dm.probe(b.get("stimme"), (await asyncio.to_thread(dm._read))["runden"][rid].get("lang", "de"),
-                                  str(b.get("klang") or ""))
+        wav = await dm.probe(b.get("stimme"), (await asyncio.to_thread(dm._read))["runden"][rid].get("lang", "de"))
     except dm.KNOWN as e:
         raise dm._http(e)
     except (RuntimeError, asyncio.TimeoutError) as e:
-        print(f"dungeon: stimmprobe | fehler | {'klang' if b.get('klang') else 'stimme'} | {str(e)[:20] or type(e).__name__}", flush=True)
+        print(f"dungeon: stimmprobe | fehler | stimme | {str(e)[:20] or type(e).__name__}", flush=True)
         raise HTTPException(503, "Die Sprachausgabe ist gerade belegt.")
-    return dm._probe_out(wav, ersatz)
+    return dm._probe_out(wav)
 
 
 @router.post("/api/dungeon/hoeren")

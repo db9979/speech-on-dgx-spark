@@ -781,18 +781,17 @@ class Browser(unittest.TestCase):
                     await br.close()
         self.run_async(go())
 
-    def test_zustand_shows_both_computers_when_split(self):
-        """Zustand → Überblick → Rechner (Dominik 2026-10-16, Variante 1): with the models on another computer a tile
-        each in „Jetzt“ and a card each under „Rechner“ with curves; a model computer that does not answer keeps its
-        card, red and greyed; on one Spark neither shows. No overflow at 320 and 390 px."""
-        card = ("{id:'%s',name:'%s',stufe:'%s',ok:%s,stumm_s:%s,cpu:4,kerne:4,last:0.5,ram_total:7.9,ram_frei:7.2,ram_cache:2,swap:0,"
+    def test_zustand_shows_this_computer(self):
+        """Zustand → Überblick → Rechner (Dominik 2026-10-16, Variante 1; one computer since V01.1.540): a tile in
+        „Jetzt“ and a card under „Rechner“ with curves and the services as chips; without the card the memory tile
+        stands there instead. No overflow at 320, 390 and 1280 px."""
+        card = ("{id:'panel',name:'speech',stufe:'warn',ok:true,stumm_s:null,cpu:4,kerne:4,last:0.5,ram_total:7.9,ram_frei:7.2,ram_cache:2,swap:0,"
                 "platte_total:238,platte_frei:212,platte_pct:11,netz_rx_mbs:1.2,netz_tx_mbs:0.4,netz_mbit:1000,laeuft_s:300000,"
                 "temp:52,luefter:true,temp_warn:80,strom:{spannung:'ok',drossel:'nein'},version:'V01.0.1',geraet:'Raspberry Pi 5',system:'Debian',"
-                "gpu:{util:12,temp:58,power:41},llm:'qwen38-27b-nvfp4',hinweise:[],dienste:[{id:'panel',state:'active'},{id:'turn',state:'failed'}],"
-                "kurven:{cpu:[1,5,3],frei:[7,7.1,7.2],temp:[50,52,51],netz:[0.5,1,1.6],gpu:[10,20,12]}}")
-        split = ("zustand({glance:{},services:{},system:{mem_avail_gib:41.2,mem_total_gib:121.7,cpu:4},alerts:[],rechner:{an:true,liste:[%s,%s]}})"
-                 % (card % ("modell", "tars", "ok", "true", "null"), card % ("panel", "speech", "warn", "true", "null")))
-        gone = split.replace("id:'modell',name:'tars',stufe:'ok',ok:true,stumm_s:null", "id:'modell',name:'tars',stufe:'bad',ok:false,stumm_s:240")
+                "hinweise:[],dienste:[{id:'panel',state:'active'},{id:'turn',state:'failed'}],"
+                "kurven:{cpu:[1,5,3],frei:[7,7.1,7.2],temp:[50,52,51],netz:[0.5,1,1.6]}}")
+        one = "zustand({glance:{},services:{},system:{mem_avail_gib:5.2,mem_total_gib:7.9,cpu:4},alerts:[],rechner:{an:true,liste:[%s]}})" % card
+
         async def go():
             async with async_playwright() as p:
                 for w in (320, 390, 1280):
@@ -806,25 +805,21 @@ class Browser(unittest.TestCase):
                     await pg.evaluate("goSec('mon')")
                     await pg.wait_for_function("$('zhead').dataset.lvl", timeout=20000)
                     await pg.wait_for_function("/erreichbar|reachable/.test($('hdr').textContent)", timeout=20000)
-                    self.assertTrue(await pg.evaluate("$('zrechner').hidden"))         # one Spark: no cards
-                    await pg.evaluate(split)
-                    self.assertEqual(await pg.evaluate("$('zcards').children.length"), 4 + 1)
+                    await pg.evaluate(one)
+                    self.assertEqual(await pg.evaluate("$('zcards').children.length"), 4)
+                    self.assertIn("Panel-Rechner", await pg.evaluate("$('zcards').lastElementChild.textContent"))
                     self.assertFalse(await pg.evaluate("$('zrechnerh').hidden"))
                     got = await pg.evaluate("[...$('zrechner').children].map(c=>[c.dataset.lvl,c.querySelectorAll('svg.zrspark').length,"
                                             "c.querySelectorAll('.zrchips span').length,c.querySelector('h2').textContent])")
-                    self.assertEqual([g[0] for g in got], ["ok", "warn"])
-                    self.assertEqual([g[1] for g in got], [5, 4])          # CPU, memory, GPU, temperature, network / the panel computer has no GPU
-                    self.assertEqual([g[2] for g in got], [2, 2])
-                    self.assertIn("tars", got[0][3])
-                    await pg.evaluate(gone)
-                    self.assertEqual(await pg.evaluate("[$('zrechner').firstElementChild.dataset.lvl,$('zrechner').firstElementChild.classList.contains('zrstale')]"),
-                                     ["bad", True])
-                    self.assertRegex(await pg.evaluate("$('zrechner').firstElementChild.querySelector('.pill').textContent"), r"antwortet nicht|not answering")
+                    self.assertEqual(len(got), 1)
+                    self.assertEqual(got[0][:3], ["warn", 4, 2])   # CPU, memory, temperature, network; two services
+                    self.assertIn("speech", got[0][3])
                     self.assertFalse(await pg.evaluate("document.documentElement.scrollWidth>innerWidth"), w)
                     self.assertFalse(await pg.evaluate("[...document.querySelectorAll('#mon .zcard,#mon .zrcard')].some(e=>e.getBoundingClientRect().right>innerWidth+1)"), w)
-                    await pg.evaluate("zustand({glance:{},services:{},system:{},alerts:[],rechner:{an:false}})")
+                    await pg.evaluate("zustand({glance:{},services:{},system:{mem_avail_gib:5.2,mem_total_gib:7.9},alerts:[],rechner:{an:false}})")
                     self.assertTrue(await pg.evaluate("$('zrechner').hidden&&$('zrechnerh').hidden"))
                     self.assertEqual(await pg.evaluate("$('zcards').children.length"), 4)
+                    self.assertIn("Speicher", await pg.evaluate("$('zcards').lastElementChild.textContent"))
                     self.assertEqual(errors, [])
                     await br.close()
         self.run_async(go())
@@ -850,15 +845,18 @@ class Browser(unittest.TestCase):
                 self.assertTrue(await pg.evaluate("$('pane-tts').classList.contains('on')"))
                 await pg.evaluate("markDirty($('pane-tts'),false)")
                 self.assertTrue(await pg.evaluate("$('zneed').hidden||!$('zlist').textContent.includes('Nicht gespeichert')"))
-                # C3 (V01.0.286): four plain cards, version line, the service table folded under "Technische Details"
+                # C3 (V01.0.286): four plain cards, version line, the service table folded under "Technische Details";
+                # since V01.1.540 the fourth is this computer's tile (the models run behind Einstellungen → Endpunkte)
                 await pg.evaluate("goSec('mon')")
-                self.assertEqual(await pg.evaluate("[...document.querySelectorAll('#zcards .zcard .zk')].map(x=>x.textContent)"),
-                                 ["Zuhören", "Sprechen", "Sprachmodell", "Speicher"])
+                tiles = await pg.evaluate("[...document.querySelectorAll('#zcards .zcard .zk')].map(x=>x.textContent)")
+                self.assertEqual(tiles[:3], ["Zuhören", "Sprechen", "Sprachmodell"])
+                self.assertEqual(len(tiles), 4)
+                self.assertTrue(tiles[3].endswith("Panel-Rechner"), tiles)
                 self.assertRegex(await pg.inner_text("#zmeta"), r"V\d{2}\.\d+\.\d{3}")   # V01.0.999, then V01.1.000 (Dominik 2026-10-24 „2“)
                 self.assertFalse(await pg.is_visible("#svc"))
-                await pg.click("#zcards .zcard")
+                await pg.click("#zcards .zcard")                # Zuhören opens where its endpoint is set
                 await pg.wait_for_timeout(300)
-                self.assertTrue(await pg.evaluate("$('ztech').open"))
+                self.assertTrue(await pg.evaluate("$('pane-end').classList.contains('on')"))
                 # B4: the reason under an answer comes from the panel, with a way to change it
                 # (Freigabe vereinfachen: "profile" is a preference the person switched off, "blocked" only the admin lifts)
                 note = await pg.evaluate("whyNote({key:'proactive',name:['Von selbst melden','Speaking up'],why:'profile',me:'probox'}).textContent")
@@ -1197,8 +1195,8 @@ class Browser(unittest.TestCase):
         with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
             c = json.load(f)
         c["chat"]["musik"] = True
-        c.setdefault("music", {})["enabled"] = True
         helpers.write_config(c)
+        helpers.endpunkt_an(self, "musik")                  # a Musik-Endpunkt is set
         musik.clear(me)
         musik.keep(me, b"ID3" + b"\0" * 64, {"wish": "Reggae <b>über</b> Adi, den braunen Lagotto Romagnolo mit weißer Schnauze und Brust, "
                                               "der wie ein Teddybär aussieht und weiße Bälle liebt", "caption": "A reggae song about a dog",
@@ -1254,7 +1252,6 @@ class Browser(unittest.TestCase):
         finally:
             musik.clear(me)
             c["chat"]["musik"] = False
-            c["music"]["enabled"] = False
             helpers.write_config(c)
 
     def test_ichweiss_page(self):
@@ -1327,8 +1324,8 @@ class Browser(unittest.TestCase):
             c = json.load(f)
         c["chat"]["musik"] = True
         c["chat"]["musik_bearbeiten"] = True
-        c.setdefault("music", {})["enabled"] = True
         helpers.write_config(c)
+        helpers.endpunkt_an(self, "musik")                  # a Musik-Endpunkt is set
         musik.clear(me)
         orig = musik.keep(me, b"ID3" + b"\0" * 64, {"wish": "Swing über einen <b>Admin</b>", "caption": "big band swing", "sung": False,
                                                      "length_s": 120, "seconds": 20.0, "src": "seite"})
@@ -1382,7 +1379,6 @@ class Browser(unittest.TestCase):
             musik.clear(me)
             c["chat"]["musik"] = False
             c["chat"]["musik_bearbeiten"] = False
-            c["music"]["enabled"] = False
             helpers.write_config(c)
 
     def test_bilder_page(self):
@@ -1396,9 +1392,9 @@ class Browser(unittest.TestCase):
         me = next(u for u in profiles._load()["users"] if u["name"] == "Uitest")["id"]
         with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
             c = json.load(f)
-        c["image"]["enabled"] = True
         c["chat"]["bilder"] = True
         helpers.write_config(c)
+        helpers.endpunkt_an(self, "bild")                 # the picture endpoint (Einstellungen → Endpunkte); nothing asks it here
         b = _io.BytesIO()
         Image.new("RGB", (64, 48), (20, 120, 200)).save(b, "PNG")
         bilder.clear(me)
@@ -1458,7 +1454,6 @@ class Browser(unittest.TestCase):
             bilder.clear(me)
             with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
                 c = json.load(f)
-            c["image"]["enabled"] = False
             c["chat"]["bilder"] = False
             helpers.write_config(c)
 
@@ -2183,26 +2178,30 @@ class Browser(unittest.TestCase):
                 await br.close()
         self.run_async(go())
 
-    def test_default_voice_is_a_list_for_the_model(self):
-        """V01.0.252: Standardstimme is a list fitting the chosen model (running model: its voices; Base: own voices;
-        VoiceDesign: none, locked); a saved name missing from the list stays selected instead of being lost."""
+    def test_default_voice_is_a_list_of_the_endpoint(self):
+        """Pick 3a (V01.1.540): the standard voice is one of the names the Sprachausgabe endpoint offers, chosen on
+        Einstellungen → Endpunkte; a saved name missing from the list stays selected instead of being lost, and the
+        page never shows the key, only that one is set."""
+        import json as _json
+        path = os.path.join(helpers.TMP, "state", "endpunkte.json")
+        with open(path) as f:
+            old = _json.load(f)
+        self.addCleanup(helpers.write_endpunkte, old)
+        d = dict(old)
+        d["tts"] = {"url": "http://192.168.178.50:8880/v1", "key": "sk-geheim-1234567890", "stimmen": ["serena", "ryan"],
+                    "stimme": "Jarvis"}
+        helpers.write_endpunkte(d)
+
         async def go():
             async with async_playwright() as p:
                 br, pg, errors = await self.page(p, 1280, 900)
-                await pg.evaluate("goSec('cfg');document.querySelector('#cfgnav button[data-p=tts]').click()")
-                await pg.wait_for_function("[...$('tts.default_voice').options].some(o=>o.value==='serena')", timeout=20000)
-                self.assertEqual(await pg.evaluate("$('tts.default_voice').tagName"), "SELECT")
-                self.assertEqual(await pg.evaluate("$('tts.default_voice').value"), "ryan")
-                await pg.evaluate("$('tts.default_voice').innerHTML='<option>Jarvis</option>';$('tts.default_voice').value='Jarvis';"
-                                  "$('tts.model').value='Qwen/Qwen3-TTS-12Hz-1.7B-Base';$('tts.model').dispatchEvent(new Event('change'))")
-                await pg.wait_for_function("$('tts.default_voice').options[0].textContent.includes('nicht in der Liste')", timeout=20000)
-                self.assertEqual(await pg.evaluate("$('tts.default_voice').value"), "Jarvis")
-                await pg.evaluate("$('tts.model').value='Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign';$('tts.model').dispatchEvent(new Event('change'))")
-                await pg.wait_for_function("$('tts.default_voice').disabled", timeout=20000)
-                self.assertEqual(await pg.evaluate("$('tts.default_voice').value"), "Jarvis")
-                await pg.evaluate("$('tts.model').value='Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice';$('tts.model').dispatchEvent(new Event('change'))")
-                await pg.wait_for_function("[...$('tts.default_voice').options].some(o=>o.value==='vivian')", timeout=20000)
-                self.assertFalse(await pg.evaluate("$('tts.default_voice').disabled"))
+                await pg.evaluate("goSec('cfg');document.querySelector('#cfgnav button[data-p=end]').click()")
+                await pg.wait_for_selector("#ep-tts .epslot select", state="attached", timeout=20000)
+                sel = "document.querySelector('#ep-tts .epslot select')"
+                self.assertEqual(await pg.evaluate(f"[...{sel}.options].map(o=>o.value)"), ["", "serena", "ryan", "Jarvis"])
+                self.assertEqual(await pg.evaluate(f"{sel}.value"), "Jarvis")
+                self.assertNotIn("sk-geheim", await pg.evaluate("document.getElementById('pane-end').innerHTML"))
+                self.assertIn("gesetzt", await pg.evaluate("document.querySelector('#ep-tts .epslot input[type=password]').placeholder"))
                 self.assertEqual(errors, [])
                 await br.close()
         self.run_async(go())
@@ -2372,131 +2371,6 @@ class Browser(unittest.TestCase):
                 await br.close()
         self.run_async(go())
 
-    def test_models_page_tiles_cards_and_try(self):
-        """Zustand → Modelle (Dominik 2026-10-17 „1a 2a 3a“): a memory bar and one tile per kind; „Wechseln“ on a tile
-        shows that kind's models as cards (switch, try, or greyed with the reason) and the Hugging Face search; after
-        „Ausprobieren“ the question with the numbers; measurements under „Mehr“. No overflow at 320, 390 and 1280 px."""
-        def m(mid, name, **k):
-            return dict({"id": mid, "name": name, "engine": "vllm", "need_gib": 30, "waehlbar": False, "nein": "", "eigen": False,
-                         "messbar": True, "gemessen": True, "betrieb": "resident", "lizenz": "apache-2.0", "gewerblich": True,
-                         "aktiv": False, "gib": None, "fest": True, "messung": {}}, **k)
-        arten = [{"art": "llm", "name": "Sprachmodell", "modelle": [
-                     m("qwen36-35b-a3b-nvfp4", "Qwen3.8 27B NVFP4", aktiv=True, gib=36.3, messung={"tok_s": 24.7}),
-                     m("qwen38-27b-nvfp4-dspark", "Qwen3.8 27B NVFP4 mit DSpark", nein="revision", gemessen=False),
-                     m("gemma-4-26b-a4b", "Gemma 4 26B A4B", waehlbar=True, messung={"tok_s": 41.0}),
-                     m("kolibri-1-nvfp4", "Kolibri-1 NVFP4 mit einem sehr langen Namen", nein="budget", gewerblich=False)]},
-                 {"art": "sehen", "name": "Bildverständnis", "modelle": [m("qwen3-vl-8b-fp8", "Qwen3-VL 8B", aktiv=True, betrieb="bei_bedarf")]},
-                 {"art": "asr", "name": "Spracherkennung", "modelle": [m("qwen3-asr-1.7b", "Qwen3-ASR 1.7B", aktiv=True, engine="qwen-asr", messbar=False),
-                                                                       m("qwen3-asr-0.6b", "Qwen3-ASR 0.6B", waehlbar=True, engine="qwen-asr", messbar=False)]},
-                 {"art": "tts", "name": "Sprachausgabe", "modelle": [m("qwen3-tts-0.6b", "Qwen3-TTS 0.6B", aktiv=True, messbar=False)]},
-                 {"art": "klein", "name": "Kleine Modelle", "modelle": []}]
-        probe = {"id": "qwen38-27b-nvfp4-dspark", "art": "llm", "fertig": True, "ok": True, "tok_s": 31.2, "jetzt_id": "qwen36-35b-a3b-nvfp4",
-                 "jetzt_tok_s": 24.7, "name": "Qwen3.8 27B NVFP4 mit DSpark", "jetzt_name": "Qwen3.8 27B NVFP4", "waehlbar": True}
-        d = {"arten": arten, "budget": {"gesamt": 121.7, "system": 8, "reserve": 10, "fest": 56.4, "bedarf": 12, "bedarf_max": 12, "frei": 47.3, "regel": "alle",
-                        "teile": [{"id": "qwen36-35b-a3b-nvfp4", "name": "Qwen3.8 27B NVFP4", "art": "llm", "gib": 36.3, "betrieb": "resident"},
-                                  {"id": "qwen3-vl-8b-fp8", "name": "Qwen3-VL 8B", "art": "sehen", "gib": 12, "betrieb": "bei_bedarf"},
-                                  {"id": "qwen3-asr-1.7b", "name": "Qwen3-ASR 1.7B", "art": "asr", "gib": 8.8, "betrieb": "resident"},
-                                  {"id": "qwen3-tts-0.6b", "name": "Qwen3-TTS 0.6B", "art": "tts", "gib": 11.3, "betrieb": "resident"},
-                                  {"id": "flux2-klein-9b-q4", "name": "FLUX.2 [klein] 9B Q4", "art": "bild", "gib": 13, "betrieb": "bei_bedarf"},
-                                  {"id": "ace-step-15-xl", "name": "ACE-Step 1.5 XL", "art": "musik", "gib": 20, "betrieb": "bei_bedarf"}],
-                        "ein_platz": ["bild", "musik"]},
-             "messung_zeit": 1800000000, "wechsel": {"an": True, "laeuft": False, "misst": False, "stand": [], "platz": None, "probe": None,
-                                                     "alte": {}, "tage": 7, "eigene": True}}
-        treffer = [{"repo": "Qwen/Qwen3-Coder-30B-A3B-Instruct-FP8", "downloads": 1200000, "lizenz": "apache-2.0", "gewerblich": True, "gb": 31.0, "need_gib": 41, "nein": ""},
-                   {"repo": "someone/qwen-coder-custom", "downloads": 12, "lizenz": "unbekannt", "gewerblich": False, "gb": None, "need_gib": None, "nein": "code"}]
-
-        async def go():
-            async with async_playwright() as p:
-                for w in (320, 390, 1280):
-                    br, pg, errors = await self.page(p, w, 900)
-                    await pg.route("**/api/admin/modelle/eigen/suche", lambda r: r.fulfill(status=200, content_type="application/json",
-                                                                                         body=json.dumps({"treffer": treffer})))
-                    await pg.evaluate("goSec('models')")
-                    await self.loaded(pg)                 # the page's own load first, then the example data
-                    await pg.wait_for_timeout(500)
-                    await pg.evaluate(f"loadModelle({json.dumps(d)})")
-                    self.assertEqual(await pg.evaluate("document.querySelectorAll('#mdmain .mdkachel').length"), 4)   # empty kinds have no tile
-                    # Dominik 2026-10-18: one colored piece per model (resident, system, reserve, then on demand striped), tiles in the same color
-                    self.assertEqual(await pg.evaluate("[...document.querySelectorAll('.mdbar > i')].map(i=>i.className)"),
-                                     ["mdf-llm", "mdf-asr", "mdf-tts", "mdf-sys", "mdf-res", "mdf-sehen mdbb", "mdf-platz mdbb"])
-                    # pictures and music share one place (never both loaded): one piece as big as the bigger one
-                    self.assertEqual(await pg.evaluate("document.querySelector('.mdbar > i.mdf-platz').title"),
-                                     "FLUX.2 [klein] 9B Q4 oder ACE-Step 1.5 XL · 20 GiB")
-                    self.assertEqual(await pg.evaluate("[...document.querySelectorAll('#mdmain .mdkachel')].map(k=>getComputedStyle(k).borderLeftColor)"),
-                                     await pg.evaluate("['.mdf-llm','.mdf-sehen','.mdf-asr','.mdf-tts'].map(c=>getComputedStyle(document.querySelector('.mdbar > i'+c)).getPropertyValue('--md').trim())"
-                                                       ".map(h=>{const e=document.createElement('b');e.style.color=h;document.body.append(e);const c=getComputedStyle(e).color;e.remove();return c})"))
-                    self.assertIn("Qwen3.8 27B NVFP4 · 36,3 GiB", await pg.evaluate("document.querySelector('.mdbar > i.mdf-llm').title"))
-                    self.assertEqual(await pg.evaluate("document.querySelectorAll('#mdmain [data-mdo]').length"), 3)  # llm, sehen (search), asr; not tts
-                    self.assertFalse(await pg.evaluate("$('mdmehr').open"))
-                    await pg.evaluate("document.querySelector('[data-mdo=llm]').click()")
-                    got = await pg.evaluate("[...document.querySelectorAll('.mdwahl > .mdkarten > .mdkarte')].map(k=>[k.classList.contains('aus'),"
-                                            "!!k.querySelector('[data-mdw]'),!!k.querySelector('[data-mdp]')])")
-                    self.assertEqual(got, [[False, False, False], [False, False, True], [False, True, False], [True, False, False]])
-                    await pg.fill("#mdq", "qwen coder")
-                    await pg.evaluate("$('mdqs').click()")
-                    await pg.wait_for_selector("[data-mdh]", timeout=20000)
-                    self.assertEqual(await pg.evaluate("document.querySelectorAll('[data-mdh]').length"), 1)          # the one with code: greyed
-                    over = await pg.evaluate("document.documentElement.scrollWidth-window.innerWidth")
-                    self.assertLessEqual(over, 1, f"{w}: {over}px zu breit")
-                    await pg.screenshot(path=os.path.join(os.environ.get("SPEECH_SPARK_SHOTS", helpers.TMP), f"modelle-{w}.png"), full_page=True)
-                    d["wechsel"]["probe"] = probe
-                    await pg.evaluate(f"loadModelle({json.dumps(d)})")
-                    self.assertIn("31.2 tok/s", await pg.evaluate("$('mdmain').textContent"))
-                    self.assertTrue(await pg.evaluate("!!$('mdpv')&&!!document.querySelector('.card [data-mdid=\"qwen38-27b-nvfp4-dspark\"]')"))
-                    d["wechsel"]["probe"] = None
-                    # Dominik 2026-10-18 „1a 2a“: the six steps of a switch on the page, the banner on top of every page
-                    import llmstart                   # the card's texts come from the panel, as for the apps
-                    x = {"vorgang": "wechsel", "ziel": "gemma-4-26b-a4b", "schritt": "starten", "n": 4,
-                         "seit": {"pruefen": 0, "dateien": 2, "anhalten": 40, "starten": 55}, "dauer_s": 355,
-                         "schritt_s": 300, "erwartet_s": 1041, "teil": "kernel", "ende": False, "ergebnis": "", "grund": ""}
-                    d["wechsel"]["start"] = dict(x, **llmstart.zeigen(x, "Gemma 4 26B A4B mit langem Namen"))
-                    await pg.evaluate(f"loadModelle({json.dumps(d)})")
-                    self.assertEqual(await pg.evaluate("document.querySelectorAll('#mdstart li').length"), 6)
-                    self.assertEqual(await pg.evaluate("[...document.querySelectorAll('#mdstart li')].map(x=>x.className).join(' ')"),
-                                     "mdst-ok mdst-ok mdst-ok mdst-jetzt mdst-offen mdst-offen")
-                    txt = await pg.evaluate("$('mdstart').textContent")
-                    for need in ("Schritt 4 von 6", "Kernel übersetzen", "5:00 min", "38 s", "noch etwa 14 min"):
-                        self.assertIn(need, txt)
-                    await pg.route("**/api/admin/modelle/lage*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
-                        {"start": {"vorgang": "wechsel", "n": 4, "dauer_s": 355, "ende": False, "ergebnis": "", "grund": "",
-                                   "titel": "Sprachmodell wechselt", "von": 6, "schritt_name": "Neues Modell startet", "rest_min": 14},
-                         "misst": False})))
-                    await pg.evaluate("llmBanner()")
-                    await pg.wait_for_function("$('llmbanner').style.display==='flex'", timeout=10000)
-                    self.assertEqual(await pg.evaluate("$('llmbtext').textContent"),
-                                     "Sprachmodell wechselt · Schritt 4 von 6: Neues Modell startet · noch etwa 14 min · Antworten pausieren")
-                    over = await pg.evaluate("document.documentElement.scrollWidth-window.innerWidth")
-                    self.assertLessEqual(over, 1, f"{w}: {over}px zu breit (Wechsel)")
-                    del d["wechsel"]["start"]
-                    self.assertEqual(errors, [])
-                    await br.close()
-        self.run_async(go())
-
-    def test_llm_model_choice(self):
-        """V01.0.292: Einstellungen → Sprachmodell offers the models the server reports; picking one fills the saved
-        field, „Anderes eingeben …“ shows the text field again."""
-        import admin
-        admin._llm_list.clear()
-
-        async def go():
-            async with async_playwright() as p:
-                for name, w, h in VIEWS:
-                    br, pg, errors = await self.page(p, w, h, csp=True)
-                    await pg.evaluate("goCfg('ai')")
-                    await pg.wait_for_selector("#llmmodelsel", state="visible", timeout=20000)  # the model list comes from a fake server; slow on a busy CI runner
-                    await pg.screenshot(path=os.path.join(os.environ.get("SPEECH_SPARK_SHOTS", helpers.TMP), f"llm-models-{name}.png"))
-                    opts = await pg.evaluate("[...$('llmmodelsel').options].map(o=>o.value)")
-                    self.assertIn("fake", opts, name)
-                    self.assertFalse(await pg.is_visible("#chat\\.llm_model"), name)
-                    await pg.select_option("#llmmodelsel", "fake")
-                    self.assertEqual(await pg.evaluate("$('chat.llm_model').value"), "fake", name)
-                    await pg.select_option("#llmmodelsel", index=len(opts) - 1)
-                    self.assertTrue(await pg.is_visible("#chat\\.llm_model"), name)
-                    over = await pg.evaluate("document.documentElement.scrollWidth-window.innerWidth")
-                    self.assertLessEqual(over, 1, name)
-                    self.assertEqual(errors, [], name)
-                    await br.close()
-        self.run_async(go())
     def test_passkey_confirms_a_change(self):
         """V01.0.295 (passkey.py): a change that needs a fresh code answers 428 with the passkey challenge; the page
         offers "Mit Passkey", the browser signs (here a stand-in for Face ID, signing with tests.test_passkey's

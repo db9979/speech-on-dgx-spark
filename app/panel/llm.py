@@ -1,7 +1,8 @@
 """One way to the language model (Große Aufräumaktion step 3, Richtlinie Teil 17): its address, key, model name and
 the plain call. Background jobs ask with complete(); the turns that stream or carry tools (chat.py, agent.py) and the
-checks (health.py, vorrang.py) take url(), headers() and model() from here, so the address of the model computer is
-in this one place (plan Raspberry-Pi split, B1).
+checks (health.py, vorrang.py) take url(), headers() and model() from here. The addresses themselves are the
+OpenAI-compatible endpoints of Einstellungen → Endpunkte (endpunkte.py): "llm" the Sprachmodell, "helfer" the small
+Hilfsmodell, "sehen" the model that looks at pictures (both use the Sprachmodell's address when they have none).
 
 Everything the model answers is data, never a command (Richtlinie Teil 2): complete() returns plain text without the
 thinking; the caller checks it with fixed rules.
@@ -11,117 +12,95 @@ import time
 
 import httpx
 
-import features
-import fremdmodell
-import netguard
-import steuer
-from common import load_config, model_host, model_local, no_think
+import endpunkte
+from common import load_config, no_think
+from textnorm import defuse_marks
 
-_models = {}   # address -> (asked, the name to ask with, the model that really runs) when chat.llm_model is not set
-MODELS_TTL = 120   # seconds before the list is asked again: after a switch the real model shows within this time
-OPENAI_CHAT = "/v1/chat/completions"   # the path own programs use at the panel (llmapi.py, Sprachmodell per API)
-HELFER = "helfer"   # the LLM-Tor's model name for the small helper model (systemone.HELFER)
-# the background jobs that write only a few words: the helper model first once Funktionen → Hilfsmodell is on
-# the helper model writes them first, and the language model at once when it is not ready (Dominik 2026-10-25, „3e“)
+_models = {}   # address -> (asked, the name to ask with) when the endpoint names no model
+MODELS_TTL = 120   # seconds before the list is asked again: after a switch on the service the new model shows within this time
+CHAT = "/chat/completions"          # the chat path below an endpoint's /v1 (llm.py is the one place)
+OPENAI_CHAT = "/v1" + CHAT   # the path own programs use at the panel (llmapi.py, Sprachmodell per API)
+# the background jobs that write only a few words: the Hilfsmodell writes them first once Funktionen → Hilfsmodell is on,
+# and the Sprachmodell at once when it does not answer (Dominik 2026-10-25, „3e“)
 HELFER_JOBS = ("Gedächtnis-Themen", "Uhr-Antworten", "Uhr-Nachfragen")
 
 
-def fremd(ccfg):
-    """The foreign model service the panel asks now instead of the own language model (fremdmodell.ziel: „Für alle“,
-    or „Ersatz“ while the model computer is gone or its own model is off in Mischbetrieb), None for the own one. ccfg "eigen": the own model's checks
-    (quality test, Probetag, Dienst prüfen) always ask the own one. netguard is asked again at every use."""
-    if ccfg.get("eigen"):
-        return None
-    x = fremdmodell.ziel(features.admin_on("fremdmodelle", ccfg), steuer.weg() or steuer.mischbetrieb())
-    if x is None:
-        return None
-    try:
-        ip, port = fremdmodell.ziel_ip(x)
-        return x if netguard.allowed(ip, port, netguard.HOME) is None else None
-    except ValueError:
-        return None
+def eingerichtet(art="llm"):
+    """An endpoint for this kind is set (Einstellungen → Endpunkte); without one the panel never asks a model."""
+    return endpunkte.eingerichtet(art)
 
 
-def eigen(ccfg):
-    """ccfg for a check of the own language model: never the foreign service."""
-    return dict(ccfg, eigen=True)
+def url(ccfg=None, art="llm"):
+    """The chat address of the endpoint the panel asks now (endpunkte.NichtEingerichtet without one;
+    netguard is asked again at every use). ccfg is not needed any more and stays for the callers' shape."""
+    return endpunkte.url(art, CHAT)
 
 
-def url(ccfg):
-    """The chat/completions address of the model the panel asks now."""
-    x = fremd(ccfg)
-    return (x["url"] if x else str(ccfg["llm_url"]).rstrip("/")) + "/chat/completions"
+def basis(art="llm"):
+    """The endpoint's /v1 address (for /models), from the same place as url()."""
+    return url(art=art)[:-len(CHAT)]
 
 
-def own_tor(ccfg, cfg=None):
-    """True when the address is this Spark's own LLM-Tor (llm_tor.py on llm.port, plan eigene-modelle E3): on this Spark
-    (127.0.0.1) or on the model computer (models.host, plan Raspberry-Pi split B1)."""
-    from urllib.parse import urlsplit
-    cfg = load_config() if cfg is None else cfg
-    port = (cfg.get("llm") or {}).get("port", 31006)
-    try:
-        u = urlsplit(str(ccfg.get("llm_url") or ""))
-        at = (u.scheme, u.hostname, u.port)
-    except ValueError:
-        return False
-    own = {("http", "127.0.0.1"), ("http", "localhost")}
-    if not model_local(cfg):
-        own.add(("https", model_host(cfg).lower()))
-    return (at[0], at[1]) in own and at[2] == port
+def headers(ccfg=None, art="llm"):
+    return endpunkte.headers(art)
 
 
-def key(ccfg, cfg=None):
-    """The key for the model: chat.llm_key, else for the own LLM-Tor the speech API key (api.key), so a new API key
-    (speech-spark key new, Einstellungen) never leaves the chat without its model."""
-    if ccfg.get("llm_key"):
-        return str(ccfg["llm_key"])
-    cfg = load_config() if cfg is None else cfg
-    return str((cfg.get("api") or {}).get("key") or "") if own_tor(ccfg, cfg) else ""
-
-
-def headers(ccfg):
-    x = fremd(ccfg)
-    k = (x.get("key") or "") if x else key(ccfg)
-    return {"Authorization": f"Bearer {k}"} if k else {}
-
-
-async def model(c, ccfg, hdrs=None):
-    """The model's name to ask with: the configured one, else the first the server lists (the own LLM-Tor: its fixed
-    name "sprachmodell", whatever runs behind it). Asked again after MODELS_TTL seconds, so known_model() follows a
-    switch; a failed new ask keeps the old answer. A foreign service: the model its check passed with."""
-    x = fremd(ccfg)
-    if x:
-        return x["modell"]
-    if ccfg.get("llm_model"):
-        return ccfg["llm_model"]
-    base = str(ccfg["llm_url"]).rstrip("/")
+async def model(c, ccfg=None, hdrs=None, art="llm"):
+    """The model's name to ask with: the one set for the endpoint, else the first the service lists. Asked again
+    after MODELS_TTL seconds; a failed new ask keeps the old answer."""
+    name = endpunkte.modell(art)
+    if name:
+        return name
+    base = basis(art)
     hit = _models.get(base)
     if hit is None or time.monotonic() - hit[0] > MODELS_TTL:
         try:
-            r = await c.get(base + "/models", headers=headers(ccfg) if hdrs is None else hdrs, timeout=10)
+            r = await c.get(base + "/models", headers=headers(art=art) if hdrs is None else hdrs, timeout=10)
             r.raise_for_status()
-            first = r.json()["data"][0]
-            name = first["id"]
-            real = first.get("modell") if isinstance(first.get("modell"), str) and first.get("modell") else name
+            name = r.json()["data"][0]["id"]
+            if not isinstance(name, str) or not endpunkte.MODELL.fullmatch(name):
+                raise ValueError("model name")
         except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError):
             if hit is None:
                 raise
-            _models[base] = (time.monotonic(), hit[1], hit[2])
+            _models[base] = (time.monotonic(), hit[1])
             return hit[1]
-        _models[base] = hit = (time.monotonic(), name, real)
+        _models[base] = hit = (time.monotonic(), name)
     return hit[1]
 
 
 def helfer_kurz(ccfg, job):
-    """True when the helper model writes this job first: chat.helfer and a job of HELFER_JOBS, never while a foreign
-    service answers (it has no helper model)."""
-    return job in HELFER_JOBS and bool(ccfg.get("helfer")) and fremd(ccfg) is None
+    """True when the Hilfsmodell writes this job first: chat.helfer, a job of HELFER_JOBS and an own Hilfsmodell
+    endpoint or model name (else it would only be the Sprachmodell once more)."""
+    if job not in HELFER_JOBS or not ccfg.get("helfer"):
+        return False
+    e = endpunkte.stand().get("helfer") or {}
+    return bool(e.get("url") or e.get("modell")) and endpunkte.eingerichtet("helfer")
 
 
 def known_model():
-    """The model that really runs, as last asked, without a request ("" before the first call): behind the own LLM-Tor
-    its "modell" field (the engine's own name), never the fixed name "sprachmodell"."""
-    return next((x[2] for x in _models.values()), "")
+    """The model that answers, as set or last listed, without a request ("" before the first call)."""
+    return endpunkte.modell("llm") or next((x[1] for x in _models.values()), "")
+
+
+def _sauber(msg):
+    c = msg.get("content")
+    if isinstance(c, str):
+        return dict(msg, content=defuse_marks(c))
+    if isinstance(c, list):
+        return dict(msg, content=[dict(p, text=defuse_marks(p["text"])) if isinstance(p, dict) and isinstance(p.get("text"), str)
+                                  else p for p in c])
+    return msg
+
+
+def entschaerft(payload):
+    """The request with the model's own markers ("<|im_start|>", "<tool_call>" …) taken out of every message's text
+    (textnorm.defuse_marks): a web page or a mail with them is only text for the model, never a new turn or a tool
+    call. Every request of the panel to a language model goes through here."""
+    msgs = payload.get("messages")
+    if isinstance(msgs, list):
+        payload = dict(payload, messages=[_sauber(m) if isinstance(m, dict) else m for m in msgs])
+    return payload
 
 
 def content(r):
@@ -129,26 +108,27 @@ def content(r):
     return no_think(str(((r.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""))
 
 
-async def post(c, ccfg, job, payload, who=None, speech_first=True):
+async def post(c, ccfg, job, payload, who=None, speech_first=True, art="llm"):
     """One finished (not streamed) request with the payload as it is. speech_first: through vorrang (waits while
     speech runs, counted under job); else straight, counted under job as well (verbrauch.py)."""
     import verbrauch
     import vorrang
+    payload = entschaerft(payload)
     if speech_first:
-        return await vorrang.post(c, job, url(ccfg), who=who, json=payload, headers=headers(ccfg))
-    r = await c.post(url(ccfg), json=payload, headers=headers(ccfg))
+        return await vorrang.post(c, job, url(art=art), who=who, json=payload, headers=headers(art=art))
+    r = await c.post(url(art=art), json=payload, headers=headers(art=art))
     verbrauch.response(job, r, payload, who)
     return r
 
 
-async def timed(c, ccfg, job, payload, who=None):
+async def timed(c, ccfg, job, payload, who=None, art="llm"):
     """One streamed answer, timed for a measurement (Hilfsmodell vergleichen, quality.helfer_run): (seconds to the first
     word, seconds to the end, the text without the thinking). Straight, not through vorrang: the model's own pace is
     measured; counted under job (verbrauch.py). Raises httpx.HTTPStatusError on an error status (its text read)."""
     import verbrauch
     t0, first, parts, usage = time.monotonic(), None, [], None
-    body = dict(payload, stream=True, stream_options={"include_usage": True})
-    async with c.stream("POST", url(ccfg), json=body, headers=headers(ccfg)) as r:
+    body = dict(entschaerft(payload), stream=True, stream_options={"include_usage": True})
+    async with c.stream("POST", url(art=art), json=body, headers=headers(art=art)) as r:
         if r.status_code >= 400:
             await r.aread()
         r.raise_for_status()
@@ -181,13 +161,14 @@ async def complete(system, user, job, max_tokens, temperature=0.1, timeout=120, 
     msgs = messages if messages is not None else [{"role": "system", "content": system},
                                                    {"role": "user", "content": user}]
 
-    async def ask(cl, name=None):
-        payload = {"model": name or model_name or await model(cl, ccfg), "temperature": temperature,
+    async def ask(cl, art="llm"):
+        name = (model_name if art == "llm" else None) or await model(cl, art=art)
+        payload = {"model": name, "temperature": temperature,
                    "max_tokens": max_tokens, "messages": msgs}
         if thinking is not None:
             payload["chat_template_kwargs"] = {"enable_thinking": bool(thinking)}
         payload.update(extra)
-        r = await post(cl, ccfg, job, payload, who=who, speech_first=speech_first)
+        r = await post(cl, ccfg, job, payload, who=who, speech_first=speech_first, art=art)
         r.raise_for_status()
         return content(r)
 
@@ -195,7 +176,7 @@ async def complete(system, user, job, max_tokens, temperature=0.1, timeout=120, 
         if helfer_kurz(ccfg, job):   # the helper model first; loading (503), missing or broken: the language model
             import systemone
             try:
-                out = await ask(cl, HELFER)
+                out = await ask(cl, "helfer")
             except httpx.TimeoutException:
                 systemone.kurz_note(job, False, "zu langsam")
             except httpx.HTTPStatusError as e:

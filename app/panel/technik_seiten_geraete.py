@@ -4,7 +4,7 @@ from technik_seiten import S
 
 SEITEN = {
     "geraet": {
-        "stand": "9aad552b06",
+        "stand": "e2e3f68425",
         "bezug": {
             "account.CONVO_BODY": ["s10"], "admin.test_asr": ["s4"], "admin._test_asr": ["s4", "s5"],
             "admin.read_audio": ["s4"], "zwischenruf.decide": ["s5"], "chat.chat": ["s6", "s7"], "account.profile_save_convo": ["s10"],
@@ -493,7 +493,7 @@ SEITEN = {
 
     # ------------------------------------------------------------------ Telegram, Siri, Uhr
     "kanaele": {
-        "stand": "bd03501cc4",
+        "stand": "b4ddd1827b",
         "bezug": {
             "watch.JOB_TTL": ["s9"], "telegram.loop": ["s1"], "telegram.handle": ["s2", "s3", "s4"],
             "telegram.ask": ["s7", "s8", "s11"], "telegram.transcribe": ["s5"], "chat.siri_ask": ["s1", "s3"],
@@ -743,7 +743,7 @@ SEITEN = {
 
     # ------------------------------------------------------------------ Lautsprecher, HA
     "lautsprecher": {
-        "stand": "6a174d28c6",
+        "stand": "73b9c92ae7",
         "bezug": {
             "wyoming.MAX_CONNS": ["s5"], "esp32.ota": ["s1"], "esp32._activation": ["s2"],
             "esp32.same_board": ["s3"], "esp32.speaker_ws": ["s5"], "esp32.still_allowed": ["s5"],
@@ -818,7 +818,7 @@ SEITEN = {
                "({esp32.Ear.QUIET} seconds of silence after speech) and takes at most {esp32.MAX_LISTEN} seconds per "
                "question.")),
             S("s7", "schritt", ("Erkennen und Stimme prüfen", "Recognize and check the voice"),
-              ("gleichzeitig auf GPU und CPU", "at the same time on GPU and CPU"),
+              ("Endpunkt und Prozessor gleichzeitig", "endpoint and processor at the same time"),
               ("Die Spracherkennung macht Text daraus. Gleichzeitig prüft speakers.verify, ob es die Stimme des Profils "
                "ist, wenn die Sprechererkennung an ist und das Profil seine Stimme angelernt hat.",
                "Speech recognition makes text of it. At the same time speakers.verify checks whether it is the "
@@ -887,9 +887,9 @@ SEITEN = {
               "Answer on the display, the short maintenance sentence from a file to hear (else a tone); with the speech "
               "recognition paused the speaker says the sentence right after the wake word.")),
             (("Notbetrieb mit Parakeet", "Emergency mode with Parakeet"), ["s5", "s10", "s11"],
-             ("Modell-Rechner weg: Parakeet auf dem Panel-Rechner hört, ein fester Befehl („Licht an“, „Wie spät ist es?“) "
+             ("Endpunkt Spracherkennung weg: Parakeet auf diesem Rechner hört, ein fester Befehl („Licht an“, „Wie spät ist es?“) "
               "wird ohne Modell ausgeführt; zu hören sind vorher gemachte Sätze und Bausteine (notbetrieb.ton).",
-              "Model computer gone: Parakeet on the panel computer hears, a fixed command (“lights on”, “what time is it?”) "
+              "Speech recognition endpoint gone: Parakeet on this computer hears, a fixed command (“lights on”, “what time is it?”) "
               "runs without a model; to hear are sentences and building blocks made before (notbetrieb.ton).")),
         ],
         "regeln": [
@@ -915,14 +915,14 @@ SEITEN = {
                 ("Home Assistant bekommt nur „Ton rein, Text raus“ und „Text rein, Ton raus“, kein Sprachmodell, kein "
                  "Profil, nichts Persönliches. Höchstens {wyoming.MAX_CONNS} Verbindungen gleichzeitig; Längen werden "
                  "geprüft, bevor gelesen wird; nur Tonformate, die ein Mikrofon schickt. „describe“ antwortet sofort mit der "
-                 "Stimmenliste aus dem Speicher (alle {wyoming.VOICES_TTL|min} Minuten neu gelesen), weil Home Assistant "
+                 "Stimmenliste aus dem Speicher (die Namen, die der Endpunkt Sprachausgabe anbietet, wyoming.voices), weil Home Assistant "
                  "nur 1 Sekunde wartet. Bricht Home Assistant ab (Stopp am Voice PE, neues Weckwort), enden Erkennung "
                  "und Sprachausgabe nach höchstens {wyoming.GONE_CHECK} s (wyoming.until_gone); Notaus Stufe 3 beendet "
                  "jede Sitzung sofort (laufend).",
                  "Home Assistant only gets „sound in, text out“ and „text in, sound out“, no language model, no "
                  "profile, nothing personal. At most {wyoming.MAX_CONNS} connections at once; lengths are checked "
                  "before reading; only sound formats a microphone sends. „describe“ answers at once with the voice list from "
-                 "memory (read again every {wyoming.VOICES_TTL|min} minutes), because Home Assistant waits only 1 second. "
+                 "memory (the names the speech output endpoint offers, wyoming.voices), because Home Assistant waits only 1 second. "
                  "When Home Assistant aborts (stop on the Voice PE, a new wake word), recognition and speech output end "
                  "after at most {wyoming.GONE_CHECK} s (wyoming.until_gone); kill switch stage 3 ends every session at once "
                  "(laufend)."),
@@ -1088,7 +1088,7 @@ SEITEN = {
 
     # ------------------------------------------------------------------ MCP-Programme
     "mcpc": {
-        "stand": "cdedde80ab",
+        "stand": "4f2d310c13",
         "bezug": {
             "mcpserver.MAX_CONNS": ["s3"], "mcpserver.mcp_post": ["s1"], "mcpserver.origin_ok": ["s2"],
             "mcpserver.check_conn": ["s3"], "mcpserver.is_local": ["s4"], "mcpserver.find": ["s3"],
@@ -1226,16 +1226,16 @@ SEITEN = {
                "Profils (höchstens {llmapi.MAX_KEYS} je Profil, nur Hashes gespeichert). Dieselbe Heimnetz-Regel wie oben, "
                "von außen nur mit eigenem Schalter, zweitem Schritt und frischem Code. Nur Text, nur bekannte Felder, "
                "höchstens {llmapi.MAX_TOKENS} Tokens Antwort, der Modellname immer der eigene; dann geht die Anfrage mit "
-               "der Stufe „hinten“ ans LLM-Tor. Grenzen je Schlüssel (pro Minute, {llmapi.AT_ONCE} gleichzeitig, Tokens "
+               "Vorrang der Sprache an den Endpunkt Sprachmodell (Einstellungen → Endpunkte). Grenzen je Schlüssel (pro Minute, {llmapi.AT_ONCE} gleichzeitig, Tokens "
                "in 24 Stunden), Admin-Profile ohne Grenze. Kein Werkzeug des Spark, nichts aus dem Profil, nie ein Inhalt "
-               "im Journal; lehnt das LLM-Tor ab, nennt die Zeile nur sein festes Wort (loading, memory, busy …).",
+               "im Journal; fehlt der Endpunkt, antwortet /v1 mit 503 und einem festen Wort.",
                "A program that only wants the language model sends POST to /v1 (OpenAI chat) with a key of its profile (at "
                "most {llmapi.MAX_KEYS} per profile, only hashes kept). The same home network rule as above, from outside "
                "only with its own switch, the second step and a fresh code. Text only, known fields only, at most "
-               "{llmapi.MAX_TOKENS} tokens of answer, the model name always the own one; then the request goes to the "
-               "LLM gate with the stage „hinten“. Limits per key (per minute, {llmapi.AT_ONCE} at once, tokens in 24 "
+               "{llmapi.MAX_TOKENS} tokens of answer, the model name always the own one; then the request goes, with speech "
+               "first, to the language model endpoint (Settings → Endpoints). Limits per key (per minute, {llmapi.AT_ONCE} at once, tokens in 24 "
                "hours), admin profiles without a limit. No tool of the Spark, nothing of the profile, never a content in "
-               "the journal; when the LLM gate refuses, the line names only its fixed word (loading, memory, busy …).")),
+               "the journal; when the endpoint is missing, /v1 answers 503 with a fixed word.")),
             S("s14", "schritt", ("Open WebUI in einem Schritt", "Open WebUI in one step"),
               ("Schlüssel und Lese-Zugang, nur Heimnetz", "key and reading access, home network only"),
               ("Mit „Open WebUI einbinden“ legt „Open WebUI verbinden“ (mit Code) für das Profil einen Schlüssel fürs "

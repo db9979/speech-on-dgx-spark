@@ -6,7 +6,6 @@ every feature is switched per profile; nothing turned red. These tests do:
 - worn-out sentences (qwen38 as the only language model, switches per profile) never come back (STALE),
 - the README diagram names every public port of config.default.json,
 - the ports table of the architecture docs names every port and every speech-spark unit install.sh writes,
-- the Technik boxes of the models show the ports from config.default.json,
 - every local link and picture in the READMEs exists,
 - docs/de and docs/en (and both READMEs) hold the same parts with the same versions (Gleichstand),
 - every function of features.py is in the docs, the list „Alle Funktionen“ is current (Funktionen),
@@ -24,7 +23,6 @@ from tests import helpers
 helpers.start()
 import anrufe  # noqa: E402
 import common  # noqa: E402
-import technik  # noqa: E402
 import telefon  # noqa: E402
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,6 +42,8 @@ STALE = [
     (r"Funktionen → Wer darf was|Features → Who may do what",
      "the blocks are under Personen und Geräte → Gesperrte Funktionen since V01.0.670"),
     (r"V01\.0\.[A-Z]{3,}", "a version placeholder left in the docs"),
+    (r"\btars\b|DGX Spark|GB10|Spark-Konsole|Spark console|LLM-Tor|TLS-Tor|Mischbetrieb|GPU-Taktgrenze",
+     "the model computer is gone since V01.1.540: OpenAI-compatible endpoints (Einstellungen → Endpunkte)"),
     (r"CarPlay als eigenes Symbol im Auto ist geplant|CarPlay as its own icon in the car is planned",
      "Apple granted CarPlay (V01.0.676)"),
 ]
@@ -59,9 +59,9 @@ def config():
 
 
 def public_ports(c):
-    """The ports apps and devices reach (the engines behind them listen on 127.0.0.1 only)."""
-    return {"asr": c["asr"]["port"], "tts": c["tts"]["port"], "image": c["image"]["port"], "music": c["music"]["port"], "llm": c["llm"]["port"],
-            "https": c["panel"]["https_port"], "wyoming": c["chat"]["wyoming_port"]}
+    """The ports apps and devices reach on this device (the models run behind the endpoints of Einstellungen →
+    Endpunkte, on other computers of the home network)."""
+    return {"panel": c["panel"]["port"], "https": c["panel"]["https_port"], "wyoming": c["chat"]["wyoming_port"]}
 
 
 def all_ports(c):
@@ -71,7 +71,7 @@ def all_ports(c):
             for k, v in values.items():
                 if (k == "port" or k.endswith("_port")) and isinstance(v, int):
                     found[f"{part}.{k}"] = v
-    found.update({"common.WAERTER_PORT": common.WAERTER_PORT, "common.NOTASR_PORT": common.NOTASR_PORT,
+    found.update({"common.NOTASR_PORT": common.NOTASR_PORT, "common.NOTTTS_PORT": common.NOTTTS_PORT,
                   "telefon.SIP_PORT": telefon.SIP_PORT, "telefon.RTP_PORTS": min(telefon.RTP_PORTS),
                   "anrufe.TURN_PORT": anrufe.TURN_PORT})
     return found
@@ -100,15 +100,6 @@ class Stale(unittest.TestCase):
             for pattern, why in STALE:
                 m = re.search(pattern, text)
                 self.assertIsNone(m, f"{os.path.relpath(path, ROOT)}: „{m and m.group(0)}“ is out of date ({why})")
-
-
-class Technik(unittest.TestCase):
-    def test_model_boxes_show_the_configured_ports(self):
-        c = config()
-        for box, part in (("asr", "asr"), ("tts", "tts"), ("bild", "image"), ("bild", "music"), ("llm", "llm")):
-            small = technik.KNOTEN[box][4]
-            for key in ("port", "engine_port"):
-                self.assertIn(f":{c[part][key]}", small, f"Technik box {box}: {part}.{key}")
 
 
 @unittest.skipUnless(docs_here(), "README and docs/ not here (app/ alone)")
@@ -152,7 +143,7 @@ TWINS = (("android-app", "android-app"), ("apis-und-einbinden", "apis-and-integr
          ("architektur", "architecture"), ("assistent", "assistant"), ("installation", "installation"),
          ("iphone-app", "iphone-app"), ("iphone-veroeffentlichen", "iphone-publishing"), ("richtlinien", "guidelines"),
          ("sicherheit-und-betrieb", "security-and-operation"), ("sicherheits-checkliste", "security-checklist"),
-         ("spark-teilen", "spark-split"), ("technik", "technical"))
+         ("endpunkte", "endpoints"), ("technik", "technical"))
 UNIT = re.compile(r"\s*(?:[-*] |\d+\. |\||```|<!--|> )")
 
 

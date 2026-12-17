@@ -42,13 +42,9 @@ def beispiel(split=True, n_targets=None):
     targets = [{"id": k, "name": v[0], "sub": v[1], "zone": "net" if v[2] == "net" else v[2]} for k, v in live.TARGETS.items()]
     if n_targets is not None:
         targets = targets[:n_targets]
-    karten = [{"id": "modell", "name": "tars", "cpu": 31, "kerne": 20, "ram_total": 119.7, "ram_frei": 45.2, "temp": 62, "ok": True,
-               "gpu": {"util": 64}, "llm": "qwen38-27b", "platte_pct": 41,
-               "kurven": {"cpu": [30, 40, None, 35], "gpu": [50, 70, 60], "frei": [45, 44], "temp": [60, 61]},
-               "dienste": [{"id": "asr", "state": "active"}, {"id": "llm", "state": "active"}, {"id": "bild", "state": "inactive"}]},
-              {"id": "panel", "name": "pi", "cpu": 16, "kerne": 4, "ram_total": 7.9, "ram_frei": 7.2, "temp": 49, "ok": True, "luefter": False,
+    karten = [{"id": "panel", "name": "pi", "cpu": 16, "kerne": 4, "ram_total": 7.9, "ram_frei": 7.2, "temp": 49, "ok": True, "luefter": False,
                "platte_pct": 12, "strom": {"spannung": "ok", "drossel": "nein"}, "kurven": {"cpu": [10, 20], "frei": [7.1], "temp": [48]},
-               "dienste": [{"id": "turn", "state": "active"}, {"id": "schirm", "state": "active"}]}]
+               "dienste": [{"id": "turn", "state": "active"}, {"id": "notasr", "state": "active"}]}]
     web = next(k for k, v in live.TARGETS.items() if v[2] == "net")
     return {"t": T0, "an": True, "versatz": [1, 2], "schrift": "auto", "zeiten": [7, 23], "live_an": True,
             "tag": {"version": "V01.0.999", "backup": T0 - 3600, "answers": 47, "first_sound": 1.1, "hours": list(range(24)),
@@ -64,7 +60,7 @@ def beispiel(split=True, n_targets=None):
                      "guard": {"ok": 31, "bad": 1, "cut": 0}, "door": {"in": 3, "out": 1, "items": [{"t": T0 - 60}]},
                      "bus": {"rule": 2, "timer": 1}, "events": [{"t": T0 - 9, "area": "Anfrage", "text": "a0 fertig in 1,3 s"}],
                      "conns": [{"name": "Lautsprecher", "n": 2}, {"name": "Terminal", "n": 1}],
-                     "sys": {"cpu": 20, "gpu": 50, "free": 80.5, "temp": 55, "hist": {"gpu": [1, 2], "cpu": [3], "avail": [80]}},
+                     "sys": {"cpu": 20, "free": 6.5, "temp": 55, "hist": {"cpu": [3], "avail": [6]}},
                      "notaus": {"level": 0}, "wartung": {"on": False}, "upd": {"run": False},
                      "aktiv": {"gesamt": 4, "profile": 3, "gaeste": 1}}}
 
@@ -212,14 +208,17 @@ class Bild(unittest.TestCase):
                 self.assertTrue(all(len(row) == w for row in R.z))
         self.assertIn("wartet auf das Panel", sz.bild(None, 160, 45).text())
 
-    def test_shows_both_computers_stages_and_requests(self):
+    def test_shows_this_computer_stages_and_requests(self):
         t = sz.bild(beispiel(), 240, 67).text()
-        for word in ("tars · Modell-Rechner", "pi · Panel-Rechner", "Hören", "Weiche", "Sprachmodell", "Werkzeuge", "Sprechen",
+        for word in ("pi · Panel-Rechner", "läuft: TURN · Notbetrieb-ASR", "Endpunkte", "Hören", "Weiche", "Sprachmodell", "Werkzeuge", "Sprechen",
                      "Lautsprecher", "Browser", "Braucht dich", "Pi ist heiß", "LETZTE 20 MINUTEN", "INTERNET", "▶ Websuche"):
             self.assertIn(word, t)
         self.assertNotIn("Uhr ·", t.split("\n")[3])     # a finished request is no device line
         one = sz.bild(beispiel(split=False), 240, 67).text()
-        self.assertIn("Panel und Modelle", one)
+        self.assertIn("dieser Rechner · Panel-Rechner", one)
+        for t in (t, one):   # no model computer, no GPU
+            for word in ("GPU", "Modell-Rechner", "tars"):
+                self.assertNotIn(word, t)
 
     def test_a_way_never_runs_across_a_box(self):
         # Pi 2026-10-16 "die verbindungen sind manchmal über den kästen": a way that skips stages (Hören straight to
@@ -227,8 +226,7 @@ class Bild(unittest.TestCase):
         reqs = [{"id": "s1", "stage": "tool", "steps": [{"k": "asr"}, {"k": "tool"}]},
                 {"id": "s2", "stage": "tts", "steps": [{"k": "weiche"}, {"k": "tts"}]},
                 {"id": "s3", "stage": "tts", "steps": [{"k": "asr"}, {"k": "llm"}, {"k": "tts"}]}]
-        for lanes, stufen in (([("modell", 30, 50, 5, 38), ("panel", 80, 50, 5, 38)], sz.STUFEN),
-                              ([("spark", 30, 100, 5, 38)], tuple((k, n, t, "spark") for k, n, t, _ in sz.STUFEN))):
+        for lanes, stufen in (([("panel", 30, 100, 5, 38)], sz.STUFEN), ([("panel", 30, 60, 5, 38)], sz.STUFEN)):
             R = sz.Raster(200, 45)
             pos, hoch = sz.stufen_zeichnen(R, {"live": {"reqs": reqs}}, lanes, reqs, stufen)
             for key, (x, y, w) in pos.items():
@@ -293,7 +291,7 @@ class Bild(unittest.TestCase):
         # Dominik 2026-10-17 picked draft 1: every box gets a coloured surface (the console's dark colours 1-7) and
         # round corners; the frames of the computers stay dark, the palette is set on the Linux console only
         R = sz.Raster(30, 12)
-        R.box(0, 0, 30, 12, "b", "tars", "b", flaeche=False)
+        R.box(0, 0, 30, 12, "b", "Rahmen", "b", flaeche=False)
         R.box(2, 2, 10, 4, "y", voll=True)
         self.assertEqual((R.z[2][2][0], R.z[2][11][0], R.z[5][2][0], R.z[5][11][0]), ("╭", "╮", "╰", "╯"))
         self.assertEqual(R.bg[3][5], sz.FLAECHE["y"])
@@ -359,39 +357,22 @@ class Bild(unittest.TestCase):
         self.assertIn("Aktiv 10 min – (– Profile · – Gäste)", sz.bild(d, 200, 60, T0).text().splitlines()[1])
 
     def test_update_with_its_share(self):
-        """Dominik 2026-10-18: a running update shows its share and step (live._upd, one bar for both computers)."""
+        """Dominik 2026-10-18: a running update shows its share and step (live._upd)."""
         d = beispiel()
-        d["live"]["upd"] = {"run": True, "pct": 15, "step": "TARS: TARS aktualisiert"}
-        self.assertIn("Update 15 % · TARS", sz.bild(d, 200, 60, T0).text())
+        d["live"]["upd"] = {"run": True, "pct": 15, "step": "Selbsttest"}
+        self.assertIn("Update 15 % · Selbsttest", sz.bild(d, 200, 60, T0).text())
 
-    def test_the_biggest_service_in_each_frame(self):
+    def test_the_biggest_service_in_the_frame(self):
         """„Wer rechnet gerade“ (rechnerblick.spitze, Dominik 2026-10-18): the service that takes the most CPU leads the
-        frame's last line, the panel with its part; idle says „▶ Leerlauf“ in the same field (Spiegel-Karten 2026-10-20)."""
+        frame's last line, the panel with its part; idle says „▶ Leerlauf“ in the same field, „Platte“ after it."""
         d = beispiel()
-        d["rechner"]["liste"][0]["spitze"] = {"id": "llm", "name": "Sprachmodell", "en": "Language model", "pct": 29.0}
-        d["rechner"]["liste"][1]["spitze"] = {"id": "panel/bedeutungssuche", "name": "Panel · Bedeutungssuche", "en": "", "pct": 31.4}
+        d["rechner"]["liste"][0]["spitze"] = {"id": "panel/bedeutungssuche", "name": "Panel · Bedeutungssuche", "en": "", "pct": 31.4}
         t = sz.bild(d, 240, 67).text()
-        self.assertIn("▶ Sprachmodell 29 %", t)
         self.assertIn("▶ Panel · Bedeutungssuche 31 %", t)
-        self.assertNotIn("▶ Sprachmodell", sz.bild(beispiel(), 240, 67).text())
-        self.assertIn("▶ Leerlauf", sz.bild(beispiel(), 240, 67).text())
-
-    def test_both_frames_have_their_values_in_the_same_places(self):
-        """Spiegel-Karten (Dominik 2026-10-20): in both frames GPU, RAM, the biggest service and „Platte“ start at the
-        same column of their frame, whatever the biggest service is called; the Pi's GPU is „–“."""
-        d = beispiel()
-        d["rechner"]["liste"][0]["spitze"] = {"id": "llm", "name": "Sprachmodell", "en": "", "pct": 29.0}
-        zeilen = sz.bild(d, 240, 67).text().splitlines()
-        # the frames start where their CPU lines start: the same distance to GPU, and „Platte“ after the same field
-        z1 = next(z for z in zeilen if z.count("CPU ") == 2)
-        c = [m for m in range(len(z1)) if z1.startswith("CPU ", m)]
-        g = [m for m in range(len(z1)) if z1.startswith("GPU ", m)]
-        self.assertEqual(g[0] - c[0], g[1] - c[1])
-        self.assertIn("GPU – keine", z1)
-        z3 = next(z for z in zeilen if "▶ Sprachmodell" in z and "▶ Leerlauf" in z)
-        p = [m for m in range(len(z3)) if z3.startswith("Platte ", m)]
-        s0 = [z3.index("▶ Sprachmodell"), z3.index("▶ Leerlauf")]
-        self.assertEqual(p[0] - s0[0], p[1] - s0[1])
+        self.assertNotIn("▶ Panel", sz.bild(beispiel(), 240, 67).text())
+        idle = sz.bild(beispiel(), 240, 67).text().splitlines()
+        z = next(z for z in idle if "▶ Leerlauf" in z)
+        self.assertGreater(z.index("Platte "), z.index("▶ Leerlauf"))
 
     def test_curve_and_numbers(self):
         self.assertEqual(sz.linie([0, 100], 4, 0, 100), "▁▁██")

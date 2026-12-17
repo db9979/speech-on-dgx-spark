@@ -34,8 +34,8 @@ FENSTER = {
     "pre": "code and machine output keep their lines",
     ".modal": "a window over the page: the one bar while it is open",
     ".ullog": "update progress, follows the newest line",
-    ".mdstand": "model install progress, follows the newest line",
-    ".dvdiff": "the whole change of a Code-Auftrag (Zustand → Werkstatt → Entwickeln): long lines keep their columns",
+    "#dvueber>.ld-split>.ld-list,#dvueber>.ld-split>.ld-detail": "Zustand → Entwickeln: list and details each scroll on their own like .ld-frame",
+    ".dvdiff": "the whole change of a Code-Auftrag (Zustand → Entwickeln): long lines keep their columns",
     ".fabtext": "the floating face's bubble",
     ".fabpop": "the floating face's bubble",
     "#chatlog": "the conversation: only it scrolls on the assistant page",
@@ -74,7 +74,6 @@ FENSTER = {
     ".cx-log": "Chats: the messages",
     ".cx-pane": "Chats: the side pane",
     ".dkvpic": "the companion's screen picture",
-    ".wkpatch": "a code change (Werkstatt)",
     ".kal .kaldet.sheet": "an appointment as a sheet (phone)",
     ".kal .kaldet": "an appointment beside the calendar, never taller than the screen: a long note scrolls inside (issue 19)",
     ".kal .kalside.sheet": "the calendars as a sheet (phone)",
@@ -150,7 +149,7 @@ for(const e of document.querySelectorAll('body *')){if(modal&&!modal.contains(e)
   const over=e.scrollHeight-e.clientHeight;let up=e.parentElement;while(up&&up!==document.documentElement&&!scrolls(up))up=up.parentElement;
   out.push({el:name(e),over,bar,scroll:over>1,inside:up?(up===document.documentElement?(scrolls(up)?'html':''):name(up)):''})}
 return {boxes:out,page:modal?(getComputedStyle(document.documentElement).overflowY==='hidden'||!scrolls(document.documentElement)):true}})()"""
-ALLOWED_INSIDE = re.compile(r"^(pre|div\.lout|div#logpicklist|div\.rlist|div\.ullog|div\.mdstand|div\.wkpatch|div#chatlog|div\.cx-|div\.ld-detail|div\.fdin|div#fabtext|div#fabpop)")
+ALLOWED_INSIDE = re.compile(r"^(pre|div\.lout|div#logpicklist|div\.rlist|div\.ullog|div#chatlog|div\.cx-|div\.ld-detail|div\.fdin|div#fabtext|div#fabpop)")
 
 
 @unittest.skipUnless(browser_ok(), "no Playwright/Chromium here")
@@ -226,7 +225,7 @@ class Browser(post.Fake):
                 for vname, w, h in (("pc", 1280, 900), ("handy", 390, 844)):
                     br, pg, errors = await self.page(p, w, h)
                     try:
-                        for s in ("chat", "mon", "live", "test", "werk", "logs", "verb", "usage", "models", "tech", "feat", "prof",
+                        for s in ("chat", "mon", "live", "test", "werk", "logs", "verb", "usage", "praxis", "tech", "feat", "prof",
                                   "route", "apps", "cal"):
                             await pg.evaluate(f"goSec('{s}')")
                             await self.check(pg, f"{vname}/{s}")

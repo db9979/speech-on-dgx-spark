@@ -9,9 +9,11 @@ const LAREA={chat:[t('Gespräch','Conversation')],search:[t('Websuche','Web sear
 const LV_AREAS={room:t('Raum-Modus','Room mode'),esp32:t('Lautsprecher','Speakers'),ha:'Home Assistant',chat:t('Gespräch','Conversation')};
 // display only: the same fixed words as the panel uses for the diagnosis tab, for the plain service logs
 const LERR=/error|exception|traceback|failed|broke|refused|timeout|timed out|fehler|not reachable/i,LWARN=/\b(warn\w*|stalled|behind|ignored|asked again|retry|slow)\b/i;
-const LG={tab:'diag',min:60,lines:100,f:['room','esp32'],live:true,svc:'asr'};
+const LG={tab:'diag',min:60,lines:100,f:['room','esp32'],live:true,svc:'panel'};
 try{Object.assign(LG,JSON.parse(localStorage.getItem('logview')||'{}'))}catch{}
 try{if(localStorage.getItem('logfollow')==='0')LG.live=false}catch{}
+// a service saved before the endpoints (asr, tts, engines) is gone: back to the panel
+if(![...$('logsvc').options].some(o=>o.value===LG.svc))LG.svc='panel';
 let LDATA=null,LROWS=[],LAT=0,TRACE_ON=false;
 const lsave=()=>{try{localStorage.setItem('logview',JSON.stringify({tab:LG.tab,min:LG.min,lines:LG.lines,f:LG.f,live:LG.live,svc:LG.svc}))}catch{}};
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};

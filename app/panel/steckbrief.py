@@ -126,11 +126,11 @@ STECKBRIEFE = {
         schalter=("prefetch",), anleitung="vorab", parent="routing", me="setbox",
         ohne_werkzeug=("ohne", "Einstellung, wie Antworten entstehen"),
         modul=("vorab", "gespraech", "Holt bei einer Rückfrage die Antwort schon vorab")),
-    # the LLM-Tor's /v1/systemone (systemone.py): probabilities instead of words, the panel decides with fixed thresholds
+    # System One (systemone.py, logprobs of the language model endpoint): probabilities instead of words, the panel decides with fixed thresholds
     "einordnung": Steckbrief(de="Einordnung mit Wahrscheinlichkeit", en="Classification with probabilities",
         gruppe="speed", schalter=("systemone",), anleitung="einordnung", me="setbox",
         ohne_werkzeug=("ohne", "Signal fürs Panel, keine Bitte"), begleiter="spark",
-        modul=("einordnung", "sprache", "Regeln für System-One-Fragen, gemeinsam für Panel und LLM-Tor")),
+        modul=("einordnung", "sprache", "Regeln für System-One-Fragen im Panel")),
     "einordnungpost": Steckbrief(de="Einordnung beim Postfach aufräumen", en="Classification when tidying the inbox",
         gruppe="speed", schalter=("systemone_tidy", "mail_tidy", "mail"), anleitung="einordnungpost",
         parent="einordnung", me="setbox", ohne_werkzeug=("ohne", "Signal fürs Panel, keine Bitte")),
@@ -152,7 +152,7 @@ STECKBRIEFE = {
     "einordnungklage": Steckbrief(de="Beschwerde erkennen", en="Recognize complaints", gruppe="speed",
         schalter=("systemone_klage", "loop_stop"), anleitung="einordnungklage", parent="einordnung", me="setbox",
         ohne_werkzeug=("ohne", "Signal fürs Panel, keine Bitte")),
-    # the small helper model on the model computer (systemone.HELFER_USES, Dominik 2026-10-25), the language model
+    # the small helper model (endpoint „Hilfsmodell“, systemone.HELFER_USES, Dominik 2026-10-25), the language model
     # stands in whenever it is not ready
     "helfer": Steckbrief(de="Hilfsmodell", en="Helper model", gruppe="speed", schalter=("helfer",),
         anleitung="helfer",
@@ -196,14 +196,6 @@ STECKBRIEFE = {
     "selfecho": Steckbrief(de="Eigene Stimme überhören", en="Ignore my own voice", gruppe="talk",
         schalter=("no_self_echo",), anleitung="selfecho", me="setbox",
         ohne_werkzeug=("ohne", "Verhalten am Lautsprecher"), begleiter="voice"),
-    # stimmdesign.py (Dominik 2026-11-11, plan eigene-stimme): 20 fixed voices and own ones from fields, made once with
-    # VoiceDesign, then cloned by the Base engine (tts.klon_enabled); READY needs both on the speech output
-    "stimmdesign": Steckbrief(de="Eigene Stimmen gestalten", en="Design own voices", gruppe="talk",
-        schalter=("stimmdesign",), anleitung="stimmdesign", me="setbox",
-        ohne_werkzeug=("ohne", "Einstellung, mit welcher Stimme Antworten klingen (Ich → Gespräch → Eigene Stimme)"),
-        begleiter="panel",
-        modul=("stimmdesign", "sprache", "Eigene Stimmen gestalten: 20 fertige und eigene Stimmen aus festen "
-                                         "Feldern, einmal mit VoiceDesign gemacht, dann geklont")),
     # zwischenruf.py (plan ins-wort-fallen): a barge-in only pauses the answer; fixed words decide on, stop or question
     "anhalten": Steckbrief(de="Ins Wort fallen: erst anhalten", en="Barge-in: pause first", gruppe="talk",
         schalter=("barge_hold",), anleitung="anhalten", me="setbox",
@@ -291,9 +283,7 @@ STECKBRIEFE = {
         anleitung="teilen", me="teilbox",
         ohne_werkzeug=("ohne", "kein Werkzeug in Stufe 1: geteilt wird nur im Dialog am Dokument (Ich → Dokumente → "
                                "Teilen), die Suche des anderen findet es über document_search"),
-        begleiter="panel",
-        modul=("teilen", "teilen", "Spark teilen: Firewall-Regeln für die Tür des Modell-Rechners, Fingerabdruck des "
-                                   "Zertifikats")),
+        begleiter="panel"),
     "teilenhinweis": Steckbrief(de="Hinweis auf Geteiltes", en="Note on shared things", gruppe="data",
         schalter=("share",), anleitung="teilenhinweis", pref="share_note", parent="teilen", me="teilbox",
         ohne_werkzeug=("ohne", "kein Werkzeug: eine Mitteilung, wenn jemand etwas teilt (push.send)")),
@@ -562,7 +552,7 @@ STECKBRIEFE = {
         ohne_werkzeug=("ohne", "Gruppen mit anderen Sparks sind Chats zwischen Menschen; ihre Nachrichten gehen "
                                "bewusst nie an das Sprachmodell")),
     # anrufe.py (plan plaene/messenger-d-v2.md): voice and video calls in a chat of two; from outside through the
-    # Vermittler (coturn on tars), which needs the address from outside
+    # Vermittler (coturn on this device), which needs the address from outside
     "anrufe": Steckbrief(de="Anrufe (Sprache und Video)", en="Calls (voice and video)", gruppe="day",
         schalter=("chats_calls",), anleitung="anrufe", parent="chats",
         ohne_werkzeug=("ohne", "Anrufen geht nur auf der Seite, mit Kamera und Mikrofon des Geräts"),
@@ -903,20 +893,16 @@ STECKBRIEFE = {
                                "Antwort"),
         begleiter="spark", nur_spark=True,
         modul=("wartung", "betrieb", "Wartungspause: Spark hält an, während ein Modell neu eingespielt wird")),
-    "wartungauto": Steckbrief(de="Wartungspause bei Neustart", en="Maintenance pause on restart", gruppe="sec",
-        schalter=("wartung_auto",), anleitung="wartungauto", parent="wartung",
-        ohne_werkzeug=("ohne", "wartung.py: das Panel pausiert selbst, wenn ein Modell neu startet; kein Werkzeug"),
-        nur_spark=True),
-    # notbetrieb.py: with the models on another computer, Parakeet on this one hears while they are gone (fixed commands)
+    # notbetrieb.py: Parakeet on this device hears while the Spracherkennung endpoint is gone (fixed commands)
     "notbetriebasr": Steckbrief(de="Notbetrieb mit Parakeet", en="Emergency mode with Parakeet", gruppe="sec",
         schalter=("notbetrieb_asr",), anleitung="notbetriebasr",
         ohne_werkzeug=("ohne", "notbetrieb.py: feste Befehle nach festen Regeln, nur im Notbetrieb, kein "
                                "Sprachmodell und kein Werkzeug"),
         begleiter="spark", nur_spark=True),
-    # pistimme.py: with the models on another computer, the Piper voice on this one speaks while theirs is gone
+    # pistimme.py: the Piper voice on this device speaks while the Sprachausgabe endpoint is gone
     "notbetriebtts": Steckbrief(de="Pi-Stimme", en="Pi voice", gruppe="sec",
         schalter=("notbetrieb_tts",), anleitung="notbetriebtts",
-        ohne_werkzeug=("ohne", "pistimme.py: spricht nur die Antworten, die sonst die Sprachausgabe des Modell-Rechners "
+        ohne_werkzeug=("ohne", "pistimme.py: spricht nur die Antworten, die sonst der Endpunkt Sprachausgabe "
                                "spräche; kein Sprachmodell und kein Werkzeug"),
         begleiter="spark", nur_spark=True),
     # gehaeuse.py: the case of a panel computer (Pironman 5): OLED pages for the admin, status LEDs, fan thresholds
@@ -926,7 +912,7 @@ STECKBRIEFE = {
         begleiter="spark", nur_spark=True,
         modul=("gehaeuse", "teilen", "Gehäuse des Panel-Rechners (Pironman 5): OLED-Seiten für den Admin, "
                                      "Status-LEDs, Lüftergrenzen")),
-    # systemupdates.py + ../sysupdate.py (Dominik 2026-11-04 „1a-4a“): the operating system of both computers, OpenCode and
+    # systemupdates.py + ../sysupdate.py (Dominik 2026-11-04 „1a-4a“): the operating system of this computer, OpenCode and
     # the Python packages (OSV), firmware shown; installed only by the fixed root unit with a fresh code, never while
     # somebody talks, never a restart without the admin; admins only, no tool for the model
     "systemupdates": Steckbrief(de="System-Updates", en="System updates", gruppe="sec", schalter=("system_updates",),
@@ -934,19 +920,9 @@ STECKBRIEFE = {
         ohne_werkzeug=("ohne", "systemupdates.py: nur der Admin im Panel, eingespielt wird ein fester Ablauf als "
                                "root mit frischem Code; das Modell bekommt kein Werkzeug"),
         begleiter="spark", nur_spark=True,
-        modul=("systemupdates", "betrieb", "System-Updates: Betriebssystem beider Rechner prüfen und fest "
-                                           "einspielen, OpenCode und OSV, Firmware nur zeigen")),
-    # sparkclients.py + ../mandanten.py (plan spark-entkoppeln E1, Dominik 2026-11-14 „2a“): other programs use the
-    # model computer's services with a key of their own (rights, class, limits, home network only); admins only, no tool
-    "sparkclients": Steckbrief(de="Spark-Clients", en="Spark clients", gruppe="sec", schalter=("spark_clients",),
-        anleitung="sparkclients",
-        ohne_werkzeug=("ohne", "sparkclients.py: nur der Admin im Panel, Schlüssel für andere Programme mit festen "
-                               "Rechten und Grenzen; das Modell bekommt kein Werkzeug"),
-        log=("system", "sparkclient"),
-        begleiter="spark", nur_spark=True,
-        modul=("sparkclients", "betrieb", "Spark-Clients im Panel: Schalter, Netze, Clients anlegen, sperren, löschen")),
-    # schwachstellen.py + ../osv.py (Dominik 2026-11-13 „1“): known holes in the Spark's packages, engines, Docker images
-    # and operating system against OSV, with a fixed action each; only names and versions go out, only ids come back;
+        modul=("systemupdates", "betrieb", "System-Updates: Betriebssystem prüfen und fest einspielen, "
+                                           "OpenCode und OSV, Firmware nur zeigen")),
+    # schwachstellen.py + ../osv.py (Dominik 2026-11-13 „1“): known holes in the Spark's packages and operating system against OSV, with a fixed action each; only names and versions go out, only ids come back;
     # admins only, no tool for the model
     "schwachstellen": Steckbrief(de="Schwachstellen", en="Vulnerabilities", gruppe="sec", schalter=("schwachstellen",),
         anleitung="schwachstellen",
@@ -956,19 +932,13 @@ STECKBRIEFE = {
               "Kennungen, Schweregrad und Version mit Fix"),
         log=("system", "schwachstellen"),
         begleiter="spark", nur_spark=True,
-        modul=("schwachstellen", "betrieb", "Schwachstellen: Pakete, Engines, Docker-Abbilder und Betriebssystem "
-                                            "gegen OSV, je Fund ein fester Handlungssatz")),
+        modul=("schwachstellen", "betrieb", "Schwachstellen: Pakete und Betriebssystem gegen OSV, je Fund ein "
+                                            "fester Handlungssatz")),
     "systemnachtpanel": Steckbrief(de="System-Updates nachts auf dem Panel-Rechner",
         en="System updates at night on the panel computer", gruppe="sec", schalter=("system_updates_night_panel",),
         anleitung="systemnachtpanel", parent="systemupdates",
         ohne_werkzeug=("ohne", "systemupdates.py: der feste Ablauf nachts nach festen Regeln (Nachtfenster, "
                                "Sprechpause), kein Werkzeug"),
-        nur_spark=True),
-    "systemnachtmodelle": Steckbrief(de="System-Updates nachts auf dem Modell-Rechner",
-        en="System updates at night on the model computer", gruppe="sec", schalter=("system_updates_night_models",),
-        anleitung="systemnachtmodelle", parent="systemupdates",
-        ohne_werkzeug=("ohne", "systemupdates.py und der feste Wärter-Befehl systemupdate_tun nachts nach festen "
-                               "Regeln, kein Werkzeug"),
         nur_spark=True),
     # schirm.py + steuerzentrale.py (B9): the control centre as text on the panel computer's screen (tty1), no desktop
     "schirm": Steckbrief(de="Steuerzentrale am Bildschirm", en="Control centre on the screen", gruppe="sec",
@@ -978,52 +948,6 @@ STECKBRIEFE = {
         begleiter="spark", nur_spark=True,
         modul=("schirm", "teilen", "Steuerzentrale am Bildschirm: was die Textanzeige zeigt, nur lokal mit "
                                    "Schlüssel; der Dienst folgt dem Schalter")),
-    # modelle.py stage E4: admins switch the model of one kind under Zustand → Modelle (root unit speech-spark-wechsel)
-    "modellwechsel": Steckbrief(de="Modelle wechseln", en="Switch models", gruppe="sec",
-        schalter=("modelle_wechseln",), anleitung="modellwechsel",
-        ohne_werkzeug=("ohne", "Zustand → Modelle, nur Admins mit frischem Code; Wechsel und Messen laufen als root "
-                               "in speech-spark-wechsel und speech-spark-messen-wunsch, kein Werkzeug"),
-        begleiter="spark", nur_spark=True),
-    # modelle.py stage E5: the admin adds own Hugging Face models (language model, image understanding) under fixed rules
-    "modelleeigen": Steckbrief(de="Eigene Modelle", en="Own models", gruppe="sec", schalter=("modelle_eigene",),
-        anleitung="modelleeigen", parent="modellwechsel",
-        ohne_werkzeug=("ohne", "Zustand → Modelle, nur Admins; das Panel liest nur Metadaten von Hugging Face, kein "
-                               "Werkzeug"),
-        nur_spark=True),
-    # fremdmodell.py + fremdseite.py (plan E6, Dominik „c“): a language model another program in the home network
-    # serves (Ollama, LM Studio), checked by the panel, „Für alle“ or „Ersatz“ while the model computer is gone
-    "fremdmodelle": Steckbrief(de="Fremde Modell-Dienste", en="Foreign model services", gruppe="sec",
-        schalter=("modelle_fremd",), anleitung="fremdmodelle",
-        begleiter="spark",
-        ohne_werkzeug=("ohne", "Zustand → Modelle, nur Admins; das Modell antwortet nur mit Text, Werkzeuge führt "
-                               "weiter das Panel nach seinen Regeln aus"),
-        nur_spark=True),
-    # probetag.py (stage B2): after a switch of the language model the fixed quality test decides; worse → back
-    "modelleprobetag": Steckbrief(de="Probetag nach dem Wechsel", en="Trial after a switch", gruppe="sec",
-        schalter=("modelle_probetag",), anleitung="modelleprobetag", parent="modellwechsel",
-        ohne_werkzeug=("ohne", "probetag.py: der feste Qualitätstest und eine feste Regel im Panel entscheiden, kein "
-                               "Werkzeug"),
-        nur_spark=True),
-    # modelleneu.py (stage D2): once a day the newest public models of fixed publishers as a hint
-    "modelleneu": Steckbrief(de="Neu verfügbar", en="Newly available", gruppe="sec",
-        schalter=("modelle_neu",), anleitung="modelleneu", parent="modellwechsel",
-        ohne_werkzeug=("ohne", "modelleneu.py: eine feste Liste von Herausgebern und die festen Regeln der Suche, nur "
-                               "ein Hinweis auf der Seite, kein Werkzeug"),
-        nur_spark=True),
-    # werkstattseite.py + werkstatt.py (plan opencode-werkstatt): test run, code measurement, diagnosis and repairs in a
-    # sandbox on the model computer (OpenCode, no data, no internet, no push); admins only, the patch goes to a person
-    "werkstatt": Steckbrief(de="Werkstatt", en="Workshop", gruppe="sec", schalter=("werkstatt",),
-        anleitung="werkstatt",
-        ohne_werkzeug=("ohne", "werkstattseite.py: Aufträge nur vom Admin auf der Seite oder nach der festen "
-                               "Nachtregel; der Agent bekommt kein Werkzeug, das Code laufen lässt"),
-        begleiter="spark", nur_spark=True,
-        modul=("werkstatt", "betrieb", "Werkstatt: feste Regeln für Aufträge, Sandbox ohne Netz und Daten, OpenCode, "
-                                       "Code-Messung mit 10 Reparaturen")),
-    "werkstattnacht": Steckbrief(de="Jede Nacht testen", en="Test every night", gruppe="sec",
-        schalter=("werkstatt_nacht",), anleitung="werkstattnacht", parent="werkstatt",
-        ohne_werkzeug=("ohne", "werkstattseite.py: feste Nachtregel im Panel (Testlauf, danach Code-Messung), kein "
-                               "Werkzeug"),
-        nur_spark=True),
     # entwickeln.py + entwickelnseite.py (plan opencode-pi, package 1): OpenCode with the own language model in the
     # terminal of the panel computer (user spark-dev, its own clone), local changes installed like an update (Weg B)
     "entwickeln": Steckbrief(de="Entwickeln auf dem Pi", en="Develop on the Pi", gruppe="sec",
@@ -1041,7 +965,7 @@ STECKBRIEFE = {
         ohne_werkzeug=("ohne", "entwickeln.py an_github: nur ein Admin gibt den Zweig weiter (Kommandozeile oder "
                                "Panel-Endpunkt mit Code), feste Regeln, kein Werkzeug fürs Modell"),
         nur_spark=True),
-    # entwickelnseite.py (package 3): a shell as spark-dev in the browser under Zustand → Werkstatt → Entwickeln, a fresh
+    # entwickelnseite.py (package 3): a shell as spark-dev in the browser under Zustand → Entwickeln, a fresh
     # code every session; root's fixed program starts it in a unit of its own, never as the panel's user or root
     "entwickelnterminal": Steckbrief(de="Terminal im Browser", en="Terminal in the browser", gruppe="sec",
         schalter=("entwickeln_terminal",), anleitung="entwickelnterminal", parent="entwickeln",
@@ -1154,14 +1078,6 @@ STECKBRIEFE = {
         nur_spark=True,
         modul=("fernsshtermy", "fern", "Fernzugang, sshTermy als Jump-Host: rohe Bytes zum sshd, ein Schlüssel je "
                                        "Gerät, je Schlüssel entsperrt")),
-    # angriffsprobe.py: how often the real model would follow an order in outside text (numbers only, nothing runs)
-    "angriffsprobe": Steckbrief(de="Angriffsprobe", en="Attack probe", gruppe="sec", schalter=("angriffsprobe",),
-        anleitung="angriffsprobe", parent="werkstatt",
-        ohne_werkzeug=("ohne", "angriffsprobe.py: Knopf auf der Werkstatt-Seite, misst das Sprachmodell, kein "
-                               "Werkzeug"),
-        nur_spark=True,
-        modul=("angriffsprobe", "betrieb", "Angriffsprobe: wie oft das echte Sprachmodell Befehlen in fremdem Text "
-                                           "folgen würde, nur Zahlen, kein Werkzeug läuft")),
     # nas.py (plan plaene/synology-bauplan.md): the places of a profile (NAS or cloud connected once), Ich → Speicher
     "nas": Steckbrief(de="Speicher und NAS", en="Storage and NAS", gruppe="data", schalter=("nas_on",),
         anleitung="nas", me="storebox",
@@ -1349,13 +1265,13 @@ STECKBRIEFE = {
     "erstellenbilder": Steckbrief(de="Bilder aus dem Kiwix", en="Pictures from the Kiwix", gruppe="data",
         schalter=("doc_make_wikipics",), anleitung="erstellenbilder", parent="erstellen", me="docbox",
         auch=("document_plan",)),
-    # Bilder malen (bilder.py, bild_server.py, plan bildgenerierung): FLUX.2 [klein] on the Spark, installed by install.sh --bild
+    # Bilder malen (bilder.py, plan bildgenerierung): the endpoint „Bilder“ (OpenAI /v1/images)
     "bilder": Steckbrief(de="Bilder malen", en="Painting pictures", gruppe="data", schalter=("bilder",),
         anleitung="bilder", me="bildbox", werkzeuge={"bild_malen": ("Bild malen", "Paint picture")},
         knoten={"bild_malen": "bild"},
         saetze={"bild_malen": ("Mal mir eine Katze auf einem Skateboard", "Paint me a cat on a skateboard")},
         begleiter="panel", modul=("bilder", "wissen", "Bilder malen: Wunsch prüfen, Auftrag, Ablage, Bildkarte")),
-    # Musik machen (musik.py, musik_server.py, plan musik M1): ACE-Step 1.5 on the model computer, install.sh --musik
+    # Musik machen (musik.py, plan musik M1): the endpoint „Musik“ with the Spark's own music protocol
     "musik": Steckbrief(de="Musik machen", en="Making music", gruppe="data", schalter=("musik",), anleitung="musik",
         me="musikbox", werkzeuge={"musik_machen": ("Musik machen", "Make music")}, knoten={"musik_machen": "musik"},
         saetze={"musik_machen": ("Mach mir ein Lied über unsere Katze", "Make me a song about our cat")},

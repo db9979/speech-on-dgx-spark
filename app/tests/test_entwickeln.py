@@ -1,5 +1,5 @@
 """Entwickeln auf dem Pi (plan plaene/opencode-pi.md, Paket 1; app/entwickeln.py, panel/entwickelnseite.py): OpenCode of
-the user spark-dev with its own key at the LLM-Tor, and Weg B, local commits installed like an update.
+the user spark-dev with its own key at the panel's /v1 (llmapi.py), and Weg B, local commits installed like an update.
 
 One test per rule: only files the service user runs come in (never a file root runs), the quick test runs in a
 sandbox without network, data or home, the panel's copy holds counts and fixed words only, the developer key counts
@@ -27,7 +27,6 @@ from tests import helpers
 helpers.start()
 import common  # noqa: E402
 import entwickeln  # noqa: E402
-import werkstatt  # noqa: E402
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(APP)
@@ -47,7 +46,7 @@ class Pfade(unittest.TestCase):
         self.assertEqual(entwickeln.pfade_pruefen(raw(*[("100644", "100644", "M", p) for p in ok])), ok)
         self.assertEqual(entwickeln.pfade_pruefen(raw(("100644", "000000", "D", "app/panel/alt.py"))), ["app/panel/alt.py"])
         self.assertEqual(entwickeln.pfade_pruefen(""), [])
-        for pfad in ("install.sh", "update.sh", "app/common.py", "app/entwickeln.py", "app/werkstatt.py",
+        for pfad in ("install.sh", "update.sh", "app/common.py", "app/entwickeln.py", "app/pistimme.py",
                      "app/speech-spark.sh", "app/requirements-panel.lock", "app/bench.py", ".github/workflows/tests.yml",
                      "tools/vorpush.py", "CLAUDE.md", "app/panel/../common.py", "app/panel/.git/config",
                      "app/panel/./x.py", "docs/" + "x" * 300):
@@ -158,18 +157,16 @@ class OpenCode(unittest.TestCase):
         self.assertEqual((env["HOME"], env["TERM"], env["OPENCODE_DISABLE_AUTOUPDATE"]),
                          (entwickeln.HOME, "xterm", "1"))
 
-    def test_the_tor_for_opencode(self):
+    def test_the_door_for_opencode_is_the_panel_on_this_computer(self):
         cfg = copy.deepcopy(common.load_config())
-        cfg.setdefault("llm", {})["port"] = 31006
-        with mock.patch.object(common, "model_local", return_value=True), mock.patch.object(werkstatt, "jetzt_modell", return_value=""):
-            t = entwickeln.tor_daten(cfg)
-        self.assertEqual((t["url"], t["pem"]), ("http://127.0.0.1:31006/v1", ""))
-        cfg["models"] = {"host": "dgx.local", "cert": "-----BEGIN CERTIFICATE-----\nx\n"}
-        with mock.patch.object(common, "model_local", return_value=False), mock.patch.object(common, "model_host", return_value="dgx.local"), \
-                mock.patch.object(werkstatt, "jetzt_modell", return_value=""):
-            t = entwickeln.tor_daten(cfg)
-        self.assertEqual(t["url"], "https://dgx.local:31006/v1")
-        self.assertTrue(t["pem"].startswith("-----BEGIN CERTIFICATE-----"))
+        cfg.setdefault("panel", {})["port"] = 31080
+        t = entwickeln.tor_daten(cfg)
+        self.assertEqual((t["url"], t["host"], t["port"], t["kontext"]), ("http://127.0.0.1:31080/v1", "127.0.0.1", 31080,
+                                                                         entwickeln.KONTEXT))
+        self.assertNotIn("pem", t)
+        for bad in (True, 0, 70000, "31080"):
+            cfg["panel"]["port"] = bad
+            self.assertEqual(entwickeln.tor_daten(cfg)["port"], 31080, bad)
 
 
 class Anzeige(unittest.TestCase):
@@ -283,29 +280,21 @@ class Stand(unittest.TestCase):
 
 
 class Schluessel(unittest.TestCase):
-    def cfg(self, an=True, h=None, side=False):
-        return {"chat": {"entwickeln": an}, "entwickeln": {"schluessel_sha256": hashlib.sha256(KEY.encode()).hexdigest() if h is None else h},
-                "api": {"tls_listen": "0.0.0.0:31443" if side else ""}}
+    def cfg(self, an=True, h=None):
+        return {"chat": {"entwickeln": an}, "entwickeln": {"schluessel_sha256": hashlib.sha256(KEY.encode()).hexdigest() if h is None else h}}
 
     def test_the_key_counts_only_while_the_switch_is_on(self):
+        import llmapi
         h = hashlib.sha256(KEY.encode()).hexdigest()
-        self.assertEqual(common.entwickler_hash(self.cfg()), h)
-        self.assertEqual(common.entwickler_hash(self.cfg(an=False)), "")
-        self.assertEqual(common.entwickler_hash(self.cfg(an="true")), "", "only a real true")
-        self.assertEqual(common.entwickler_hash(self.cfg(h="ABC")), "")
-        self.assertEqual(common.entwickler_hash(self.cfg(an=False, side=True)), h,
-                         "the model computer takes the panel's synced value as it is")
-        self.assertTrue(common.entwickler_ok("Bearer " + KEY, self.cfg()))
-        self.assertTrue(common.entwickler_ok(("Bearer " + KEY).encode(), self.cfg()))
+        self.assertEqual(llmapi.entwickler_hash(self.cfg()), h)
+        self.assertEqual(llmapi.entwickler_hash(self.cfg(an=False)), "")
+        self.assertEqual(llmapi.entwickler_hash(self.cfg(an="true")), "", "only a real true")
+        self.assertEqual(llmapi.entwickler_hash(self.cfg(h="ABC")), "")
+        self.assertTrue(llmapi.entwickler_ok("Bearer " + KEY, self.cfg()))
+        self.assertTrue(llmapi.entwickler_ok(("Bearer " + KEY).encode(), self.cfg()))
         for bad in ("Bearer sk-dev-x", KEY, "Bearer " + KEY + "x", "Bearer " + "x" * 300, "", None):
-            self.assertFalse(common.entwickler_ok(bad, self.cfg()), bad)
-        self.assertFalse(common.entwickler_ok("Bearer " + KEY, self.cfg(an=False)))
-
-    def test_the_model_computer_gets_the_hash_only_while_on(self):
-        on = common.model_settings(self.cfg())
-        self.assertEqual(on["entwickeln"]["schluessel_sha256"], hashlib.sha256(KEY.encode()).hexdigest())
-        self.assertEqual(common.model_settings(self.cfg(an=False))["entwickeln"]["schluessel_sha256"], "")
-        self.assertIn("entwickeln", common.SYNC_SECTIONS)
+            self.assertFalse(llmapi.entwickler_ok(bad, self.cfg()), bad)
+        self.assertFalse(llmapi.entwickler_ok("Bearer " + KEY, self.cfg(an=False)))
 
     def test_the_panel_never_writes_the_hash(self):
         """Only the command line sets it (speech-spark entwickeln schluessel): the panel's settings keep it."""
@@ -313,9 +302,11 @@ class Schluessel(unittest.TestCase):
         import berater_katalog
         self.assertIn(("entwickeln", "schluessel_sha256"), berater_katalog.NEVER_KEYS)
         self.assertIn(("chat", "entwickeln"), berater_katalog.NEVER_KEYS)
-        with open(admin.__file__, encoding="utf-8") as f:
-            src = f.read()
-        self.assertIn('("entwickeln", ("schluessel_sha256",))', src)
+        cfg = admin.get_config()
+        cfg["entwickeln"]["schluessel_sha256"] = "a" * 64      # a page that tries to set it
+        admin.validate(cfg)
+        self.assertEqual(cfg["entwickeln"].get("schluessel_sha256"),
+                         common.load_config().get("entwickeln", {}).get("schluessel_sha256"), "the stored one stays")
 
     def test_a_fixed_stage_never_ages(self):
         g = common.PrioGate(1, age=1)
@@ -324,71 +315,71 @@ class Schluessel(unittest.TestCase):
 
 
 class Tor(unittest.TestCase):
-    """The LLM-Tor with the developer key: chat and the model list, always stage "hinten", its own gate; never
-    System One; nothing while the switch is off."""
+    """The panel's /v1 with the developer key (llmapi.py): only from this computer without a proxy header, chat and the
+    model list only, at most entwickeln.ENTWICKLER_PLAETZE at once, the plain model at the Sprachmodell's endpoint,
+    never the panel's stage key to it; nothing while the switch is off."""
 
     def setUp(self):
-        import llm_tor
+        import endpunkte
+        import llmapi
+        import panel
         from fastapi.testclient import TestClient
-        self.t = llm_tor
+        self.llmapi = llmapi
         with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
             self.saved = json.load(f)
         c = copy.deepcopy(self.saved)
-        c["llm"] = dict(c.get("llm", {}), modell="qwen36-35b-a3b-nvfp4", engine_port=31016)
         c["chat"]["entwickeln"] = True
+        c["chat"]["llm_api"] = False                    # the developer key needs no Sprachmodell per API
         c["entwickeln"] = {"schluessel_sha256": hashlib.sha256(KEY.encode()).hexdigest()}
         helpers.write_config(c)
         self.addCleanup(helpers.write_config, self.saved)
+        stand = endpunkte._roh()
+        self.addCleanup(endpunkte._schreiben, stand)
+        endpunkte.speichern("llm", "http://192.168.178.9:8000/v1", modell="qwen-test")
         self.got = []
 
         def engine(request):
-            if request.url.path == "/health":
-                return httpx.Response(200, text="")
-            self.got.append(json.loads(request.content))
+            self.got.append((dict(request.headers), json.loads(request.content)))
             return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "ok"}}],
                                              "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
-        old = llm_tor.client
-        llm_tor.client = httpx.AsyncClient(transport=httpx.MockTransport(engine))
-        self.addCleanup(setattr, llm_tor, "client", old)
-        self.stages = []
-        test = self
+        old = llmapi._client
+        llmapi._client = httpx.AsyncClient(transport=httpx.MockTransport(engine))
+        self.addCleanup(setattr, llmapi, "_client", old)
+        llmapi._busy.clear()
+        self.addCleanup(llmapi._busy.clear)
+        self.app = TestClient(panel.app, client=("127.0.0.1", 50000))
+        self.dev = {"Authorization": "Bearer " + KEY}
 
-        class Spy(common.PrioGate):
-            async def enter(self, stage=common.STAGE_NORMAL, fest=False, **kw):
-                test.stages.append((stage, fest))
-                return await super().enter(stage, fest, **kw)
-        llm_tor.gate = Spy(4)
-        llm_tor.entwickler_tor = None
-        self.addCleanup(setattr, llm_tor, "gate", None)
-        self.addCleanup(setattr, llm_tor, "entwickler_tor", None)
-        self.app = TestClient(llm_tor.app)
+    def ask(self, app=None, headers=None):
+        return (app or self.app).post("/v1/chat/completions", headers=dict(self.dev, **(headers or {})),
+                                      json={"model": "spark-assistent", "messages": [{"role": "user", "content": "x"}]})
 
-    def test_the_developer_key_is_last_in_line(self):
-        dev = {"Authorization": "Bearer " + KEY, "X-Speech-Stufe": "2"}
-        before = self.t.stats["entwickler"]
+    def test_the_developer_key_reaches_the_plain_model(self):
         with redirect_stdout(io.StringIO()) as out:
-            r = self.app.post("/v1/chat/completions", headers=dev, json={"messages": [{"role": "user", "content": "x"}]})
+            r = self.ask(headers={"X-Spark-Stufe": "2"})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(self.stages[-1], (common.STAGE_LOW, True), "a header asking for more never counts")
-        self.assertEqual(self.t.stats["entwickler"], before + 1)
-        self.assertEqual(self.t.entwickler_tor.slots, common.ENTWICKLER_PLAETZE)
-        self.assertEqual(self.t.entwickler_tor.age, 0)
-        self.assertTrue(all(x.startswith("llmtor: ") for x in out.getvalue().splitlines()))
-        self.assertEqual(self.app.get("/v1/models", headers=dev).status_code, 200)
-        self.assertEqual(self.app.post("/v1/systemone", headers=dev, json={}).status_code, 401, "only chat and models")
+        heads, body = self.got[-1]
+        self.assertEqual(body["model"], "qwen-test")                    # never the assistant, whatever it asks for
+        self.assertNotIn(common.STAGE_HEADER, heads)
+        self.assertNotIn(common.STAGE_KEY_HEADER, heads)
+        self.assertNotIn(KEY, json.dumps(heads))                          # the developer key stays here
+        self.assertTrue(all(x.startswith("llmapi: ") for x in out.getvalue().splitlines()), out.getvalue())
+        self.assertEqual(self.app.get("/v1/models", headers=self.dev).status_code, 200)
+        self.assertEqual(self.app.post("/api/admin/systemone/test", headers=self.dev, json={}).status_code, 401)
 
-    def test_a_full_developer_gate_says_busy(self):
-        g = self.t._entwickler_gate()
-        g.most = 0
+    def test_only_from_this_computer(self):
+        from fastapi.testclient import TestClient
+        import panel
+        self.assertEqual(self.ask(TestClient(panel.app, client=("192.168.178.20", 50000))).status_code, 404)
+        self.assertEqual(self.ask(headers={"X-Forwarded-For": "203.0.113.5"}).status_code, 404)
+        self.assertEqual(self.got, [])
 
-        async def belegen():
-            return await g.enter(common.STAGE_LOW, fest=True)
-        asyncio.run(belegen())
+    def test_one_at_a_time(self):
+        self.llmapi._busy[self.llmapi.ENTWICKLER["id"]] = entwickeln.ENTWICKLER_PLAETZE
         with redirect_stdout(io.StringIO()) as out:
-            r = self.app.post("/v1/chat/completions", headers={"Authorization": "Bearer " + KEY},
-                              json={"messages": [{"role": "user", "content": "x"}]})
-        self.assertEqual(r.status_code, 503)
-        self.assertIn("llmtor: abgelehnt voll entwickler", out.getvalue())
+            r = self.ask()
+        self.assertEqual((r.status_code, r.json()["error"]["type"]), (503, "voll"))
+        self.assertIn("llmapi: abgelehnt voll", out.getvalue())
         self.assertEqual(self.got, [])
 
     def test_nothing_while_the_switch_is_off(self):
@@ -396,9 +387,7 @@ class Tor(unittest.TestCase):
             c = json.load(f)
         c["chat"]["entwickeln"] = False
         helpers.write_config(c)
-        r = self.app.post("/v1/chat/completions", headers={"Authorization": "Bearer " + KEY},
-                          json={"messages": [{"role": "user", "content": "x"}]})
-        self.assertEqual(r.status_code, 401)
+        self.assertEqual(self.ask().status_code, 404)
         self.assertEqual(self.got, [])
 
 
@@ -422,7 +411,6 @@ class Skripte(unittest.TestCase):
                       "install.sh's self-test runs as root: with local commits the sandbox's quick test ran instead")
         self.assertIn('/usr/bin/python3 -I "$ENTW" vorbereiten', s, "the installed entwickeln.py, never the candidate's")
         i = helpers.repo_file("install.sh")
-        self.assertIn('grep -q \'"lokal_kopf"\'', i, "speech-spark-bench imports panel modules: as the service user then")
         self.assertIn('if [ "${SPEECH_SPARK_NO_SELFTEST:-0}" = 1 ]; then', i)
 
     def test_spark_dev_has_no_privileges_and_only_the_tor(self):
@@ -522,8 +510,8 @@ class Seite(unittest.TestCase):
         self.assertEqual(sub, "lokale Änderungen: 2 · 1 im Klon noch nicht eingespielt · zuletzt Update mit lokalen Änderungen abgelehnt: tests")
         a = self.s.alerts(now=1000 + 60)
         self.assertEqual(len(a), 1)
-        self.assertEqual((a[0]["kind"], a[0]["level"], a[0]["go"]), ("entwickeln", "warn", "Zustand → Werkstatt → Entwickeln"))
-        self.assertIn("Weiter unter Zustand → Werkstatt → Entwickeln", a[0]["text"], "the hint points to the page (package 3)")
+        self.assertEqual((a[0]["kind"], a[0]["level"], a[0]["go"]), ("entwickeln", "warn", "Zustand → Entwickeln"))
+        self.assertIn("Weiter unter Zustand → Entwickeln", a[0]["text"], "the hint points to the page (package 3)")
         self.assertIn("test_live.A.b", a[0]["text"])
         self.assertNotIn("Commit-Text", json.dumps(a) + sub)
         self.assertEqual(self.s.alerts(now=1000 + self.s.HINWEIS_S + 1), [], "the hint goes after its days")
@@ -1067,7 +1055,7 @@ class GitHubSeite(unittest.TestCase):
         self.assertEqual((v["github"], v["gegeben"]), ("gegeben", 1))
         self.assertIn("an GitHub gegeben: 1", self.s.live_sub(v))
         a = [x for x in self.s.alerts(now=1060) if x["kind"] == "entwickeln_github"]
-        self.assertEqual((a[0]["level"], a[0]["go"]), ("info", "Zustand → Werkstatt → Entwickeln"))
+        self.assertEqual((a[0]["level"], a[0]["go"]), ("info", "Zustand → Entwickeln"))
         self.assertIn("Gib den Zweig opencode/x einem Claude-Thread zum Prüfen", a[0]["text"])
         self.assertEqual([x for x in self.s.alerts(now=1000 + self.s.HINWEIS_S + 1) if x["kind"] == "entwickeln_github"], [])
         for zustand, n in (("wartet", 0), ("schluessel", 1)):
@@ -1145,7 +1133,7 @@ class GitHubSkripte(unittest.TestCase):
 
 # ---------------------------------------------------------------- package 3: the page and its terminal
 class SeiteDrei(unittest.TestCase):
-    """Zustand → Werkstatt → Entwickeln (package 3): the local commits with their titles only on the admin page (never in
+    """Zustand → Entwickeln (package 3): the local commits with their titles only on the admin page (never in
     Live or a hint), every hint points to the page, the root side builds the terminal's unit from fixed values."""
 
     def test_commit_titles_are_parsed_as_data(self):
@@ -1185,13 +1173,12 @@ class SeiteDrei(unittest.TestCase):
 
     def test_every_hint_points_to_the_page(self):
         import entwickelnseite
-        self.assertEqual(entwickelnseite.WEG, "Zustand → Werkstatt → Entwickeln")
+        self.assertEqual(entwickelnseite.WEG, "Zustand → Entwickeln")
         with open(os.path.join(APP, "panel", "entwickelnseite.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertNotIn("Weiter mit sudo speech-spark", src, "hints name the page, not only the command line")
         html = open(os.path.join(APP, "panel", "static", "index.html"), encoding="utf-8").read()
         werk = html[html.index('<section id="werk">'):html.index("</section>", html.index('<section id="werk">'))]
-        self.assertIn('data-wt="dev">Entwickeln</button>', werk, "the part „Entwickeln“ is a tab of Zustand → Werkstatt")
         self.assertIn('id="dvbox"', werk)
         js = open(os.path.join(APP, "panel", "static", "js", "entwickeln.js"), encoding="utf-8").read()
         self.assertNotRegex(js, r"innerHTML|insertAdjacentHTML|outerHTML|document\.write", "titles and the terminal are data")
@@ -1444,7 +1431,7 @@ DEMO_GITHUB = {"an": True, "wartet": False, "letzter": {"zustand": "gegeben", "t
 
 
 class ImBrowser(unittest.TestCase):
-    """Zustand → Werkstatt → Entwickeln in a real browser at 320, 390 and 1280 px: the way opens the part, the tiles,
+    """Zustand → Entwickeln in a real browser at 320, 390 and 1280 px: the way opens the part, the tiles,
     the commits (their titles as text, never as HTML), the buttons with their lock, the Ablauf and the terminal tab;
     nothing is wider than the screen."""
 
@@ -1474,8 +1461,8 @@ class ImBrowser(unittest.TestCase):
                     await pg.request.post(base + "/api/login", data={"password": "secret-admin"})
                     await pg.goto(base + "/")
                     await pg.wait_for_function(PAGE_READY, timeout=30000)
-                    weg = await pg.evaluate("(()=>{const w='Zustand → Werkstatt → Entwickeln',r=wayParse(w,0);return r&&r.end===w.length?r.steps:0})()")
-                    await pg.evaluate("wayGo('Zustand → Werkstatt → Entwickeln')")
+                    weg = await pg.evaluate("(()=>{const w='Zustand → Entwickeln',r=wayParse(w,0);return r&&r.end===w.length?r.steps:0})()")
+                    await pg.evaluate("wayGo('Zustand → Entwickeln')")
                     await pg.wait_for_function("!document.getElementById('dvbox').hidden&&document.getElementById('werk').classList.contains('on')", timeout=10000)
                     await pg.wait_for_function("DV.d!==null", timeout=10000)   # the page's own first load is done
                     r = await pg.evaluate("""([d,g])=>{clearTimeout(DV.timer);DV.d=d;DV.gh=g;DV.sel='lokal';dvShow();
@@ -1483,7 +1470,7 @@ class ImBrowser(unittest.TestCase):
                         return {kacheln:det.querySelectorAll('.dvtile').length,commits:c,fett:det.querySelectorAll('.dvcommit b b').length,
                           knoepfe:[...det.querySelectorAll('.ld-acts button')].map(b=>[b.textContent,b.disabled,b.classList.contains('needcode2')||b.classList.contains('needcode')]),
                           schritte:det.querySelectorAll('.dvschritt').length,zeilen:[...$('dvlist').querySelectorAll('.ld-row b')].map(x=>x.textContent),
-                          breit:document.documentElement.scrollWidth-innerWidth,werk:getComputedStyle($('wkbox')).display}}""", [json.loads(demo), json.loads(gh)])
+                          breit:document.documentElement.scrollWidth-innerWidth,werk:!!$('wkbox')}}""", [json.loads(demo), json.loads(gh)])
                     await pg.evaluate("dvAnsicht('term')")
                     t = await pg.evaluate("""()=>({knopf:[...$('dvxterm').querySelectorAll('button')].map(b=>b.textContent),
                         leiste:!!document.querySelector('#dvtermbox>.dvleiste #dvfertig'),seite:document.querySelectorAll('.dvtcard,#dvtside').length,
@@ -1494,7 +1481,7 @@ class ImBrowser(unittest.TestCase):
             return out
         out = asyncio.run(go())
         for w, (weg, r, t) in out.items():
-            self.assertEqual(weg, 2, "both steps after Zustand match, to the end")
+            self.assertEqual(weg, 1, "the step after Zustand matches, to the end")
             self.assertEqual(r["kacheln"], 3, w)
             self.assertEqual(r["commits"], ["Kalender: Begrüßung angepasst", "Hilfe Wetter: <b>zwei</b> Tippfehler"], w)
             self.assertEqual(r["fett"], 0, "a title is text, never HTML")
@@ -1503,7 +1490,7 @@ class ImBrowser(unittest.TestCase):
             self.assertEqual(r["schritte"], 5)
             self.assertIn("opencode/begruessung", r["zeilen"])
             self.assertLessEqual(r["breit"], 0, f"nothing wider than {w} px")
-            self.assertEqual(r["werk"], "none", "only the chosen part of the Werkstatt shows")
+            self.assertFalse(r["werk"], "the Werkstatt box went with the model computer (V01.1.540)")
             self.assertEqual(t["knopf"], ["Terminal öffnen"])
             self.assertTrue(t["leiste"], "one bar is the terminal's head, „Fertig?“ in it (Dominik 2026-11-04)")
             self.assertEqual(t["seite"], 0, "no side column beside the terminal any more")
@@ -1591,7 +1578,7 @@ class TerminalKompakt(unittest.TestCase):
                 async def mit_code(route):
                     await route.continue_(headers={**route.request.headers, "x-speech-code": test.CODE})
                 await pg.route("**/api/admin/entwickeln/terminal", mit_code)
-                await pg.evaluate("wayGo('Zustand → Werkstatt → Entwickeln')")
+                await pg.evaluate("wayGo('Zustand → Entwickeln')")
                 await pg.wait_for_function("DV.d!==null&&!$('dvbox').hidden", timeout=10000)
                 await pg.evaluate("""clearTimeout(DV.timer);dvAnsicht('term');confirmShow(Math.floor(Date.now()/1000)+600)""")
                 await pg.evaluate("h=>showAlerts(h)", hinweise)
@@ -1668,7 +1655,7 @@ class TerminalKompakt(unittest.TestCase):
                 await pg.request.post(base + "/api/login", data={"password": "secret-admin"})
                 await pg.goto(base + "/")
                 await pg.wait_for_function(PAGE_READY, timeout=30000)
-                await pg.evaluate("wayGo('Zustand → Werkstatt → Entwickeln')")
+                await pg.evaluate("wayGo('Zustand → Entwickeln')")
                 await pg.wait_for_function("DV.d!==null&&!$('dvbox').hidden", timeout=10000)
                 await pg.evaluate("d=>{clearTimeout(DV.timer);DV.d=d;DV.sel='lokal';dvAnsicht('ueber')}", json.loads(demo))
                 vorher = await pg.evaluate("$('dvbox').classList.contains('ld-sel')")

@@ -491,25 +491,26 @@ _model = {}
 def _ask(system, user, most):
     """The one way of this module to the language model (Wartungspause, waits while somebody speaks, Verbrauch): the
     text of its answer, or None without a model. The answer is data: each caller checks it against fixed lists."""
-    from common import load_config
-    cc = load_config().get("chat", {})   # with the shipped defaults
-    if not cc.get("llm_url"):
+    import endpunkte
+    if not llm.eingerichtet():
         return None
-    url = cc["llm_url"].rstrip("/")
-    headers = llm.headers(cc)
+    url, headers = llm.url(), llm.headers()
+    base = llm.basis()
     vorrang.hold("Mail sortieren", model=True)   # Wartungspause of the language model: the sorting waits
     with httpx.Client(timeout=httpx.Timeout(90, connect=5)) as c:
-        x = llm.fremd(cc)   # a foreign model service answers (llm.fremd): its checked model, never the own one's list
-        model = x["modell"] if x else cc.get("llm_model") or _model.get(url)
+        model = endpunkte.modell("llm") or _model.get(base)
         if not model:
-            r = c.get(url + "/models", headers=headers, timeout=10)
+            r = c.get(base + "/models", headers=headers, timeout=10)
             r.raise_for_status()
-            model = _model[url] = r.json()["data"][0]["id"]
-        payload = {"model": model, "temperature": 0, "max_tokens": most,
-                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                   "chat_template_kwargs": {"enable_thinking": False}}
+            model = str(r.json()["data"][0]["id"])
+            if not endpunkte.MODELL.fullmatch(model):
+                raise ValueError("model name")
+            _model[base] = model
+        payload = llm.entschaerft({"model": model, "temperature": 0, "max_tokens": most,
+                                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                                   "chat_template_kwargs": {"enable_thinking": False}})
         vorrang.hold("Mail sortieren", model=True)   # a worker thread: waits while somebody speaks
-        r = c.post(llm.url(cc), json=payload, headers=headers)
+        r = c.post(url, json=payload, headers=headers)
         verbrauch.response("Postfach aufräumen", r, payload)
         r.raise_for_status()
         return r.json()["choices"][0]["message"].get("content") or ""
@@ -563,8 +564,8 @@ def suggest_folder(domain, folders):
 
 def classify_systemone(h, text):
     """Stage 4 with Einordnung mit Wahrscheinlichkeit (systemone.py, chat.systemone_tidy, profile systemone_on):
-    (category or "keep", percent) from the LLM-Tor's /v1/systemone; systemone.Unavailable when it cannot answer.
-    The mail is the state (data, fenced by the LLM-Tor); the categories are the fixed TIDY_OPTIONS."""
+    (category or "keep", percent) from System One; systemone.Unavailable when it cannot answer.
+    The mail is the state (data, fenced by systemone); the categories are the fixed TIDY_OPTIONS."""
     import systemone
     from common import load_config
     body = re.sub(r"<{3,}|>{3,}", " ", text or "")[:1500]

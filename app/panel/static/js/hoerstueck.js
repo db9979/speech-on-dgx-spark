@@ -38,12 +38,7 @@ const hsAva=(sp,R)=>`<span class="ld-ava" title="${esc(R&&R[sp]?t(R[sp][0],R[sp]
 // what the work on it waits for right now (hoerstueck._warten, fixed words of the server) and why a broken one broke
 const HS_WARTEN={gespraech:['wartet: jemand spricht (echte Sprache geht vor)','waits: somebody speaks (real speech goes first)'],
   wartung:['wartet: Wartung des Sprachmodells','waits: language model maintenance'],andere:['wartet: andere Hintergrundarbeit läuft','waits: other background work runs'],
-  sprachausgabe:['wartet: Sprachausgabe fehlt','waits: speech output missing'],stimmen:['wartet: VoiceDesign lädt (die Stimmen aus Beschreibung)','waits: VoiceDesign is loading (the voices from a description)']};
-// why it speaks with fixed voices instead of the descriptions from a line on (hoerstueck.ERSATZ, fixed words)
-const HS_ERSATZ={laedt:['VoiceDesign kam nicht rechtzeitig','VoiceDesign did not come in time'],
-  speicher:['VoiceDesign konnte nicht starten, zu wenig freier Speicher','VoiceDesign could not start, not enough free memory'],
-  fehlt:['VoiceDesign war gestoppt oder im Fehler','VoiceDesign was stopped or in error'],
-  aus:['VoiceDesign ist in der Sprachausgabe aus','VoiceDesign is off in the speech output']};
+  sprachausgabe:['wartet: Sprachausgabe fehlt','waits: speech output missing']};
 const HS_FEHLER={modell:['das Sprachmodell lieferte kein brauchbares Drehbuch','the language model gave no usable script'],
   ffmpeg:['Zusammensetzen ging nicht','putting it together failed'],mappe:['die Mappe ist weg','the collection is gone'],
   'kein text':['kein Text in der Mappe','no text in the collection'],'zu wenig':['zu wenig geprüfte Zeilen','too few checked lines']};
@@ -98,7 +93,6 @@ function hsCard(){const o=HS.one;if(!o||o.id!==HS.sel)return'';const R=o.rollen;
     (o.ton&&!o.telegram&&typeof TG_ON!=='undefined'&&TG_ON?`<p class="mut ld-note">${esc(t('„An Telegram“ geht, sobald Telegram verknüpft ist und Persönliches dort erlaubt ist: Ich → Telegram','"To Telegram" works once Telegram is linked and personal data is allowed there: Me → Telegram'))}</p>`:'')+
     (o.drehbuch.length?`<details class="hsscript"${HS.script?' open':''}><summary>${esc(t(`Drehbuch · ${o.drehbuch.length} Zeilen`,`Script · ${o.drehbuch.length} lines`)+(o.stand==='sprechen'?t(` · ${o.fertig_zeilen} gesprochen`,` · ${o.fertig_zeilen} spoken`):'')+(o.rund?t(` · rund ${o.rund.wert}/${o.rund.von}`,` · round ${o.rund.wert}/${o.rund.von}`):''))}</summary>`+
       (o.rund&&o.rund.fehlt&&o.rund.fehlt.length?`<p class="mut ld-note">${esc(t('Verfehlt: ','Missed: ')+o.rund.fehlt.map(k=>t(...(HS_RUND[k]||[k,k]))).join(', '))}</p>`:'')+
-      (HS_ERSATZ[o.ersatz]?`<p class="mut ld-note">${esc(t(`Feste Stimmen ab Zeile ${o.ersatz_ab}: `,`Fixed voices from line ${o.ersatz_ab}: `)+t(...HS_ERSATZ[o.ersatz]))}</p>`:'')+
       (roles?`<div class="hsroles">${roles}</div>`:'')+o.drehbuch.map((x,i)=>hsLine(x,R,i,o.drehbuch[i-1])).join('')+
       (weg.length?`<p class="mut ld-note">${esc(t('Verworfen: ','Dropped: ')+weg.join(', '))}</p>`:'')+
       (um.length?`<p class="mut ld-note">${esc(t('Umgestellt: ','Moved: ')+um.join(', '))}</p>`:'')+`</details>`:'')+`</div>`}
@@ -115,7 +109,6 @@ function hsPaint(box){const D=HS.data;if(!box)return;
     (D.sofort?`<button type="button" class="b" data-hsmake="sofort"${full||!D.sofort_frei?' disabled':''} title="${esc(t('Nur Admin: ohne ruhige Minuten und Tagesgrenze; echte Sprache geht trotzdem vor','Admin only: without quiet minutes and the day limit; real speech still goes first'))}">${ic('bolt')}${esc(t('Sofort erstellen','Make now'))}</button>`:'')+
     `<small>${esc(full?t(`Höchstens ${D.max} Hörstücke; lösch erst eins.`,`At most ${D.max} audio overviews; delete one first.`):limit?t('Für heute ist die Grenze erreicht.','The limit for today is reached.'):D.frei?t(`heute ${D.heute} · ohne Tageslimit`,`today ${D.heute} · no daily limit`):t(`heute ${D.heute} von ${D.grenze}`,`today ${D.heute} of ${D.grenze}`))}</small></div>`+
     `<p class="mut ld-note hsmsg" role="status"${HS.msg?'':' hidden'}>${esc(HS.msg)}</p>`+
-    (D.diskussion&&D.design===false?`<p class="mut ld-note">${esc(t('Hörstück als Diskussion: die Stimmen aus Beschreibung brauchen VoiceDesign, sonst spricht die Standardstimme. Einschalten unter Einstellungen → Sprachausgabe.','Audio overview as a discussion: voices from a description need VoiceDesign, else the standard voice speaks. Switch it on under Settings → Speech output.'))}</p>`:'')+
     (D.stuecke.length?`<div class="ld-grp"><span>${esc(t(`${D.stuecke.length} Hörstücke`,`${D.stuecke.length} audio overviews`))}</span></div>`+hsCard()+D.stuecke.filter(s=>s.id!==HS.sel).map(hsRow).join('')
       :`<div class="ld-empty mut">${esc(t('Noch kein Hörstück aus dieser Mappe.','No audio overview of this collection yet.'))}</div>`)}
 async function hsLoad(){const mid=HS.mid,seq=++HS.seq;const {r,d}=await apiTry(hsUrl(mid));if(seq!==HS.seq||mid!==HS.mid)return;
@@ -163,48 +156,15 @@ document.body.addEventListener('keydown',e=>{const r=e.target.closest&&e.target.
   if(r&&(e.key==='Enter'||e.key===' ')){e.preventDefault();r.click()}});
 
 // Admin (Funktionen → Eigene Dokumente → Mappen → Hörstück aus einer Mappe): the three voices fill the hidden list field
-// chat.hoerstueck_stimmen (saved with the other settings; „-“ = the standard voice, with VoiceDesign its description)
+// chat.hoerstueck_stimmen (saved with the other settings; „-“ = the standard voice; names of the Sprachausgabe endpoint)
 async function hsVoicesAdmin(){const box=$('hsvoices'),el=$('chat.hoerstueck_stimmen');if(!box||!el||document.body.classList.contains('mgr'))return;
   let vs=[];try{vs=((await (await api('/api/tts/voices')).json()).voices||[]).filter(x=>typeof x==='string'&&/^[A-Za-z0-9_\-]{1,40}$/.test(x))}catch{}
   const R={A:['Moderation','Host'],B:['Fachstimme','Expert'],C:['Nachfrage','Questions']};
   const paint=()=>{const cur=el.value.split(/[\s,;]+/).filter(Boolean);
     box.innerHTML=['A','B','C'].map((sp,i)=>{const v=cur[i]||'-',opts=['-',...vs];if(v!=='-'&&!opts.includes(v))opts.push(v);
       return `<label class="row">${esc(sp+' · '+t(...R[sp]))} <select data-hsvoice="${i}" aria-label="${esc(t('Stimme ','Voice ')+sp)}">${opts.map(x=>`<option value="${esc(x)}"${x===v?' selected':''}>${esc(x==='-'?t('Standardstimme','Standard voice'):x)}</option>`).join('')}</select></label>`}).join('')};
-  paint();hsKlangAdmin();box.onchange=e=>{const s=e.target.closest('[data-hsvoice]');if(!s)return;
+  paint();box.onchange=e=>{const s=e.target.closest('[data-hsvoice]');if(!s)return;
     const cur=el.value.split(/[\s,;]+/).filter(Boolean);while(cur.length<3)cur.push('-');cur[+s.dataset.hsvoice]=s.value||'-';
     el.value=cur.join(', ');el.dispatchEvent(new Event('input',{bubbles:true}))};
   el.addEventListener('change',paint)}
 window.hsVoicesAdmin=hsVoicesAdmin;
-
-// Admin (… → Hörstück aus einer Mappe → Hörstück als Diskussion): a fixed description per role (hoerstueck_stimmen.json,
-// labels only) fills the hidden list field chat.hoerstueck_klang; „▶ Probe“ plays a fixed sentence in it (VoiceDesign;
-// while it is off the hint names its way and the button stays off). Saved with the other settings.
-const HSK={el:null,url:'',lauf:0};
-async function hsKlangAdmin(){const box=$('hsklang'),el=$('chat.hoerstueck_klang');if(!box||!el||document.body.classList.contains('mgr'))return;
-  let D=null;try{const r=await api('/api/admin/hoerstueck/stimmen');if(r.ok)D=await r.json()}catch{}
-  if(!D||!D.rollen){box.textContent='';return}
-  const paint=()=>{const cur=el.value.split(/[\s,;]+/).filter(Boolean);
-    box.innerHTML=(D.design?'':`<p class="mut ld-note">${esc(t('VoiceDesign ist aus: Stimmen aus Beschreibung und „▶ Probe“ gehen erst mit Einstellungen → Sprachausgabe → „VoiceDesign zusätzlich bereitstellen“.','VoiceDesign is off: voices from a description and "▶ Sample" only work with Settings → Speech output → "Also provide VoiceDesign".'))}</p>`)+
-      ['A','B','C'].map((sp,i)=>{const v=+(cur[i]||0);return `<label class="row">${esc(sp+' · '+t(...D.namen[sp]))} <select data-hsklang="${i}" aria-label="${esc(t('Beschreibung ','Description ')+sp)}">${D.rollen[sp].map((x,j)=>`<option value="${j}"${j===v?' selected':''}>${esc(t(x[0],x[1]))}</option>`).join('')}</select>`+
-        ` <button type="button" class="b" data-hsprobe="${sp}"${D.design?'':' disabled'}>${esc(t('▶ Probe','▶ Sample'))}</button></label>`}).join('')};
-  paint();
-  box.onchange=e=>{const s=e.target.closest('[data-hsklang]');if(!s)return;const cur=el.value.split(/[\s,;]+/).filter(Boolean);
-    while(cur.length<3)cur.push('0');cur[+s.dataset.hsklang]=s.value||'0';el.value=cur.join(', ');el.dispatchEvent(new Event('input',{bubbles:true}))};
-  // „▶ Probe“: VoiceDesign loads on demand (hoerstueck.probe_route answers 503 with Retry-After while it loads); the
-  // page asks again and shows „VoiceDesign lädt … N s“ until it comes, at most D.warten_s (hoerstueck.LADEN_MAX_S)
-  box.onclick=async e=>{const b=e.target.closest('[data-hsprobe]');if(!b)return;const sp=b.dataset.hsprobe,s=box.querySelector(`[data-hsklang="${'ABC'.indexOf(sp)}"]`);
-    const say=x=>{let m=box.querySelector('.hsprobemsg');if(!m){m=document.createElement('p');m.className='mut ld-note hsprobemsg';m.setAttribute('role','status');box.append(m)}m.textContent=x};
-    const lauf=++HSK.lauf,t0=Date.now(),maxS=+D.warten_s||60;b.disabled=true;
-    try{for(;;){const r=await api(`/api/admin/hoerstueck/probe?rolle=${sp}&klang=${encodeURIComponent(s?s.value:'0')}&sprache=${L==='en'?'en':'de'}`);
-      if(lauf!==HSK.lauf)break;
-      if(r.ok){say('');if(HSK.el)HSK.el.pause();if(HSK.url)URL.revokeObjectURL(HSK.url);HSK.url=URL.createObjectURL(await r.blob());HSK.el=new Audio(HSK.url);
-        // after a long wait the browser may refuse to start sound by itself: then the player to tap
-        await HSK.el.play().catch(()=>{HSK.el.controls=true;say(t('Probe fertig, zum Anhören ▶ tippen:','Sample ready, tap ▶ to listen:'));box.querySelector('.hsprobemsg').append(HSK.el)});break}
-      const d=await r.json().catch(()=>({})),nochmal=+(r.headers.get('Retry-After')||0),sek=Math.round((Date.now()-t0)/1000);
-      if(r.status===503&&nochmal>0){
-        if(sek+nochmal>maxS){say(t(`VoiceDesign kam in ${Math.round(maxS/60)} Minuten nicht. Bitte später noch einmal.`,`VoiceDesign did not come within ${Math.round(maxS/60)} minutes. Please try again later.`));break}
-        say(t(`VoiceDesign lädt … ${sek} s (lädt bei Bedarf, beim ersten Mal einige Minuten; die Probe kommt von selbst)`,`VoiceDesign is loading … ${sek} s (loads on demand, the first time takes a few minutes; the sample comes by itself)`));
-        await new Promise(z=>setTimeout(z,Math.min(60,nochmal)*1000));if(lauf!==HSK.lauf)break;continue}
-      say(errSay(r.status,d.detail,''));break}}catch{say(t('Die Probe ging nicht; gleich noch einmal.','The sample did not work; try again in a moment.'))}
-    b.disabled=false};
-  el.addEventListener('change',paint)}

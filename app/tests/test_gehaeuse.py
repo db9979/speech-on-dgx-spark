@@ -19,11 +19,9 @@ helpers.start()
 import common  # noqa: E402
 import gehaeuse  # noqa: E402
 import llm  # noqa: E402
-import steuer  # noqa: E402
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T0 = time.mktime((2026, 10, 15, 14, 0, 0, 0, 0, -1))      # 14:00 local time
-LLM_START = gehaeuse._llm_start                            # the real one (Base patches it away)
 NIGHT = time.mktime((2026, 10, 15, 23, 30, 0, 0, 0, -1))
 
 
@@ -64,9 +62,10 @@ class Base(unittest.TestCase):
                             roh=b"", gleich=0.0)
         p = mock.patch.object(gehaeuse, "_hinweise", return_value=(0, 0))
         p.start()
-        q = mock.patch.object(gehaeuse, "_llm_start", return_value="")   # no language model start (the test says so)
-        q.start()
-        self.addCleanup(q.stop)
+        for name, v in (("_weg", 0), ("_pause", False)):   # no endpoint gone, no pause (the test says so)
+            q = mock.patch.object(gehaeuse, name, return_value=v)
+            q.start()
+            self.addCleanup(q.stop)
         self.addCleanup(p.stop)
 
     def on(self, **kw):
@@ -148,41 +147,33 @@ class Anzeige(Base):
         self.assertEqual(gehaeuse._st["seite"], "dienste", "a service down brings its page first")
         self.assertEqual(self.hw.leds[-1], gehaeuse.led_bytes(gehaeuse.led_farbe("rot", 30)))
 
-    def test_model_computer_gone_comes_first(self):
+    def test_an_endpoint_gone_or_a_pause_comes_first(self):
         c = self.on()
-        with mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "weg", return_value=True), \
-                mock.patch.object(steuer, "cached", return_value=None):
-            self.assertEqual(gehaeuse.seiten(c, T0)[0], "dgx")
-            self.assertEqual(gehaeuse.lage(T0), ("rot", "DGX weg"))
-        with mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "weg", return_value=False), \
-                mock.patch.object(steuer, "cached", return_value={"pause": {"on": True, "until": T0 + 600}}):
-            self.assertEqual(gehaeuse.lage(T0), ("gelb", "DGX in Pause"))
-            self.assertEqual(gehaeuse.zeilen("dgx", T0)[1], "noch 10 min")
-        self.assertNotIn("dgx", gehaeuse.seiten(c, T0), "only while it is gone or paused")
+        with mock.patch.object(gehaeuse, "_weg", return_value=2):
+            self.assertEqual(gehaeuse.seiten(c, T0)[0], "endpunkte")
+            self.assertEqual(gehaeuse.lage(T0), ("rot", "Endpunkt weg"))
+            self.assertEqual(gehaeuse.zeilen("endpunkte", T0)[:2], ["Endpunkt weg", "2 weg"])
+        import wartung
+        with mock.patch.object(gehaeuse, "_pause", return_value=True), \
+                mock.patch.object(wartung, "state", return_value={"on": True, "parts": ["llm"], "until": T0 + 600}), \
+                mock.patch.object(wartung, "left_min", return_value=10):
+            self.assertEqual(gehaeuse.lage(T0), ("gelb", "Pause"))
+            self.assertEqual(gehaeuse.seiten(c, T0)[0], "endpunkte")
+            self.assertEqual(gehaeuse.zeilen("endpunkte", T0)[1], "noch 10 min")
+        with mock.patch.object(gehaeuse, "_weg", return_value=1), mock.patch.object(gehaeuse, "_pause", return_value=True):
+            self.assertEqual(gehaeuse.lage(T0), ("rot", "Endpunkt weg"), "a gone endpoint goes before the pause")
+        self.assertNotIn("endpunkte", gehaeuse.seiten(c, T0), "only while one is gone or paused")
         self.assertNotIn("pi", gehaeuse.seiten(dict(c, gehaeuse_seiten_aus=["pi"]), T0))
 
-    def test_a_language_model_start_comes_first_with_its_step(self):
-        c = self.on()
-        with mock.patch.object(gehaeuse, "_llm_start", return_value="LLM wechselt (4/6)"), \
-                mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "weg", return_value=False), \
-                mock.patch.object(steuer, "cached", return_value={"pause": {"on": True, "until": T0 + 600}}):
-            self.assertEqual(gehaeuse.lage(T0), ("gelb", "LLM wechselt (4/6)"), "the step, not only the pause")
-            self.assertEqual(gehaeuse.seiten(c, T0)[0], "spark")
-            self.assertEqual(gehaeuse.zeilen("spark", T0)[-1], "LLM wechselt (4/6)")
-        with mock.patch.object(gehaeuse, "_llm_start", return_value="LLM wechselt (4/6)"), \
-                mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "weg", return_value=True), \
-                mock.patch.object(steuer, "cached", return_value=None):
-            self.assertEqual(gehaeuse.lage(T0), ("rot", "DGX weg"), "a computer that is gone goes before")
-
-    def test_the_start_line_has_only_the_step(self):
-        import modellseite
-        for live, want in (({"on": True, "start": {"n": 4, "von": 6, "vorgang": "neustart"}}, "LLM startet (4/6)"),
-                           ({"on": True, "start": {"n": 2, "von": 6, "vorgang": "wechsel"}}, "LLM wechselt (2/6)"),
-                           ({"on": True}, ""), ({"on": False}, "")):
-            with mock.patch.object(modellseite, "for_live", return_value=live):
-                self.assertEqual(LLM_START(), want)
-        with mock.patch.object(modellseite, "for_live", side_effect=OSError):
-            self.assertEqual(LLM_START(), "", "the display never breaks on it")
+    def test_an_endpoint_in_one_word(self):
+        import endpunkte
+        with mock.patch.object(endpunkte, "eingerichtet", return_value=False):
+            self.assertEqual(gehaeuse._ep("llm"), "-")
+        with mock.patch.object(endpunkte, "eingerichtet", return_value=True), mock.patch.object(endpunkte, "weg", return_value=True):
+            self.assertEqual(gehaeuse._ep("llm"), "weg")
+        with mock.patch.object(endpunkte, "eingerichtet", return_value=True), mock.patch.object(endpunkte, "weg", return_value=False):
+            self.assertEqual(gehaeuse._ep("tts"), "an")
+            self.assertEqual(gehaeuse.zeilen("spark", T0)[1:3], ["LLM an  Bild an", "Hoeren an  Sprechen an"])
 
     def test_no_profile_on_the_display(self):
         import profiles
@@ -238,7 +229,7 @@ class Seiten(Base):
             self.assertTrue(1 <= len(lines) <= 5, key)
             for line in lines:
                 self.assertLessEqual(len(line), 21, (key, line))
-        self.assertEqual(len(gehaeuse.SEITEN), 14)
+        self.assertEqual(len(gehaeuse.SEITEN), 13)
 
     def test_active_people_as_one_big_number(self):
         """Dominik 2026-10-17 "1b 2a 3a": page "Aktiv 10 min" with the people of the last 10 minutes as one big number,
@@ -263,21 +254,12 @@ class Seiten(Base):
             self.assertFalse(any(img.getpixel((x, y)) for x in range(70, 72) for y in range(14, 64)), n)
 
     def test_cpu_and_ram_as_two_big_numbers(self):
-        """Dominik 2026-10-17 "1a, Namen Pi und TARS": pages "Pi" and "TARS" with CPU left and RAM right in %, as two
-        big numbers; "TARS" only while the models run on another computer, "-" while it is gone."""
-        import rechnerblick
+        """Dominik 2026-10-17 "1a": page "Pi" with CPU left and RAM right in %, as two big numbers."""
         with mock.patch.object(gehaeuse, "_pi", return_value={"cpu": 12.4, "ram": 9.0, "temp": None, "platte": None, "luefter": None}):
             self.assertEqual(gehaeuse.zeilen("lastpi", T0), ["Pi", "12", "9"])
-        with mock.patch.dict(rechnerblick._letzt, {"modell": {"cpu": 64.2, "ram_total": 120.0, "ram_frei": 30.0}}), \
-                mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "weg", return_value=False):
-            self.assertEqual(gehaeuse.zeilen("lasttars", T0), ["TARS", "64", "75"])
-            self.assertIn("lasttars", gehaeuse.seiten(self.on(), T0))
-        with mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "weg", return_value=True):
-            self.assertEqual(gehaeuse.zeilen("lasttars", T0), ["TARS weg", "-", "-"])
-        with mock.patch.object(steuer, "remote", return_value=False):
-            self.assertNotIn("lasttars", gehaeuse.seiten(self.on(), T0), "one Spark: no second computer")
+        self.assertIn("lastpi", gehaeuse.seiten(self.on(), T0))
         for cpu, ram in (("7", "100"), ("100", "100"), ("?", "?")):
-            img = gehaeuse.bild(["TARS", cpu, ram], key="lasttars")
+            img = gehaeuse.bild(["Pi", cpu, ram], key="lastpi")
             links = [y for y in range(14, 50) if any(img.getpixel((x, y)) for x in range(62))]
             rechts = [y for y in range(14, 50) if any(img.getpixel((x, y)) for x in range(65, 128))]
             self.assertGreaterEqual(max(links) - min(links), 18, (cpu, "big: more than twice the small font"))
@@ -301,12 +283,13 @@ class Seiten(Base):
         del self.hw.files[gehaeuse.THROTTLED]
         self.assertEqual(gehaeuse.zeilen("strom", T0)[1], "Spannung ?")
 
-    def test_model_computer_in_detail_and_versions(self):
-        st = {"gpu": {"temp": 61.0}, "mem_avail_gib": 37.6, "version": "V01.0.001",
-              "modellwahl": {"llm": {"enabled": True, "modell": "RedHatAI/qwen38-27b-nvfp4"}}}
-        with mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "cached", return_value=st):
-            self.assertEqual(gehaeuse.zeilen("dgxdetail", T0), ["DGX Detail", "GPU 61 C", "Frei 38 GiB", "LLM qwen38-27b-nvfp4"])
-            self.assertEqual(gehaeuse.zeilen("version", T0)[2:], ["DGX V01.0.001", "abweichend"])
+    def test_models_and_version(self):
+        import endpunkte
+        with mock.patch.object(gehaeuse, "_llm", return_value="org/qwen3-30b-a3b-instruct-2507"), \
+                mock.patch.object(endpunkte, "eingerichtet", return_value=False):
+            self.assertEqual(gehaeuse.zeilen("modelle", T0), ["Modelle", "LLM qwen3-30b-a3b-ins", "Hoeren -", "Sprechen -"])
+        self.assertEqual(gehaeuse.zeilen("version", T0)[0], "Version")
+        self.assertEqual(len(gehaeuse.zeilen("version", T0)), 2)
 
     def test_burn_in(self):
         self.assertNotEqual(gehaeuse.versatz(T0), gehaeuse.versatz(T0 + gehaeuse.VERSATZ_S))
@@ -437,10 +420,10 @@ class Root(unittest.TestCase):
 
 class UpdateAnzeige(Base):
     """Dominik 2026-10-18 "1a 2a 3a 4a": a running update stops the rotation and shows its share as one big number with
-    a bar (TARS up to 30 %, then the Pi), also at night (dimmed) and with "nur bei Problemen"; the LEDs are blue."""
+    a bar, also at night (dimmed) and with "nur bei Problemen"; the LEDs are blue."""
 
     def gesamt(self, **kw):
-        u = {"run": True, "teil": "Pi", "pct": 72, "step": "Programmdateien installieren", "done": False, "ok": None}
+        u = {"run": True, "pct": 72, "step": "Programmdateien installieren", "done": False, "ok": None}
         u.update(kw)
         return mock.patch.object(gehaeuse, "_update", return_value=u)
 
@@ -453,7 +436,7 @@ class UpdateAnzeige(Base):
         self.assertEqual(self.hw.leds[-1], gehaeuse.led_bytes(gehaeuse.led_farbe("blau", 5)), "blue, dimmed at night")
         self.assertIn(bytes([0x00, 0x81, round(5 * 255 / 100)]), self.hw.i2c, "the display dimmed at night")
         with self.gesamt():
-            self.assertEqual(gehaeuse.update_zeilen(gehaeuse._update(T0)), ["Update Pi", "72%", "Programmdateien"])
+            self.assertEqual(gehaeuse.update_zeilen(gehaeuse._update(T0)), ["Update", "72%", "Programmdateien"])
         n = len(self.hw.i2c)
         with self.gesamt():
             self.tick(NIGHT + 1, c)
@@ -463,56 +446,41 @@ class UpdateAnzeige(Base):
         self.assertIn("gehaeuse: update anzeige aus", out)
         self.assertNotEqual(gehaeuse._st["seite"], "update", "back to the rotation")
 
-    def test_the_update_goes_before_a_model_switch_and_a_gone_dgx(self):
-        """A fixed order: an update restarts the models, so "LLM wechselt" and "DGX weg" come up while it runs; the
-        update page and the blue LEDs stay first (Update > DGX weg > LLM wechselt > Pause > Dienste > Hinweise)."""
+    def test_the_update_goes_before_a_gone_endpoint(self):
+        """A fixed order: the update page and the blue LEDs stay first (Update > Endpunkt weg > Pause > Dienste >
+        Hinweise)."""
         c = self.on()
-        with self.gesamt(teil="TARS", pct=12, step="TARS aktualisiert"), \
-                mock.patch.object(gehaeuse, "_llm_start", return_value="LLM wechselt (4/6)"), \
-                mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "weg", return_value=True):
+        with self.gesamt(pct=12, step="Neue Version geladen"), mock.patch.object(gehaeuse, "_weg", return_value=1):
             self.tick(T0, c)
         self.assertEqual(gehaeuse._st["seite"], "update")
         self.assertEqual(self.hw.leds[-1], gehaeuse.led_bytes(gehaeuse.led_farbe("blau", 30)))
 
     def test_the_picture_shows_the_share(self):
         def balken(pct):
-            img = gehaeuse.bild(["Update TARS", f"{pct}%", "TARS aktualisiert"], key="update")
+            img = gehaeuse.bild(["Update", f"{pct}%", "Neue Version geladen"], key="update")
             return sum(1 for x in range(gehaeuse.W) if img.getpixel((x, 45)))
         self.assertLess(balken(10), balken(50))
         self.assertLess(balken(50), balken(100))
-        self.assertEqual(gehaeuse.update_zeilen({"run": False, "teil": "Pi", "pct": 100, "step": "Fertig", "done": True, "ok": True})[0],
+        self.assertEqual(gehaeuse.update_zeilen({"run": False, "pct": 100, "step": "Fertig", "done": True, "ok": True})[0],
                          "Update fertig")
-        self.assertEqual(gehaeuse.update_zeilen({"run": False, "teil": "Pi", "pct": 40, "step": "x", "done": True, "ok": False})[1],
+        self.assertEqual(gehaeuse.update_zeilen({"run": False, "pct": 40, "step": "x", "done": True, "ok": False})[1],
                          "Fehler")
-        self.assertEqual(gehaeuse.update_zeilen({"run": True, "teil": "", "pct": 3, "step": "Prüfen", "done": False, "ok": None}),
+        self.assertEqual(gehaeuse.update_zeilen({"run": True, "pct": 3, "step": "Prüfen", "done": False, "ok": None}),
                          ["Update", "3%", "Pruefen"])
 
-    def test_one_bar_for_both_computers(self):
+    def test_one_bar(self):
         import update
-        p = {"percent": 5, "text": "Neue Version geladen", "started": 100, "updated": 100, "done": False, "ok": None}
+        p = {"percent": 72, "text": "Programmdateien installieren", "started": 100, "updated": 100, "done": False, "ok": None}
         with mock.patch.object(update, "update_running", return_value=True), \
-                mock.patch.object(update, "update_progress", side_effect=lambda: dict(p)), \
-                mock.patch.object(steuer, "remote", return_value=True):
-            with mock.patch.object(steuer, "cached", return_value={"update": True, "update_pct": 50}):
-                g = update.gesamt(T0)
-                self.assertEqual((g["teil"], g["pct"]), ("TARS", 15))
-            with mock.patch.object(steuer, "cached", return_value={"update": True, "update_pct": "viel"}):
-                self.assertEqual(update.gesamt(T0)["pct"], 0, "only a number 0-100 counts")
-            with mock.patch.object(steuer, "cached", return_value={"update": False}):
-                self.assertEqual((update.gesamt(T0)["teil"], update.gesamt(T0)["pct"]), ("Pi", 30), "TARS done")
-            p.update(percent=72, text="Programmdateien installieren")
-            with mock.patch.object(steuer, "cached", return_value={"update": False}):
-                self.assertEqual(update.gesamt(T0)["pct"], 30 + round(72 * 70 / 100))
-        with mock.patch.object(update, "update_running", return_value=True), \
-                mock.patch.object(update, "update_progress", return_value=dict(p)), \
-                mock.patch.object(steuer, "remote", return_value=False):
-            self.assertEqual((update.gesamt(T0)["teil"], update.gesamt(T0)["pct"]), ("", 72), "one Spark: its own share")
+                mock.patch.object(update, "update_progress", return_value=dict(p)):
+            self.assertEqual(update.gesamt(T0), {"run": True, "pct": 72, "step": "Programmdateien installieren",
+                                                 "done": False, "ok": None})
         p.update(done=True, ok=True, updated=T0 - 30)
         with mock.patch.object(update, "update_running", return_value=False), \
-                mock.patch.object(update, "update_progress", return_value=dict(p)), \
-                mock.patch.object(steuer, "remote", return_value=True), mock.patch.object(steuer, "cached", return_value={}):
+                mock.patch.object(update, "update_progress", return_value=dict(p)):
             self.assertTrue(update.gesamt(T0)["done"])
             self.assertIsNone(update.gesamt(T0 + update.NACH_S), "after a minute the rotation comes back")
+
 
 if __name__ == "__main__":
     unittest.main()

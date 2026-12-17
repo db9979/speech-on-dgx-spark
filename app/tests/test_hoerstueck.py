@@ -102,8 +102,8 @@ class Voice:
     def __init__(self, fail=None):
         self.calls, self.fail = [], fail
 
-    async def __call__(self, text, voice, klang, sprache="de", art=""):
-        self.calls.append((text, voice, klang))
+    async def __call__(self, text, voice, sprache="de", art=""):
+        self.calls.append((text, voice))
         self.sprache, self.art = sprache, art
         if self.fail:
             raise self.fail
@@ -120,7 +120,6 @@ class Base(unittest.TestCase):
         hoerstueck._live.update(at=0.0, data=None)
         hoerstueck._hold["tts"] = 0.0
         hoerstueck._tries.clear()
-        hoerstueck._stimmen.update(t=NOW * 2, design=False)   # never asks the speech output for its list
         hoerstueck._sofort.clear()
         self.addCleanup(hoerstueck._sofort.clear)
 
@@ -326,144 +325,12 @@ class Flow(Base):
         self.step(uid, voice=v, now=NOW + hoerstueck.HOLD_S + 1)
         self.assertEqual(c.get(f"/api/profile/hoerstueck/{hid}").json()["fertig_zeilen"], 1)
 
-    def test_voicedesign_loading_on_demand_waits_and_gets_its_voices(self):
-        """Code review 2026-11-11, point 3: VoiceDesign runs on demand, the first line gets "loading". The line waits
-        LADEN_S and comes again with its described voice; only after LADEN_MAX_S the standard voice stands in."""
-        c, uid = self.fresh("Hoerstuecklaedt")
-        mid, _, _ = self.mappe(uid)
-        hid = self.make(c, mid)
-        self.step(uid)
-        hoerstueck._stimmen.update(t=NOW * 2, design=True)
-        hoerstueck._laedt.clear()
-        self.addCleanup(hoerstueck._laedt.clear)
-        laedt = Voice(fail=RuntimeError("tts 503 loading"))
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            with mock.patch.object(hoerstueck, "ask_model", Model()), mock.patch.object(hoerstueck, "ton", laedt), \
-                    mock.patch.object(wissen, "quiet", lambda: True), \
-                    mock.patch.object(hoerstueck.profiles, "user_ids", lambda: [uid]):
-                run(hoerstueck.due_once(NOW))
-        self.assertEqual(len(laedt.calls), 1)                          # no second request with the standard voice
-        self.assertTrue(laedt.calls[0][2])
-        self.assertRegex(out.getvalue(), r"hoerstueck: stimmen laden \| zeile 1 \| naechster versuch in 30 s \| Profil \w+\n")
-        self.assertEqual(c.get(f"/api/profile/hoerstueck/{hid}").json()["fertig_zeilen"], 0)
-        self.assertTrue(hoerstueck._stimmen["design"])
-        v = Voice()
-        self.assertIsNone(self.step(uid, voice=v, now=NOW + 5))        # waits LADEN_S, not HOLD_S
-        self.assertEqual(v.calls, [])
-        self.step(uid, voice=laedt, now=NOW + hoerstueck.LADEN_S + 1)  # still loading: waits again
-        self.assertEqual(c.get(f"/api/profile/hoerstueck/{hid}").json()["fertig_zeilen"], 0)
-        self.step(uid, voice=v, now=NOW + 2 * hoerstueck.LADEN_S + 2)  # up: the described voice
-        self.assertEqual(c.get(f"/api/profile/hoerstueck/{hid}").json()["fertig_zeilen"], 1)
-        self.assertTrue(v.calls[0][2])
-        self.assertEqual(hoerstueck._laedt, {})
-        # it never comes up: after LADEN_MAX_S the fixed voices stand in, the Hörstück goes on and says why
-        spaet = NOW + 1000
-        nie = Voice(fail=RuntimeError("tts 503 loading"))
-        self.step(uid, voice=nie, now=spaet)
-        self.assertEqual(c.get(f"/api/profile/hoerstueck/{hid}").json()["fertig_zeilen"], 1)
-
-        class Erst(Voice):
-            async def __call__(self, text, voice, klang, sprache="de", art=""):
-                self.calls.append((text, voice, klang))
-                if klang:
-                    raise RuntimeError("tts 503 loading")
-                return pcm()
-
-        e = Erst()
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            with mock.patch.object(hoerstueck, "ask_model", Model()), mock.patch.object(hoerstueck, "ton", e), \
-                    mock.patch.object(wissen, "quiet", lambda: True), \
-                    mock.patch.object(hoerstueck.profiles, "user_ids", lambda: [uid]):
-                run(hoerstueck.due_once(spaet + hoerstueck.LADEN_MAX_S + 1))
-        self.assertEqual([bool(x[2]) for x in e.calls], [True, False])
-        got = c.get(f"/api/profile/hoerstueck/{hid}").json()
-        self.assertEqual((got["fertig_zeilen"], got["ersatz"], got["ersatz_ab"]), (2, "laedt", 2))
-        self.assertRegex(out.getvalue(), r"hoerstueck: stimmen fehlen \| feste stimme \| laedt \| zeile 2 \| Profil \w+\n")
-        # the switch stays on (before, the settings said "VoiceDesign ist aus" for 10 minutes, 2026-11-12) and the
-        # rest of this Hörstück keeps its fixed voices: never a change of voice in the middle
-        self.assertTrue(hoerstueck._stimmen["design"])
-        rest = Voice()
-        self.step(uid, voice=rest, now=spaet + hoerstueck.LADEN_MAX_S + 2)
-        self.assertEqual([x[2] for x in rest.calls], [""])
-        self.assertEqual(c.get(f"/api/profile/hoerstueck/{hid}").json()["ersatz_ab"], 2)   # the first word stays
-        self.assertLess(hoerstueck.LADEN_S, 60)        # each try comes well before the engine unloads (1 min at least)
-
-    def test_voicedesign_that_cannot_start_gives_fixed_voices_at_once_with_the_reason(self):
-        """Dominik 2026-11-12 „Hörspiele sind nur mit internen fertigen Stimmen“: VoiceDesign blocked for memory,
-        stopped or in error: the fixed voices at once (no wait), the reason in the script; a busy place waits like
-        loading; VoiceDesign switched off for a discussion is said too."""
-        hoerstueck._laedt.clear()
-        self.addCleanup(hoerstueck._laedt.clear)
-        self.addCleanup(hoerstueck._stimmen.update, ok=False)
-        for i, (fehler, grund) in enumerate((("tts 503 blocked", "speicher"), ("tts 503 error", "fehlt"),
-                                             ("tts 503 stopped", "fehlt"), ("tts 503", "fehlt"))):
-            hoerstueck._stimmen.update(t=NOW * 2, design=True, ok=True)
-            c, uid = self.fresh(f"Hoerstueckersatz{i}")
-            mid, _, _ = self.mappe(uid)
-            hid = self.make(c, mid)
-            self.step(uid)
-
-            class Kaputt(Voice):
-                async def __call__(self, text, voice, klang, sprache="de", art=""):
-                    self.calls.append((text, voice, klang))
-                    if klang:
-                        raise RuntimeError(fehler)
-                    return pcm()
-
-            k = Kaputt()
-            self.step(uid, voice=k)
-            self.assertEqual([bool(x[2]) for x in k.calls], [True, False], fehler)
-            got = c.get(f"/api/profile/hoerstueck/{hid}").json()
-            self.assertEqual((got["fertig_zeilen"], got["ersatz"], got["ersatz_ab"]), (1, grund, 1), fehler)
-            self.assertTrue(hoerstueck._stimmen["design"])
-        # busy: waits like loading, no fixed voice
-        c, uid = self.fresh("Hoerstueckbelegt")
-        mid, _, _ = self.mappe(uid)
-        hid = self.make(c, mid)
-        self.step(uid)
-        self.step(uid, voice=Voice(fail=RuntimeError("tts 503 busy")))
-        self.addCleanup(hoerstueck._hold.update, tts=0.0, laedt=False)
-        got = c.get(f"/api/profile/hoerstueck/{hid}").json()
-        self.assertEqual((got["fertig_zeilen"], got["ersatz"]), (0, ""))
-        self.assertTrue(hoerstueck._hold["laedt"])
-        # what it waits for, on the page, in the app and in Live: "stimmen" (VoiceDesign loads)
-        self.addCleanup(hoerstueck._now.clear)
-        hoerstueck._now.update(uid=uid, id=hid, was="zeile")
-        self.assertEqual(hoerstueck._warten({"stand": "sprechen", "id": hid}, NOW + 1), "stimmen")
-        self.assertTrue(hoerstueck.for_live(NOW + 1)["laedt_stimmen"])
-        hoerstueck._hold.update(laedt=False)
-        self.assertEqual(hoerstueck._warten({"stand": "sprechen", "id": hid}, NOW + 1), "sprachausgabe")
-
-    def test_a_discussion_speaks_with_the_descriptions_even_with_the_admins_voices(self):
-        """Dominik 2026-11-12: with VoiceDesign on, a discussion speaks with the roles' descriptions; the admin's
-        voices only stand in. The Hörstück of before keeps the admin's voice first."""
-        import hoerstueck_diskussion as hd
+    def test_every_role_speaks_with_a_name_of_the_endpoint_never_a_description(self):
+        """VoiceDesign is gone with the own speech output (V01.1.540): a discussion and a Hörstück both speak with the
+        admin's voices (names the Sprachausgabe endpoint offers) or the standard voice, never with a description."""
         helpers.set_config(hoerstueck_stimmen=["ryan", "-", "vivian"])
-        hoerstueck._stimmen.update(t=NOW * 2, design=True)
-        self.assertEqual(run(hoerstueck.stimme_von("A", "diskussion")), ("ryan", hd.klang_von("A", "diskussion")))
-        self.assertEqual(run(hoerstueck.stimme_von("B", "diskussion")), ("", hd.klang_von("B", "diskussion")))
-        self.assertEqual(run(hoerstueck.stimme_von("A")), ("ryan", ""))
-        hoerstueck._stimmen.update(t=NOW * 2, design=False)
-        self.assertEqual(run(hoerstueck.stimme_von("A", "diskussion")), ("ryan", ""))
-        self.assertEqual(run(hoerstueck.stimme_von("B", "diskussion")), ("", ""))
-
-    def test_the_switch_is_asked_again_soon_when_the_speech_output_did_not_answer(self):
-        """A failed ask keeps the last word (never "off" for STIMMEN_S) and comes again after STIMMEN_FEHL_S."""
-        import admin
-        self.addCleanup(hoerstueck._stimmen.update, t=NOW * 2, design=False, ok=False)
-        hoerstueck._stimmen.update(t=0.0, design=True, ok=True)
-        answers = [{"model_kind": None, "voices": [], "languages": []}, {"voicedesign": False, "voices": ["ryan"]}]
-        with mock.patch.object(admin, "tts_voices", mock.AsyncMock(side_effect=answers)) as tv:
-            self.assertTrue(run(hoerstueck._design()))           # no answer: the last word stands
-            self.assertFalse(hoerstueck._stimmen["ok"])
-            hoerstueck._stimmen["t"] -= hoerstueck.STIMMEN_FEHL_S + 1
-            self.assertFalse(run(hoerstueck._design()))          # a real answer: off
-            self.assertTrue(hoerstueck._stimmen["ok"])
-            self.assertFalse(run(hoerstueck._design()))          # remembered STIMMEN_S
-        self.assertEqual(tv.await_count, 2)
-        self.assertLess(hoerstueck.STIMMEN_FEHL_S, hoerstueck.STIMMEN_S)
+        self.assertEqual([hoerstueck.stimme_von(sp) for sp in "ABC"], ["ryan", "", "vivian"])
+        self.assertFalse(hasattr(hoerstueck, "_design") or hasattr(hoerstueck, "probe_route"))
 
     def test_voices_of_the_admin_and_the_standard(self):
         c, uid = self.fresh("Hoerstueckstimmen")
@@ -473,10 +340,9 @@ class Flow(Base):
         helpers.set_config(hoerstueck_stimmen=["ryan", "-", "vivian"])
         v = Voice()
         self.step(uid, voice=v)                                       # the opening: A
-        self.assertEqual(v.calls[-1][1:], ("ryan", ""))
-        hoerstueck._stimmen.update(t=NOW * 2, design=True)
-        self.assertEqual(run(hoerstueck.stimme_von("B")), ("", "Sachlicher Sprecher mit tiefer, ruhiger Stimme, deutlich und langsam"))
-        self.assertEqual(run(hoerstueck.stimme_von("C")), ("vivian", ""))
+        self.assertEqual(v.calls[-1][1], "ryan")
+        self.assertEqual(hoerstueck.stimme_von("B"), "")
+        self.assertEqual(hoerstueck.stimme_von("C"), "vivian")
         import admin
         from fastapi import HTTPException
         for bad in (["a b"], ["x", "y", "z", "w"], "ryan", [3]):
@@ -663,13 +529,13 @@ class Sofort(Base):
             return 0
 
         class Ton(Voice):
-            async def __call__(self, text, voice, klang, sprache="de", art=""):
+            async def __call__(self, text, voice, sprache="de", art=""):
                 order.append("ton")
                 if len(self.calls) == 2 and not getattr(self, "once", False):
                     self.once = True
-                    self.calls.append((text, voice, klang))
+                    self.calls.append((text, voice))
                     raise vorrang.Busy("Hörstück")                          # somebody speaks: the line goes
-                return await super().__call__(text, voice, klang, sprache, art)
+                return await super().__call__(text, voice, sprache, art)
         v = Ton()
         self.assertEqual(self.lauf(uid, hid, voice=v, quiet_q=q), "fertig")
         got = hoerstueck.eins(uid, hid)
@@ -1005,9 +871,10 @@ class Done(Base):
         self.assertEqual(c.post(f"/api/profile/mappen/{mid}/hoerstuecke", json={"laenge": 5, "sprache": "fr"}).status_code, 400)
         seen = []
         with transport(seen):
-            run(hoerstueck.ton("A line.", "", "", "en"))
-            run(hoerstueck.ton("Eine Zeile.", "", "", "de"))
-        self.assertEqual([json.loads(r.content)["language"] for r in seen], ["English", "German"])
+            run(hoerstueck.ton("There are 3 lines.", "", "en"))
+            run(hoerstueck.ton("Es sind 3 Zeilen.", "", "de"))
+        # the script's language prepares the text (numbers spoken in it); OpenAI's body has no language field
+        self.assertEqual([json.loads(r.content)["input"] for r in seen], ["There are three lines.", "Es sind drei Zeilen."])
 
     def test_telegram_only_to_the_own_linked_chat(self):
         import notaus
@@ -1075,33 +942,41 @@ class Speech(unittest.TestCase):
     def transport(self, seen, status=200, body=b"\x00\x01" * 10):
         return transport(seen, status, body)
 
-    def test_dungeon_ask_tts_is_a_thin_call_and_unchanged(self):
+    def test_dungeon_ask_tts_is_a_thin_call_with_a_named_voice(self):
         seen = []
         with self.transport(seen):
             out = run(dungeon.ask_tts("Hallo Held", "ryan"))
-            run(dungeon.ask_tts("Hallo", "", "tiefe Stimme"))
-            run(dungeon.ask_tts("Hallo", "", "", ref=("data:x", "Worte")))
+            run(dungeon.ask_tts("Hallo", "serena"))
         self.assertEqual(out, b"\x00\x01" * 10)
         bodies = [json.loads(r.content) for r in seen]
-        self.assertEqual(bodies[0], {"input": "Hallo Held", "response_format": "pcm", "voice": "ryan"})
-        self.assertEqual(bodies[1], {"input": "Hallo", "response_format": "pcm", "task_type": "VoiceDesign",
-                                     "instructions": "tiefe Stimme"})
-        self.assertEqual(bodies[2], {"input": "Hallo", "response_format": "pcm", "ref_audio": "data:x", "ref_text": "Worte"})
+        self.assertEqual(bodies[0], {"input": "Hallo Held.", "response_format": "pcm", "voice": "ryan"})
+        self.assertEqual(bodies[1], {"input": "Hallo.", "response_format": "pcm", "voice": "serena"})
+        for b in bodies:   # only the OpenAI fields, never the old engine's own
+            self.assertFalse({"task_type", "ref_audio", "ref_text", "x_vector_only_mode"} & set(b), b)
         import common
         self.assertNotIn(common.STAGE_HEADER.lower(), {k.lower() for k in seen[0].headers})   # foreground as before
         self.assertTrue(seen[0].url.path.endswith("/v1/audio/speech"))
         with mock.patch.object(tonteile, "sprich", mock.AsyncMock(return_value=b"x")) as sp:
-            run(dungeon.ask_tts("a", "b", "c", ref=None))
-        sp.assert_awaited_once_with("a", "b", "c", ref=None, frist=dungeon.DM_S * 2, grenze=dungeon.TON_BYTES)
+            run(dungeon.ask_tts("a", "b"))
+        sp.assert_awaited_once_with("a", "b", frist=dungeon.DM_S * 2, grenze=dungeon.TON_BYTES)
         self.assertFalse(hasattr(dungeon, "TTS_NICHT"))                   # one source: tonteile.NICHT
         with self.transport([], 503, b"TTS engine loading"):
             with self.assertRaisesRegex(RuntimeError, r"^tts 503 loading$"):
                 run(dungeon.ask_tts("x", "ryan"))
+        with self.transport(seen):
+            with self.assertRaisesRegex(RuntimeError, r"^tts leer$"):     # nothing left to speak: never sent
+                run(tonteile.sprich("   ", "ryan"))
 
-    def test_hoerstueck_speaks_as_hinten_unmarked_with_the_key(self):
+    def test_hoerstueck_speaks_as_hinten_only_at_this_devices_stand_in(self):
         import common
+        import endpunkte
         seen = []
         with self.transport(seen):
+            run(hoerstueck.ton("Eine Zeile.", "ryan", ""))
+        # an endpoint in the network never gets the stage or its key
+        self.assertFalse([k for k in seen[0].headers if k.lower().startswith("x-spark")])
+        seen.clear()
+        with self.transport(seen), mock.patch.object(endpunkte, "lokal", return_value=True):
             run(hoerstueck.ton("Eine Zeile.", "ryan", ""))
         h = seen[0].headers
         scope = {"headers": [(k.encode("latin-1"), v.encode("latin-1")) for k, v in h.items()], "client": ("127.0.0.1", 1)}

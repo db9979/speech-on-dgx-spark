@@ -19,14 +19,14 @@ module.exports = function (s) {
     'input[type=range]{width:100%}small{color:#9aa0ad;display:block;margin-top:4px}' +
     'button{margin-top:24px;width:100%;padding:14px;border:0;border-radius:10px;background:#3d6df2;' +
     'color:#fff;font-size:17px;font-weight:600}</style></head><body>' +
-    '<h1>Spark</h1><p>Sprach-Assistent auf dem DGX Spark.</p>' +
+    '<h1>Spark</h1><p>Sprach-Assistent im Heimnetz.</p>' +
     '<label for="setup">Einrichtungscode</label>' +
     '<input id="setup" type="text" autocapitalize="off" autocorrect="off" placeholder="http://…#pebble=…">' +
     '<small>Im Panel unter Ich → Pebble-Uhr „Pebble koppeln“ holen und hier einfügen. Dann trägt die App ' +
     'Adresse und Schlüssel selbst ein.</small>' +
     '<label for="server">Spark-Adresse</label>' +
-    '<input id="server" type="url" autocapitalize="off" autocorrect="off" value="' + esc(s.server || 'http://tars:31080') + '">' +
-    '<small>Zu Hause z.&nbsp;B. http://tars:31080 oder http://192.168.x.y:31080.</small>' +
+    '<input id="server" type="url" autocapitalize="off" autocorrect="off" value="' + esc(s.server || 'http://spark:31080') + '">' +
+    '<small>Zu Hause z.&nbsp;B. http://spark:31080 oder http://192.168.x.y:31080.</small>' +
     '<label for="out">Adresse unterwegs</label>' +
     '<input id="out" type="url" autocapitalize="off" autocorrect="off" placeholder="https://…" value="' + esc(s.server_out) + '">' +
     '<small>Nur https, z.&nbsp;B. dein Reverse Proxy oder die Adresse im VPN. Antwortet die Adresse von zu Hause nicht, ' +

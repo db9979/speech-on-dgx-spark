@@ -210,6 +210,3 @@ class InternalCallsCarryTheKey(unittest.TestCase):
                         bad.append(f"{os.path.basename(path)}:{i + 1}")
         self.assertEqual(bad, [])
 
-    def test_the_tts_engine_does_not_log_a_table_per_sentence(self):
-        engine = open(os.path.join(os.path.dirname(__file__), "..", "engine.sh"), encoding="utf-8").read()
-        self.assertIn("--disable-log-stats", engine.split("--omni", 1)[1])

@@ -862,7 +862,7 @@ async def check_follow(uid, p, now):
 
 # ---------------------------------------------------------------- 6: mail from chosen senders
 # "Wichtige Mails erkennen" (pro_mail_smart, chat.systemone_mail): a mail from a sender not on the list counts
-# when the LLM-Tor's /v1/systemone says yes to WICHTIG with at least systemone.WICHTIG_MIN, judged from sender and
+# when System One (logprobs of the language model endpoint) says yes to WICHTIG with at least systemone.WICHTIG_MIN, judged from sender and
 # subject only (never the text); at most SMART_PER_CHECK such questions per check, only while nobody speaks.
 # Erst einordnen, dann melden (Dominik 2026-10-26 „1-4“): before any card the panel's fixed rules decide (sort()):
 # a mail no longer in the inbox (a rule or „Mails aufräumen“ moved it) never becomes one; while „Mails aufräumen“

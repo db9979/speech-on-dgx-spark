@@ -23,7 +23,6 @@ import asyncio
 import base64
 import datetime
 import io
-import json
 import os
 import random
 import shutil
@@ -92,8 +91,6 @@ class Base(unittest.TestCase):
     def setUp(self):
         helpers.keep_chat(self, "dungeon", "dungeon_bilder", "bilder", "dungeon_tiefe")
         helpers.set_config(dungeon=True, dungeon_bilder=True, bilder=True)
-        self._image(True)
-        self.addCleanup(self._image, False)
         guard.reset()
         for k in [k for k in guard._rate if str(k[0]).startswith("dungeon")]:
             guard._rate.pop(k, None)
@@ -118,27 +115,16 @@ class Base(unittest.TestCase):
         async def no_wait(*a, **k):
             return 0
 
-        async def call(path, body=None, timeout=0):
-            self.calls.append(body)
-            d = {"png": base64.b64encode(PNG).decode(), "w": body["width"], "h": body["height"], "seconds": 1.0}
-            if self.nsfw[0] is not None:
-                d["nsfw"] = self.nsfw[0]
-            return 200, d
+        helpers.bild_fake(self, self.calls, self.nsfw)   # the Bild-Endpunkt and the check on this device
         self.spawned = []
 
         def run(coro, name=""):
             self.spawned.append(name)
             coro.close()
-        for target, new in (("vorrang.quiet", no_wait), ("bilder.call", call), ("dungeon_gesicht.spawn", run)):
+        for target, new in (("vorrang.quiet", no_wait), ("dungeon_gesicht.spawn", run)):
             p = mock.patch(target, new)
             p.start()
             self.addCleanup(p.stop)
-
-    def _image(self, on):
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        c.setdefault("image", {})["enabled"] = on
-        helpers.write_config(c)
 
     def new_round(self, **kw):
         b = {"titel": "Die Glocke", "welt": "fantasy", "ton": 12, "zug_s": 120, "stunden": 6, "held": dict(HERO)}

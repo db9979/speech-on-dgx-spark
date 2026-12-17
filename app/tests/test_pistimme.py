@@ -1,6 +1,5 @@
-"""Pi-Stimme (plan alzeo-mischbetrieb M4): with the models on another computer, the panel computer speaks by itself with
-the Piper voice Thorsten only when the admin switched chat.notbetrieb_tts on and the model computer's speech output is
-gone (Notbetrieb) or given away by its Speicher-Wache (Mischbetrieb). The voice package is pinned by its SHA-256 and
+"""Pi-Stimme (Ersatz): the panel computer speaks by itself with the Piper voice Thorsten only when the admin switched
+chat.notbetrieb_tts on and the speech output's endpoint is missing or gone. The voice package is pinned by its SHA-256 and
 unpacked only below its own folder; its files never become clips of another voice. No real model, no network."""
 import asyncio
 import io
@@ -21,9 +20,9 @@ from tests import helpers
 helpers.start()
 import ack  # noqa: E402
 import common  # noqa: E402
+import endpunkte  # noqa: E402
 import notbetrieb  # noqa: E402
 import pistimme  # noqa: E402
-import steuer  # noqa: E402
 import wartung  # noqa: E402
 
 KEY = {"Authorization": "Bearer sk-test"}
@@ -120,7 +119,8 @@ class Dienst(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir, True)
         self.stimme = FakeStimme(self.dir)
-        self.c = TestClient(pistimme.app_bauen(self.stimme))
+        self.app = pistimme.app_bauen(self.stimme)
+        self.c = TestClient(self.app, client=("127.0.0.1", 50000))   # only this machine may call
         p = mock.patch.object(pistimme, "da", return_value=True)
         p.start()
         self.addCleanup(p.stop)
@@ -130,8 +130,9 @@ class Dienst(unittest.TestCase):
             r = self.c.post("/v1/audio/speech", json=body, headers=headers)
         return r, out.getvalue()
 
-    def test_the_api_key_is_needed(self):
-        r, _ = self.post({"input": "Hallo."}, headers={})
+    def test_only_this_machine_may_call(self):
+        with redirect_stdout(io.StringIO()):
+            r = TestClient(self.app, client=("192.168.178.20", 50000)).post("/v1/audio/speech", json={"input": "Hallo."})
         self.assertEqual(r.status_code, 401)
         self.assertEqual(self.stimme.gesagt, [])
 
@@ -172,14 +173,14 @@ class Panel(unittest.TestCase):
         self.old = common.load_config()
         self.addCleanup(helpers.write_config, self.old)
         c = json.loads(json.dumps(self.old))
-        c["models"]["host"] = "192.168.178.171"
         c["chat"]["notbetrieb_tts"] = True
         helpers.write_config(c)
         self.cfg = c
-        for name, v in (("weg", True), ("stimme_frei", False)):
-            p = mock.patch.object(steuer, name, return_value=v)
-            p.start()
-            self.addCleanup(p.stop)
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, tts={"url": "http://192.168.178.171:8001/v1"}))
+        self.addCleanup(helpers.write_endpunkte)
+        p = mock.patch.object(endpunkte, "weg_url", return_value=True)   # the speech output's endpoint is gone
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_off_by_default(self):
         with open(os.path.join(os.path.dirname(common.__file__), "config.default.json")) as f:
@@ -188,30 +189,25 @@ class Panel(unittest.TestCase):
         helpers.write_config(self.cfg)
         self.assertFalse(notbetrieb.spricht())
         self.assertTrue(wartung.paused("tts"))
-        self.assertTrue(common.model_url("tts", "/x").startswith("https://192.168.178.171:"))
+        self.assertEqual(endpunkte.url("tts", "/audio/speech"), "http://192.168.178.171:8001/v1/audio/speech")
 
-    def test_in_notbetrieb_this_computer_speaks(self):
+    def test_with_the_endpoint_gone_this_computer_speaks(self):
         self.assertTrue(notbetrieb.spricht())
-        self.assertEqual(common.model_url("tts", "/v1/audio/speech"),
+        self.assertEqual(endpunkte.url("tts", "/audio/speech"),
                          f"http://127.0.0.1:{common.NOTTTS_PORT}/v1/audio/speech")
         self.assertFalse(wartung.paused("tts"))
-        self.assertTrue(wartung.paused("llm"), "the language model stays paused")
 
-    def test_while_the_guard_gave_the_voice_away(self):
-        with mock.patch.object(steuer, "weg", return_value=False), \
-                mock.patch.object(steuer, "stimme_frei", return_value=True):
-            self.assertTrue(notbetrieb.spricht())
-            self.assertFalse(wartung.paused("tts"))
-        with mock.patch.object(steuer, "weg", return_value=False):
-            self.assertFalse(notbetrieb.spricht(), "with the model computer speaking nothing changes")
-            self.assertTrue(common.model_url("tts", "/x").startswith("https://"))
+    def test_without_an_endpoint_this_computer_speaks_too(self):
+        helpers.write_endpunkte(dict(helpers.ENDPUNKTE, tts={"url": ""}))
+        self.assertTrue(notbetrieb.spricht())
 
-    def test_all_in_one_never(self):
-        helpers.write_config(dict(self.cfg, models=self.old["models"]))
-        self.assertFalse(notbetrieb.spricht())
+    def test_with_the_endpoint_answering_nothing_changes(self):
+        with mock.patch.object(endpunkte, "weg_url", return_value=False):
+            self.assertFalse(notbetrieb.spricht(), "with the endpoint speaking nothing changes")
+            self.assertEqual(endpunkte.url("tts", "/x"), "http://192.168.178.171:8001/v1/x")
 
     def test_its_sound_never_becomes_a_clip_of_another_voice(self):
-        url = common.model_url("tts", "/v1/audio/speech")
+        url = endpunkte.url("tts", "/audio/speech")
         with mock.patch.object(ack, "_record", side_effect=AssertionError("asked")):
             got = asyncio.run(ack.record_missing(url, KEY, {"voice": "vivian"}, "German", texts=["Moment."]))
         self.assertEqual(got, 0)

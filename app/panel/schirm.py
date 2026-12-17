@@ -5,7 +5,7 @@ as the unit speech-spark-schirm on the first console (tty1), starts at boot with
 control centre once a second. This module is its panel half:
 
     GET /api/schirm/zustand   what the screen shows: the Live picture as the wall monitor sees it (live.snapshot
-                              "monitor": kinds, places, times, never what was asked or answered), both computers
+                              "monitor": kinds, places, times, never what was asked or answered), this computer
                               (rechnerblick), the warnings (health.alerts), the day in numbers (admin.glance), whether
                               the screen is on now and where the picture sits (Schutz vor Einbrennen, gehaeuse.versatz).
                               Only from this machine itself (loopback, no forwarded sender) and only with the screen's
@@ -31,7 +31,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fastapi import APIRouter, HTTPException, Request  # noqa: E402
 
 import guard  # noqa: E402
-import modellgenau  # noqa: E402
 from steuerzentrale import HEADER, KEY, PFAD  # noqa: E402,F401  (one place for the key's file, header and path)
 
 UNIT = "speech-spark-schirm"
@@ -135,7 +134,7 @@ def zustand(now=None, c=None):
             "schrift": c.get("schirm_schrift", "auto") if c.get("schirm_schrift") in SCHRIFT else "auto",
             "zeiten": [zahl(c, "schirm_an"), zahl(c, "schirm_aus")], "live_an": live.on(),
             "live": live.snapshot("monitor", now), "rechner": rechnerblick.fuer_status(now),
-            "tag": _glance(now), "hinweise": _alerts(now), "genau": modellgenau.fuer_live(True)}
+            "tag": _glance(now), "hinweise": _alerts(now)}
 
 
 def for_live(c=None, now=None):

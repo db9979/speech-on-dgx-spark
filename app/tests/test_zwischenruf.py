@@ -104,20 +104,12 @@ class Words(unittest.TestCase):
 
 class Endpoint(unittest.TestCase):
     def setUp(self):
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        self.port = c["asr"]["port"]
-        c["asr"]["port"] = ASR_PORT
-        helpers.write_config(c)
+        helpers.endpunkt_an(self, "asr", f"http://127.0.0.1:{ASR_PORT}")
         self.client = profile("Zwischenrufer")
 
     def tearDown(self):
         helpers.set_config(barge_hold=False)
         ASR_TEXT[0] = "mhm"
-        with open(os.environ["SPEECH_SPARK_CONFIG"]) as f:
-            c = json.load(f)
-        c["asr"]["port"] = self.port
-        helpers.write_config(c)
 
     def heard(self, client, text, **data):
         ASR_TEXT[0] = text

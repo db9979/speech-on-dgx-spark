@@ -3,9 +3,9 @@
 Runs as the unit speech-spark-schirm on the first console (tty1) of the panel computer: no desktop, no browser, no
 sign-in, about 20 MB. Once a second it asks the panel on this machine (GET /api/schirm/zustand on 127.0.0.1, with the
 key in KEY that the panel made; panel/schirm.py) and draws one screen with everything: the day in numbers, the flow of
-the running requests through the stages on the computer each one runs on, both computers' load, the devices, the
-services and the internet behind the Wächter, what needs the admin, the models, the last events, security, maintenance
-and the last 20 minutes as curves. Only kinds, places, times and numbers: the panel never sends what was asked or
+the running requests through the stages, this computer's load, the devices, the services and the internet behind the
+Wächter, what needs the admin, the endpoints, the last events, security, maintenance and the last 20 minutes as
+curves. Only kinds, places, times and numbers: the panel never sends what was asked or
 answered.
 
 The size follows the screen: at the start and whenever the screen changes, the resolution of the console (fb0) picks
@@ -43,16 +43,15 @@ ERSATZ = {"▁": "_", "▂": "▄", "▃": "▄", "▅": "▄", "▆": "█", "�
           "⚠": "!", "…": "~", "↻": "@", "√": "v", "►": ">", "•": "*", "¦": "|", "═": "=", "║": "|", "╗": "+", "╚": "+",
           "╝": "+", "╔": "+", "▄": "_", "█": "#", "░": ".", "▌": "|", "─": "-", "│": "|", "┌": "+", "┐": "+", "└": "+",
           "┘": "+", "╭": "┌", "╮": "┐", "╰": "└", "╯": "┘", "→": ">", "↓": "v", "·": ".", "°": "o", "Ø": "O", "▲": "^"}
-STUFEN = (("asr", "Hören", "Spracherkennung", "modell"), ("weiche", "Weiche", "Absicht", "panel"),
-          ("llm", "Sprachmodell", "Antwort", "modell"), ("tool", "Werkzeuge", "Suchen · Schalten · Lesen", "panel"),
-          ("tts", "Sprechen", "Sprachausgabe", "modell"))
+STUFEN = (("asr", "Hören", "Spracherkennung", "panel"), ("weiche", "Weiche", "Absicht", "panel"),
+          ("llm", "Sprachmodell", "Antwort", "panel"), ("tool", "Werkzeuge", "Suchen · Schalten · Lesen", "panel"),
+          ("tts", "Sprechen", "Sprachausgabe", "panel"))
 SCHRITT = {"asr": "asr", "weiche": "weiche", "llm": "llm", "tool": "tool", "tts": "tts", "ack": "tts"}
 DIENST = {"ok": "g", "load": "y", "down": "r", "off": "d", "pause": "b"}
 STUFE = {"bad": "r", "warn": "y", "info": "m"}
-RECHNER = {"modell": "Modell-Rechner", "panel": "Panel-Rechner"}
-TEIL = {"asr": "Hören (ASR)", "tts": "Sprechen (TTS)", "llm": "Sprachmodell", "sehen": "Bildverständnis", "helfer": "Hilfsmodell", "bild": "Bilder", "musik": "Musik", "werkstatt": "Werkstatt",
-        "waerter": "Wärter", "turn": "TURN", "gehaeuse": "Gehäuse", "notasr": "Notbetrieb-ASR"}
-ZUSTAND = {"active": "läuft", "bereit": "bereit", "inactive": "aus", "activating": "startet", "deactivating": "stoppt", "failed": "Fehler"}
+RECHNER = {"panel": "Panel-Rechner"}
+TEIL = {"asr": "Hören (ASR)", "tts": "Sprechen (TTS)", "llm": "Sprachmodell", "turn": "TURN", "gehaeuse": "Gehäuse",
+        "notasr": "Notbetrieb-ASR", "nottts": "Notbetrieb-TTS"}
 
 
 # ---------------------------------------------------------------- the picture as a grid of (glyph, colour)
@@ -219,27 +218,19 @@ def spitze_text(karte):
 
 
 def bahn(R, x, w, top, bot, k, karte, live, feld=0):
-    """One computer's frame with its numbers; returns the rows where the stages may go. „feld“: the width of the
-    biggest service, the same in both frames, so „Platte“ starts at the same place (Spiegel-Karten 2026-10-20)."""
-    name = (karte or {}).get("name") or ("dieser Rechner" if k == "spark" else RECHNER.get(k, ""))
-    titel = f"{name} · {RECHNER[k]}" if k in RECHNER else f"{name} · Panel und Modelle"
-    weg_ = k == "modell" and karte and not karte.get("ok")
-    R.box(x, top, w, bot - top + 1, "r" if weg_ else "b", kurz(titel, w - 6), "r" if weg_ else "b", flaeche=False)   # the frame stays dark
+    """This computer's frame with its numbers (its card from rechnerblick, else Live's own numbers); returns the rows
+    where the stages may go. „feld“: the width of the biggest service, so „Platte“ starts at a fixed place."""
+    name = (karte or {}).get("name") or "dieser Rechner"
+    R.box(x, top, w, bot - top + 1, "b", kurz(f"{name} · {RECHNER['panel']}", w - 6), "b", flaeche=False)   # the frame stays dark
     i, n = x + 2, max(4, (w - 26) // 2)
-    if k == "spark":
+    if not karte:
         s = live.get("sys") or {}
-        R.segs(i, top + 1, [("CPU ", "m")] + balken(s.get("cpu"), n) + [(f" {zahl(s.get('cpu'))} %  ", "w"), ("GPU ", "m")]
-               + balken(s.get("gpu"), n) + [(f" {zahl(s.get('gpu'))} %", "w")], x + w - 1)
+        R.segs(i, top + 1, [("CPU ", "m")] + balken(s.get("cpu"), n) + [(f" {zahl(s.get('cpu'))} %", "w")], x + w - 1)
         R.segs(i, top + 2, [("frei ", "m"), (f"{zahl(s.get('free'), 1)} GiB  ", "w"), (f"{zahl(s.get('temp'))} °C", "w")], x + w - 1)
-        R.put(i, top + 3, kurz("Strom " + zahl(s.get("power")) + " W", w - 4), "m")
-        hist = (s.get("hist") or {}).get("gpu")
+        hist = (s.get("hist") or {}).get("cpu")
     else:
-        c = karte or {}
-        gpu = (c.get("gpu") or {}).get("util") if k == "modell" else None
-        teile = [("CPU ", "m")] + balken(c.get("cpu"), n) + [(f" {zahl(c.get('cpu'))} %  ", "w")]
-        # Spiegel-Karten (Dominik 2026-10-20): both frames have the same lines and places, a GPU the Pi lacks is „–“
-        teile += ([("GPU ", "m")] + balken(gpu, n) + [(f" {zahl(gpu)} %", "w")]) if k == "modell" else [("GPU ", "m"), ("– keine", "m")]
-        R.segs(i, top + 1, teile, x + w - 1)
+        c = karte
+        R.segs(i, top + 1, [("CPU ", "m")] + balken(c.get("cpu"), n) + [(f" {zahl(c.get('cpu'))} %", "w")], x + w - 1)
         tot, frei = c.get("ram_total"), c.get("ram_frei")
         pct = 100 * (tot - frei) / tot if isinstance(tot, (int, float)) and isinstance(frei, (int, float)) and tot else None
         nach = 0 if isinstance(tot, (int, float)) and tot >= 10 else 1
@@ -251,13 +242,10 @@ def bahn(R, x, w, top, bot, k, karte, live, feld=0):
         rest = " · ".join(p for p in (f"Platte {zahl(c.get('platte_pct'))} %", lu,
                                       f"Strom {strom.get('spannung')}" if strom else "",
                                       f"hing {hg['n']}-mal" if hg.get("n") else "") if p)
-        # „Wer rechnet gerade“ (rechnerblick.spitze): the biggest service first, in a field as wide in both frames
+        # „Wer rechnet gerade“ (rechnerblick.spitze): the biggest service first, in a field of a fixed width
         feld = min(max(feld, len(spitze_text(c))) + 2, w - 4)
-        if weg_:
-            R.put(i, top + 3, kurz("nicht erreichbar", w - 4), "r")
-        else:
-            R.segs(i, top + 3, [(kurz(spitze_text(c), feld - 2).ljust(feld), "y" if (c.get("spitze") or {}).get("name") else "m"), (rest, "m")], x + w - 1)
-        hist = (c.get("kurven") or {}).get("gpu" if k == "modell" else "cpu")
+        R.segs(i, top + 3, [(kurz(spitze_text(c), feld - 2).ljust(feld), "y" if (c.get("spitze") or {}).get("name") else "m"), (rest, "m")], x + w - 1)
+        hist = (c.get("kurven") or {}).get("cpu")
     R.put(i, top + 4, "20 min ", "m")
     R.put(i + 7, top + 4, linie(hist, w - 11, 0, 100), "g")
     R.hl(x + 1, x + w - 2, top + 5, "d", "┄")
@@ -294,10 +282,9 @@ def zuletzt_teile(live, zeit=True):
 
 
 def stufen_zeichnen(R, d, lanes, lauf, stufen):
-    """The five stages in the frame of the computer each runs on, the requests' ways between them."""
+    """The five stages in this computer's frame, the requests' ways between them."""
     live = d.get("live") or {}
     svc = live.get("svc") or {}
-    karten = rechner_karten(d)
     y0, y1 = lanes[0][3], lanes[0][4]
     hoch = 4 if y1 - y0 + 1 >= 5 * 4 + 4 else 3
     gap = max(1, (y1 - y0 + 1 - 5 * hoch) // 4)
@@ -357,11 +344,6 @@ def stufen_zeichnen(R, d, lanes, lauf, stufen):
             R.put(bx + bw - 13, y + 1, f"{s['wait']} warten", "y")
         if s.get("st"):
             R.put(bx + bw - 3, y + 1, "●", DIENST.get(s["st"], "m"))
-        if key == "llm" and karten.get("modell", {}).get("llm"):
-            sub = karten["modell"]["llm"]
-        g = d.get("genau") if key == "llm" and isinstance(d.get("genau"), dict) else {}
-        if g.get("laufen") or g.get("warten"):      # Modell-Rechner genau: the language model's requests and tokens
-            sub += f" · {zahl(g.get('laufen'))} laufen" + (f" · {zahl(g.get('tok_s'))} tok/s" if g.get("tok_s") else "")
         runden = max([sum(1 for st in r.get("steps") or [] if st.get("k") == "llm") for r in lauf] or [0])
         if key == "llm" and runden > 1:
             sub += f" · Runde {runden}"
@@ -512,7 +494,7 @@ def dienste(R, d, x, w, top, bot, lauf, pos, hoch):
 
 
 def rechts(R, d, x, w, top, bot):
-    live, karten = d.get("live") or {}, rechner_karten(d)
+    live = d.get("live") or {}
     hin = [h for h in d.get("hinweise") or [] if isinstance(h, dict)]
     y = top
     h = 2 + max(1, min(len(hin), 4))
@@ -523,12 +505,8 @@ def rechts(R, d, x, w, top, bot):
         R.put(x + 2, y + 1 + i, kurz(("⚠ " if a.get("level") != "info" else "· ") + str(a.get("text") or ""), w - 4), STUFE.get(a.get("level"), "y"))
     y += h + 1
     svc = live.get("svc") or {}
-    mod = [(m.get("id"), m.get("state")) for m in (karten.get("modell") or {}).get("dienste") or []]
-    zeilen = [(TEIL.get(k, k), ZUSTAND.get(s, s), "g" if s in ("active", "bereit") else "y" if s == "activating" else "r" if s == "failed" else "d")
-              for k, s in mod] \
-        or [(TEIL[k], (svc.get(k) or {}).get("word") or "–", DIENST.get((svc.get(k) or {}).get("st"), "d")) for k in ("asr", "llm", "tts")]
-    zeilen = zeilen[:6]
-    R.box(x, y, w, len(zeilen) + 2, "d", "Modelle und Dienste", "W")
+    zeilen = [(TEIL[k], (svc.get(k) or {}).get("word") or "–", DIENST.get((svc.get(k) or {}).get("st"), "d")) for k in ("asr", "llm", "tts")]
+    R.box(x, y, w, len(zeilen) + 2, "d", "Endpunkte", "W")
     for i, (k, s, col) in enumerate(zeilen):
         R.put(x + 2, y + 1 + i, kurz(str(k), w // 2 - 2), "w")
         R.put(x + w // 2, y + 1 + i, kurz(str(s), w - w // 2 - 2), col)
@@ -558,15 +536,14 @@ def rechts(R, d, x, w, top, bot):
 
 def kurven(R, d, top):
     karten, live, tag = rechner_karten(d), d.get("live") or {}, d.get("tag") or {}
-    if karten:
-        m, p = karten.get("modell") or {}, karten.get("panel") or {}
-        km, kp = m.get("kurven") or {}, p.get("kurven") or {}
-        reihen = [(f"{m.get('name') or 'Modell'} GPU", km.get("gpu"), "y", 0, 100, "%"), (f"{m.get('name') or 'Modell'} CPU", km.get("cpu"), "g", 0, 100, "%"),
-                  (f"{m.get('name') or 'Modell'} frei", km.get("frei"), "b", 0, m.get("ram_total"), "GiB"), (f"{p.get('name') or 'Panel'} CPU", kp.get("cpu"), "g", 0, 100, "%"),
-                  (f"{p.get('name') or 'Panel'} °C", kp.get("temp"), "o", 20, 90, "°C")]
+    if karten.get("panel"):
+        p = karten["panel"]
+        kp = p.get("kurven") or {}
+        reihen = [("CPU", kp.get("cpu"), "g", 0, 100, "%"), ("frei", kp.get("frei"), "b", 0, p.get("ram_total"), "GiB"),
+                  ("°C", kp.get("temp"), "o", 20, 90, "°C")]
     else:
         h = (live.get("sys") or {}).get("hist") or {}
-        reihen = [("GPU", h.get("gpu"), "y", 0, 100, "%"), ("CPU", h.get("cpu"), "g", 0, 100, "%"), ("frei", h.get("avail"), "b", 0, None, "GiB")]
+        reihen = [("CPU", h.get("cpu"), "g", 0, 100, "%"), ("frei", h.get("avail"), "b", 0, None, "GiB")]
     reihen.append(("Antworten je Stunde", tag.get("hours"), "c", 0, None, ""))
     R.hl(0, R.w - 1, top, "d", "━")
     R.put(0, top + 1, "LETZTE 20 MINUTEN", "m")
@@ -596,25 +573,14 @@ def bild(d, w, h, jetzt=None):
     L, Rw, S = max(22, w * 15 // 100), max(30, w * 22 // 100), max(30, w * 23 // 100)
     M = w - L - Rw - S - 4
     mx = L + 2
-    karten = rechner_karten(d)
-    if karten:
-        lw = M // 2
-        lanes = [("modell", mx, lw), ("panel", mx + lw, M - lw)]
-    else:
-        lanes = [("spark", mx, M)]
-    ln = []
-    feld = max([len(spitze_text(c)) for c in karten.values()] or [0])
-    for k, x, lw in lanes:
-        a, b = bahn(R, x, lw, main_top, main_bot, k, karten.get(k), live, feld)
-        ln.append((k, x, lw, a, b))
-    stufen = [(k, n, s, wo if karten else "spark") for k, n, s, wo in STUFEN]
+    karte = rechner_karten(d).get("panel")
+    a, b = bahn(R, mx, M, main_top, main_bot, "panel", karte, live, len(spitze_text(karte)) if karte else 0)
+    ln = [("panel", mx, M, a, b)]
     lauf = gezeigt(d)
-    pos, hoch = stufen_zeichnen(R, d, ln, lauf, stufen)
-    foot = ("geladen: " + " · ".join(TEIL.get(m.get("id"), m.get("id")) for m in (karten.get("modell") or {}).get("dienste") or [] if m.get("state") == "active")) if karten else ""
-    if karten:
-        R.put(ln[0][1] + 2, main_bot - 1, kurz(foot, ln[0][2] - 4), "m")
-        R.put(ln[1][1] + 2, main_bot - 1, kurz("läuft: " + " · ".join(TEIL.get(x.get("id"), x.get("id")) for x in (karten.get("panel") or {}).get("dienste") or []
-                                                                    if x.get("state") == "active"), ln[1][2] - 4), "m")
+    pos, hoch = stufen_zeichnen(R, d, ln, lauf, STUFEN)
+    if karte:
+        R.put(mx + 2, main_bot - 1, kurz("läuft: " + " · ".join(TEIL.get(x.get("id"), x.get("id")) for x in karte.get("dienste") or []
+                                                         if x.get("state") == "active"), M - 4), "m")
     geraete(R, d, 0, L - 1, main_top, main_bot, lauf, pos, hoch, L)
     dienste(R, d, mx + M + 1, S, main_top, main_bot, lauf, pos, hoch)
     rechts(R, d, w - Rw, Rw, main_top, main_bot)

@@ -1328,23 +1328,11 @@ def defaults(admin=None):
     return dict({k: v for k, (v, _) in SETTINGS.items()}, **own)
 
 
-# (uid, voice) -> whether the profile may speak with that voice (stimmdesign.stimme_ok: a designed voice only while the
-# function is allowed and it is a fixed one or the profile's own); a voice one of them refuses is never stored and,
-# stored earlier, counts as the standard voice
-VOICE_CHECK = []
-
-
-def voice_ok(uid, voice):
-    return all(ok(uid, voice) for ok in VOICE_CHECK)
-
-
 def voice_for(uid):
-    """The profile's own stored voice when it may (still) speak with it, else "" (the speech output's standard
-    voice). Every way that speaks for a profile without effective() takes the voice here, never from settings()
-    (code review 2026-11-11: speaker, Telegram and MCP read it unchecked, so a designed voice kept speaking after
-    the function was switched off or the voice was another profile's)."""
+    """The profile's own stored voice (a name of the Sprachausgabe endpoint), else "" (the speech output's standard
+    voice). Every way that speaks for a profile without effective() takes the voice here."""
     v = settings(uid).get("voice") if uid else ""
-    return str(v) if v and voice_ok(uid, v) else ""
+    return str(v) if v else ""
 
 
 def effective(uid, chat=None):
@@ -1353,10 +1341,7 @@ def effective(uid, chat=None):
     if chat is None:
         from common import load_config
         chat = load_config().get("chat", {})
-    out = dict(defaults(chat.get("defaults")), **(settings(uid) if uid else {}))
-    if out.get("voice") and not voice_ok(uid, out["voice"]):
-        out["voice"] = ""
-    return out
+    return dict(defaults(chat.get("defaults")), **(settings(uid) if uid else {}))
 
 
 def settings(uid):
@@ -1380,8 +1365,6 @@ def log_name(prof):
 
 def save_settings(uid, d):
     d = clean_settings(d)
-    if d.get("voice") and not voice_ok(uid, d["voice"]):
-        d.pop("voice")
     with _lock:
         merged = dict(settings(uid), **d)
         _write(_path(uid, "settings.json"), merged)

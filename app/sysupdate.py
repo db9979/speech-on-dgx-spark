@@ -1,32 +1,30 @@
 """System-Updates, the part on each computer (Dominik 2026-11-04 „1a 2a 3a 4a“, plan system-updates).
 
-The operating system of both computers (the Pi with the panel, tars with the models) is brought up to date only in a
-fixed way, and only on the admin's word. This file is the one place that knows how; it runs in three places:
+The operating system of this computer (the one with the panel) is brought up to date only in a fixed way, and only
+on the admin's word. This file is the one place that knows how; it runs in two places:
 
 - as the panel's service user inside the root unit speech-spark-systemupdate (`as_panel_user ../sysupdate.py …` in
   speech-spark.sh): it takes the panel's wish (wunsch_nehmen: one word of WUENSCHE, checked again, then gone), turns
   root's raw apt output into this computer's state file (stand), names the packages root holds back before the run
   (halten) and follows the run line by line (fortschritt, ende). Root itself only runs fixed commands and never parses
   a line: what reaches the state file is a package name and a version in a fixed character set, never other text.
-- in the panel (panel/systemupdates.py reads lesen() for this computer and writes wunsch()),
-- in the Wärter on tars (tarswart.py, commands `systemupdate` and `systemupdate_tun <wort>`), when the models run
-  on another computer.
+- in the panel (panel/systemupdates.py reads lesen() for this computer and writes wunsch()).
 
 What is installed, and from where (the rule the root unit follows, docs: Funktionen → System-Updates):
 - `apt-get upgrade --with-new-pkgs --no-remove`: only the sources the system already has, never a new one; packages
   only upgraded, a new one only as a dependency of an upgrade (a new kernel of the same series); nothing is ever
   removed (apt stops instead). Not full-upgrade, which may remove packages to solve a conflict: that stays a step by
   hand (the guide „Firmware von Hand“ under Zustand → System-Updates).
-- Only origins of the system's own family (ERLAUBT: Debian and Raspberry Pi on the Pi, Ubuntu and NVIDIA DGX on tars).
+- Only origins of the system's own family (ERLAUBT: Debian and Raspberry Pi on the Pi, Ubuntu on an Ubuntu computer).
   A package from any other source (Docker, a PPA …) is held back during the run and shown as „fremde Quelle“.
-- Firmware and drivers never (VON_HAND: the Pi's EEPROM, NVIDIA driver, CUDA and the kernel the driver is built for
-  on tars): held back, shown under „Firmware und Treiber“ with the guide for doing it by hand.
+- Firmware and drivers never (VON_HAND: the Pi's EEPROM; on Ubuntu a graphics driver, CUDA and the kernel such a
+  driver is built for): held back, shown under „Firmware und Treiber“ with the guide for doing it by hand.
 - non-interactive, old configuration files kept (--force-confold), needrestart quiet (it would restart speech).
 - never a restart: root writes the marker NEUSTART_MARKE when one is needed; only the admin's „Jetzt neu starten“ (fresh
   code) or „Heute Nacht“ writes the wish neustart, and root restarts only when the marker or /var/run/reboot-required
   is there.
 
-    STATE/system-updates-wunsch.json  {"was": WUENSCHE, "rolle": "panel"|"modelle", "t"}: the panel's (or the Wärter's) wish
+    STATE/system-updates-wunsch.json  {"was": WUENSCHE, "rolle": "panel", "t"}: the panel's wish
     STATE/system-updates-stand.json   {"pruefung": {...}, "lauf": {...}}: this computer's check and run (lesen)
 """
 import os
@@ -41,7 +39,7 @@ from common import STATE, load_config, read_json, write_json  # noqa: E402
 WUNSCH = os.path.join(STATE, "system-updates-wunsch.json")
 STAND = os.path.join(STATE, "system-updates-stand.json")
 WUENSCHE = ("pruefen", "einspielen", "neustart")
-ROLLEN = ("panel", "modelle")
+ROLLEN = ("panel",)
 UNIT = "speech-spark-systemupdate"
 WUNSCH_S = 600                  # a wish older than this is not taken
 MAX_PAKETE = 300                # packages kept per computer (the count stays exact)
@@ -55,21 +53,19 @@ INST = re.compile(r"^Inst (\S+) (?:\[([^\]]*)\] )?\((\S+) (.*)\)\s*$")
 SECTION = re.compile(r"^@@sysup ([a-z\-]{1,20})$")
 # the origins a computer of this family takes, by the start of apt's origin label (lower case) -> shown name
 HERKUNFT = (("debian", "Debian"), ("raspbian", "Raspberry Pi"), ("raspberry pi", "Raspberry Pi"),
-            ("ubuntu", "Ubuntu"), ("nvidia", "NVIDIA DGX"), ("dgx", "NVIDIA DGX"))
-ERLAUBT = {"debian": ("Debian", "Raspberry Pi"), "ubuntu": ("Ubuntu", "NVIDIA DGX")}
-# firmware and drivers: never in the run, only by hand (the Pi's EEPROM; on tars driver, CUDA and the kernel the
-# driver is built for)
+            ("ubuntu", "Ubuntu"))
+ERLAUBT = {"debian": ("Debian", "Raspberry Pi"), "ubuntu": ("Ubuntu",)}
+# firmware and drivers: never in the run, only by hand (the Pi's EEPROM; on Ubuntu a graphics driver, CUDA and the
+# kernel such a driver is built for)
 VON_HAND = {"debian": re.compile(r"rpi-eeprom"),
-            "ubuntu": re.compile(r"(nvidia|libnvidia|cuda|libcuda|linux-(image|headers|modules|nvidia|signatures)|dgx|nv-)")}
-TREIBER_PAKET = re.compile(r"(nvidia-driver|libnvidia-compute)-\d+")
+            "ubuntu": re.compile(r"(nvidia|libnvidia|cuda|libcuda|linux-(image|headers|modules|nvidia|signatures)|nv-)")}
 UPSTREAM = re.compile(r"(?:\d+:)?(\d+(?:\.\d+){1,3})")
-DGX_VERSION = re.compile(r'^DGX_(?:OTA|SWBUILD|OS)_?VERSION="?(\d+(?:\.\d+){1,3})"?\s*$', re.M)
 EEPROM = re.compile(r"^\s*(CURRENT|LATEST):.*\((\d{9,11})\)\s*$", re.M)
 FERTIG = re.compile(r"^Setting up (\S+?)(?::\S+)? \(")
 
 
 def familie(text=None):
-    """"debian" (Debian, Raspberry Pi OS) or "ubuntu" (Ubuntu, DGX OS) from /etc/os-release; "" for anything else."""
+    """"debian" (Debian, Raspberry Pi OS) or "ubuntu" (Ubuntu) from /etc/os-release; "" for anything else."""
     if text is None:
         try:
             with open("/etc/os-release") as f:
@@ -180,21 +176,6 @@ def _upstream(v):
     return m.group(1) if m else ""
 
 
-def treiber(smi, pakete):
-    """The NVIDIA driver now (nvidia-smi) and the one the sources offer (held back, by hand)."""
-    jetzt = str(smi or "").strip().splitlines()[0].strip() if str(smi or "").strip() else ""
-    jetzt = jetzt if re.fullmatch(r"\d{2,4}(\.\d{1,4}){1,2}", jetzt) else ""
-    neu = next((_upstream(p["neu"]) for p in pakete if TREIBER_PAKET.match(p["n"])), "")
-    return {"jetzt": jetzt, "neu": neu if neu and neu != jetzt else ""}
-
-
-def dgx(release, pakete):
-    m = DGX_VERSION.search(str(release or ""))
-    jetzt = m.group(1) if m else ""
-    neu = next((_upstream(p["neu"]) for p in pakete if p["n"] in ("dgx-release", "dgx-os-release")), "")
-    return {"jetzt": jetzt, "neu": neu if neu and neu != jetzt else ""}
-
-
 def _uptime():
     try:
         with open("/proc/uptime") as f:
@@ -221,9 +202,7 @@ def pruefung(roh, now=None, fam=None, osrel=None):
            "hand": sum(1 for p in alle if p["hand"]), "fremd": sum(1 for p in alle if p["fremd"] and not p["hand"]),
            "pakete": sorted(alle, key=lambda p: (not p["s"], p["hand"] or p["fremd"], p["n"]))[:MAX_PAKETE],
            "quellen": quellen(a.get("policy", ""), fam), "neustart": a.get("neustart", "").strip() == "ja",
-           "eeprom": eeprom(a.get("eeprom", "")) if fam == "debian" else {"jetzt": "", "neu": ""},
-           "treiber": treiber(a.get("nvidia", ""), alle) if fam == "ubuntu" else {"jetzt": "", "neu": ""},
-           "dgx": dgx(a.get("dgx", ""), alle) if fam == "ubuntu" else {"jetzt": "", "neu": ""}}
+           "eeprom": eeprom(a.get("eeprom", "")) if fam == "debian" else {"jetzt": "", "neu": ""}}
     if not fam:
         out["update"] = "fehler"
     return out
@@ -231,14 +210,8 @@ def pruefung(roh, now=None, fam=None, osrel=None):
 
 # ---------------------------------------------------------------- the state file of this computer
 def lesen():
-    """This computer's state as the panel and the Wärter show it."""
+    """This computer's state as the panel shows it."""
     return sauber(read_json(STAND, {}))
-
-
-def fremd(d):
-    """The other computer's state as its Wärter sent it (lesen() there), checked again here: data, never orders."""
-    d = d if isinstance(d, dict) else {}
-    return dict(sauber({"pruefung": d, "lauf": d.get("lauf")}), unit=d.get("unit") is True, opencode=d.get("opencode") is True)
 
 
 def sauber(d):
@@ -266,7 +239,7 @@ def sauber(d):
                         "q": x.get("q") if x.get("q") in dict(HERKUNFT).values() else "", "hand": x.get("hand") is True,
                         "fremd": x.get("fremd") is True} for x in pakete],
             "quellen": {"eigen": [x for x in q.get("eigen") or [] if x in dict(HERKUNFT).values()][:4], "fremd": zahl(q.get("fremd"))},
-            "eeprom": ver2(p.get("eeprom")), "treiber": ver2(p.get("treiber")), "dgx": ver2(p.get("dgx")),
+            "eeprom": ver2(p.get("eeprom")),
             "lauf": {"laeuft": lauf.get("laeuft") is True, "n": zahl(lauf.get("n")), "m": zahl(lauf.get("m")),
                      "jetzt": lauf.get("jetzt") if NAME.fullmatch(str(lauf.get("jetzt") or "-")) else "",
                      "seit": zahl(lauf.get("seit")), "ende": zahl(lauf.get("ende")),
@@ -327,7 +300,7 @@ def ende(rc, now=None):
 
 # ---------------------------------------------------------------- the wish
 def wunsch(was, rolle, now=None):
-    """The wish for this computer's root unit (the panel here, or the Wärter for the panel on the other computer)."""
+    """The wish for this computer's root unit."""
     if was not in WUENSCHE or rolle not in ROLLEN:
         raise ValueError("wunsch")
     write_json(WUNSCH, {"was": was, "rolle": rolle, "t": round(time.time() if now is None else now, 1)})   # rounded: up to 0.05 s ahead (wunsch_nehmen allows 2 s)
@@ -335,8 +308,7 @@ def wunsch(was, rolle, now=None):
 
 def wunsch_nehmen(now=None, cfg=None):
     """For the root unit (as the service user): the wish, checked again, then gone. One word of WUENSCHE, or None.
-    On the panel's computer the switch must still be on; the model computer only takes a wish its Wärter wrote after
-    the panel's signed command."""
+    The switch must still be on."""
     now = time.time() if now is None else now
     d = read_json(WUNSCH, None)
     try:
@@ -346,10 +318,9 @@ def wunsch_nehmen(now=None, cfg=None):
     if not isinstance(d, dict) or d.get("was") not in WUENSCHE or d.get("rolle") not in ROLLEN \
             or not isinstance(d.get("t"), (int, float)) or not -2 <= now - d["t"] <= WUNSCH_S:
         return None
-    if d["rolle"] == "panel":
-        c = (load_config() if cfg is None else cfg).get("chat", {})
-        if c.get("system_updates") is not True:
-            return None
+    c = (load_config() if cfg is None else cfg).get("chat", {})
+    if c.get("system_updates") is not True:
+        return None
     return d["was"]
 
 

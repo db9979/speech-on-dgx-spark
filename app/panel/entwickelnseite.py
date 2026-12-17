@@ -24,7 +24,7 @@ Weg A (package 2, switch Funktionen → Entwickeln auf dem Pi → An GitHub gebe
                           waits and the timer tries again). The panel never sees the key.
     GET  /api/admin/entwickeln/github  the branches handed over, GitHub's "Tests" for each (the public API through
                           update.green_runs, no key; at most every TESTS_S per branch), the fixed hint for Dominik.
-Package 3: the page Zustand → Werkstatt → Entwickeln (static/js/entwickeln.js: tiles, local commits with their
+Package 3: the page Zustand → Entwickeln (static/js/entwickeln.js: tiles, local commits with their
 titles, branches on GitHub, the buttons, the Ablauf) and its terminal as spark-dev (below, own sub-switch); the
 command line sudo speech-spark lokal einspielen|zurueck|verwerfen|status keeps working beside it.
 Logs: "entwickeln: …" with fixed words only.
@@ -57,7 +57,7 @@ MAX_BODY_GH = 512        # {"thema": …}: the topic is cut to 200 characters an
 TESTS_S = 300            # GitHub's tests of one branch asked at most this often (60 questions an hour for everything)
 TESTS_ZWEIGE = 3         # only the newest branches are asked about
 HINWEIS_S = 3 * 86400    # a refused update or install stays on top of the admin pages this long (or until the next ok)
-WEG = "Zustand → Werkstatt → Entwickeln"   # the page of package 3: every hint points there (a jump link); "go" in an alert is written out (test_sprunglinks reads it as a literal)
+WEG = "Zustand → Entwickeln"   # the page of package 3: every hint points there (a jump link); "go" in an alert is written out (test_sprunglinks reads it as a literal)
 ART_TEXT = {"einspielen": ("Lokal einspielen", "Install local changes"), "zurueck": ("Lokal zurück", "Local back"),
             "verwerfen": ("Lokal verwerfen", "Drop local changes"), "aufsetzen": ("Update mit lokalen Änderungen", "Update with local changes")}
 
@@ -131,7 +131,7 @@ def alerts(now=None, path=None, gh_path=None):
     now = time.time() if now is None else now
     if lz.get("ergebnis") not in (None, "ok", "leer") and now - lz.get("t", 0) <= HINWEIS_S:
         text = entwickeln.GRUENDE.get(lz["ergebnis"], entwickeln.GRUENDE["fehler"])[0]
-        out.append({"kind": "entwickeln", "level": "warn", "go": "Zustand → Werkstatt → Entwickeln",
+        out.append({"kind": "entwickeln", "level": "warn", "go": "Zustand → Entwickeln",
                     "text": f"{ART_TEXT[lz['art']][0]}: {text}" + (f" (rot: {', '.join(lz['rot'][:5])})" if lz.get("rot") else "")
                     + f". Weiter unter {WEG}."})
     if _github_an():
@@ -139,10 +139,10 @@ def alerts(now=None, path=None, gh_path=None):
         gl = g.get("letzter") or {}
         if gl.get("zustand") and gl["zustand"] != "wartet" and now - gl.get("t", 0) <= HINWEIS_S:
             if gl["zustand"] == "gegeben" and g["zweige"]:
-                out.append({"kind": "entwickeln_github", "level": "info", "go": "Zustand → Werkstatt → Entwickeln",
+                out.append({"kind": "entwickeln_github", "level": "info", "go": "Zustand → Entwickeln",
                             "text": entwickeln.hinweis(g["zweige"][0]["zweig"], _repo())[0]})
             elif gl["zustand"] != "gegeben":
-                out.append({"kind": "entwickeln_github", "level": "warn", "go": "Zustand → Werkstatt → Entwickeln",
+                out.append({"kind": "entwickeln_github", "level": "warn", "go": "Zustand → Entwickeln",
                             "text": "An GitHub geben: " + entwickeln.GH_GRUENDE[gl["zustand"]][0]
                             + f". Weiter unter {WEG}."})
     return out
@@ -167,7 +167,7 @@ async def admin_entwickeln(request: Request):
 
 
 def seite(cfg=None):
-    """What Zustand → Werkstatt → Entwickeln shows beside the copy: the running version, the internet (the Dienst-
+    """What Zustand → Entwickeln shows beside the copy: the running version, the internet (the Dienst-
     Wächter's probe, "unbekannt" without it), the sub-switches, OpenCode there or not, the terminal's numbers."""
     import common
     import dienstwacht
@@ -184,7 +184,7 @@ def seite(cfg=None):
     import codeauftrag
     return {"version": ver, "internet": netz, "github_an": _github_an(cfg), "terminal_an": _terminal_an(cfg),
             "auftrag_an": codeauftrag.an(cfg.get("chat", {})),
-            "opencode": os.access(entwickeln.OPENCODE, os.X_OK), "opencode_version": entwickeln.werkstatt.OPENCODE_VERSION,
+            "opencode": os.access(entwickeln.OPENCODE, os.X_OK), "opencode_version": entwickeln.OPENCODE_VERSION,
             "zweig": entwickeln.ZWEIG, "terminal": terminal_zahlen(), "leerlauf_min": LEERLAUF_S // 60}
 
 
@@ -299,7 +299,7 @@ async def admin_github(request: Request):
 
 
 # ---------------------------------------------------------------- package 3: the terminal in the browser
-# Zustand → Werkstatt → Entwickeln → Terminal (switch Funktionen → Entwickeln auf dem Pi → Terminal im Browser,
+# Zustand → Entwickeln → Terminal (switch Funktionen → Entwickeln auf dem Pi → Terminal im Browser,
 # chat.entwickeln_terminal, off): a shell as spark-dev, where `spark-opencode` starts OpenCode. Only an admin in the
 # browser with a second sign-in step; every session asks a fresh code or passkey (stufen.LIST) and gets a ticket that
 # opens the WebSocket once, within TICKET_S, in the same login. The panel starts root's fixed program

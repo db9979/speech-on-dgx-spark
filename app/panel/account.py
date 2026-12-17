@@ -52,7 +52,9 @@ import features  # noqa: E402
 import functools  # noqa: E402
 import gespraechsthema  # noqa: E402  (Gespräche nach Thema)
 import llm  # noqa: E402  (the name of a conversation, in the background)
-from common import beside, load_config, model_url  # noqa: E402
+import endpunkte  # noqa: E402
+import sprachweg  # noqa: E402
+from common import beside, load_config  # noqa: E402
 from core import (  # noqa: E402
     json_body,
     spawn,
@@ -73,7 +75,6 @@ from core import (  # noqa: E402
     browser_profile,
     secret_profile,
     secret_profile_fresh,
-    api_headers,
     auth,
     main_auth,
     admin_login,
@@ -93,7 +94,6 @@ from core import (  # noqa: E402
     security,
     speaker_on)
 from chat import user_zone  # noqa: E402
-from admin import tts_voices  # noqa: E402
 
 # Gespräche nach Thema: the archive of older conversations exists only while the function is on for the profile
 profiles.ARCHIVE_ON.append(functools.partial(features.allowed, gespraechsthema.KEY))
@@ -111,7 +111,7 @@ WHO = {"documents": "documents", "reminders": "reminders", "speaker_id": "speake
        "remarkable": "remarkable", "remarkable_send": "rmsend", "remarkable_fresh": "rmfresh", "remarkable_plus": "rmguide", "remarkable_paper": "rmpapier", "remarkable_tasks": "rmaufgaben", "my_status": "mystatus", "usage_count": "verbrauch", "person_priority": "vorrang",
        "ha_live": "halive", "ha_loud": "haloud", "ha_events": "haevent", "ha_voice_rules": "havoice", "ha_camera": "hacam",
        "systemone_mail": "mailwichtig", "report": "melden", "doc_make": "erstellen", "pdf_forms": "formular", "bilder": "bilder", "bilder_aendern": "bildaendern", "musik": "musik", "musik_bearbeiten": "musikbearbeiten", "dungeon": "dungeon", "storage": "speicher", "nas": "nas", "nasquelle": "nasquelle", "nas_drop": "nasablage", "nas_status": "naszustand", "nas_shared": "nashaushalt",
-       "chats": "chats", "chats_groups": "chatgroups", "chats_polls": "umfrage", "calendar_find": "terminfinden", "chats_media": "chatmedia", "chats_invite": "chatinvite", "chats_private": "chatprivate", "chats_verbund": "verbund", "verbund_media": "verbundmedia", "verbund_groups": "verbundgruppen", "stimmdesign": "stimmdesign",
+       "chats": "chats", "chats_groups": "chatgroups", "chats_polls": "umfrage", "calendar_find": "terminfinden", "chats_media": "chatmedia", "chats_invite": "chatinvite", "chats_private": "chatprivate", "chats_verbund": "verbund", "verbund_media": "verbundmedia", "verbund_groups": "verbundgruppen",
        "chats_calls": "anrufe", "calls_turn": "anrufeturn", "telefon": "telefon", "saetze": "tippssaetze", "collections": "mappen",
        "hoerstueck": "hoerstueck", "convo_topics": "gespraechsthema"}
 
@@ -2040,11 +2040,9 @@ async def assistant_say(request: Request):
     cfg = load_config()
     who = profiles.current(request)
     pset = profiles.effective(who and who["id"], cfg.get("chat", {}))
-    req = {"input": text, "stream": True, "response_format": "pcm"}
-    if who and pset.get("voice"):
-        req["voice"] = pset["voice"]
-    if pset.get("speed", 1.0) != 1.0:
-        req["speed"] = pset["speed"]
+    req = sprachweg.tts_body(text, voice=pset.get("voice", "") if who else "", speed=pset.get("speed", 1.0), stream=True)
+    if not req["input"]:
+        raise HTTPException(400, "nothing to speak")
 
     device = echo.device_of(request)
 
@@ -2063,14 +2061,10 @@ async def _say(cfg, req, text, who, device):
     mine, until = None, 0.0   # another device of the house does not take this for a question (echo.py)
     pcm = 0                   # bytes spoken (Verbrauchszähler)
     async with httpx.AsyncClient(timeout=httpx.Timeout(120, connect=5)) as c:
-        async with c.stream("POST", model_url("tts", "/v1/audio/speech", cfg),
-                            json=req, headers=api_headers()) as r:
-            async for line in r.aiter_lines():
-                if line.startswith("data:") and "speech.audio.delta" in line:
-                    try:
-                        audio = json.loads(line[5:])['audio']
-                    except (ValueError, KeyError, TypeError):
-                        continue
+        async with c.stream("POST", sprachweg.tts_url(), json=req, headers=sprachweg.tts_kopf()) as r:
+            async for ev in sprachweg.events(r):   # Server-Sent Events or raw PCM alike
+                if ev.get("type") == "speech.audio.delta":
+                    audio = ev.get("audio")
                     if not isinstance(audio, str):
                         continue
                     if mine is None:
@@ -2115,8 +2109,7 @@ ALLOW = {"tool_think": "toolthink", "route": "routing", "direct_read": "direct",
          "chats": "chats", "chatall": "messages_all", "chatann": "messages_announce", "verbund": "verbund",
          "rate": "bewerten", "rateback": "bewertenzurueck", "beratnote": "beraterhinweis", "beratask": "beraterchat",
          "beratme": "beratermich", "klaeren": "klaeren", "klaeren_merken": "klaerenmerken",
-         "tagebuch": "tagebuch", "warum": "beraterwarum", "unklaranon": "weicheunklar", "quellesagen": "quellesagen",
-         "stimmdesign": "stimmdesign"}
+         "tagebuch": "tagebuch", "warum": "beraterwarum", "unklaranon": "weicheunklar", "quellesagen": "quellesagen"}
 
 
 def _allow(prof, chat):
@@ -2149,13 +2142,9 @@ async def profile_save_settings(request: Request, prof=Depends(browser_profile))
 
 @router.get("/api/assistant/voices", dependencies=[Depends(assistant)])
 async def assistant_voices(prof=Depends(own_profile)):
-    """Voice names to choose from in the conversation settings (profiles only; guests get the default); with Eigene
-    Stimmen gestalten also the ready fixed voices and the profile's own ones, "namen" their names (iPhone picker)."""
-    v = await tts_voices()
-    import stimmdesign
-    extra = stimmdesign.waehlbar(prof["id"])
-    return {"voices": [x for x in v.get("voices", []) if isinstance(x, str)] + [i for i, _ in extra],
-            "namen": dict(extra)}
+    """Voice names to choose from in the conversation settings (profiles only; guests get the default): the names the
+    Sprachausgabe endpoint offers (Einstellungen → Endpunkte); "namen" stays for the iPhone picker (no other names)."""
+    return {"voices": endpunkte.stimmen(), "namen": {}}
 
 
 # Push notifications for reminders, per device of the profile (see push.py).

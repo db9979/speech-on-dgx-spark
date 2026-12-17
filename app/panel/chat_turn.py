@@ -527,12 +527,11 @@ async def _wer(z):
     if z.stranger and z.sound_of:
         z.own = profiles.settings(z.sound_of["id"])
         z.pset.update({k: z.own[k] for k in ("voice", "speed", "length")
-                     if k in z.own and (k != "voice" or profiles.voice_ok(z.sound_of["id"], z.own[k]))})
+                     if k in z.own})
     # guests change nothing: they get the admin's defaults (the admin's own browser may try speed and length)
     for k in (("voice", "speed", "length") if z.who else ("speed", "length") if admin_cookie_ok(z.request) else ()) \
             if z.own_browser else ():
-        # a voice the profile may not speak with (profiles.voice_ok: a designed one) is not taken from the request
-        if k in z.body and profiles.SETTINGS[k][1](z.body[k]) and (k != "voice" or profiles.voice_ok(z.who["id"], z.body[k])):
+        if k in z.body and profiles.SETTINGS[k][1](z.body[k]):
             z.pset[k] = z.body[k]
     z.length = chat.LENGTH_HINT.get(z.pset["length"])
     if z.length:

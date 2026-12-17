@@ -211,12 +211,21 @@ class StageHeader(unittest.TestCase):
         self.assertEqual(common.stage_of(request({"x-spark-stufe": "0"}, host="192.168.1.9")), 1)
         self.assertEqual(common.stage_of(request({"x-spark-stufe": "2", "x-spark-vorrang": "0" * 64})), 1)
 
-    def test_both_services_use_the_gate(self):
-        for fn in ("tts_proxy.py", "asr_proxy.py"):
-            with open(os.path.join(helpers.APP, fn)) as f:
-                src = f.read()
-            self.assertIn("stage_of(request)", src, fn)
-            self.assertIn(".leave(ticket)", src, fn)
+    def test_the_stand_in_recognition_uses_the_gate(self):
+        with open(os.path.join(helpers.APP, "asr_proxy.py")) as f:
+            src = f.read()
+        self.assertIn("stage_of(request)", src)
+        self.assertIn(".leave(ticket)", src)
+
+    def test_the_stage_never_goes_to_an_endpoint_in_the_network(self):
+        import endpunkte
+        from unittest import mock
+        with mock.patch.object(endpunkte, "lokal", return_value=False):
+            for art in ("asr", "tts"):
+                h = endpunkte.kopf(art, "vorrang")
+                self.assertFalse([k for k in h if k.lower().startswith("x-spark")], art)
+        with mock.patch.object(endpunkte, "lokal", return_value=True):
+            self.assertEqual(endpunkte.kopf("asr", "vorrang")["x-spark-vorrang"], self.key)
 
     def test_panel_sends_nothing_for_normal(self):
         self.assertEqual(stufe.headers(""), {})
@@ -296,6 +305,15 @@ class Admin(unittest.TestCase):
         ADMIN.put(f"/api/admin/vorrang/{uid}", json={"level": "vorrang"})
         helpers.TTS_SEEN.clear()
         c.post("/api/chat", json={"messages": [{"role": "user", "content": "Hallo"}]})
+        self.assertTrue(helpers.TTS_SEEN)
+        self.assertNotIn("x-spark-stufe", helpers.TTS_SEEN[-1])        # an endpoint in the network: never the stage
+        self.assertNotIn("x-spark-vorrang", helpers.TTS_SEEN[-1])
+        import endpunkte
+        from unittest import mock
+        helpers.TTS_SEEN.clear()
+        with mock.patch.object(endpunkte, "lokal", lambda art: art == "tts"), \
+                mock.patch.object(common, "NOTTTS_PORT", helpers.TTS_PORT):   # this device's stand-in speaks
+            c.post("/api/chat", json={"messages": [{"role": "user", "content": "Hallo"}]})
         self.assertEqual(helpers.TTS_SEEN[-1].get("x-spark-stufe"), "2")
         self.assertEqual(helpers.TTS_SEEN[-1].get("x-spark-vorrang"), common.stage_key())
         helpers.set_config(person_priority=False)                        # switch off: as before

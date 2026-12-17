@@ -131,7 +131,7 @@ class ModellDienste(unittest.TestCase):
             bare = [z.strip() for z in text.split("\n") if re.match(r"\s*asyncio\.create_task\(", z)]
             self.assertEqual(bare, [], f"{name}: a background loop without reference and catch; use common.dauerlauf")
             seen += text.count("dauerlauf(\"")
-        self.assertGreaterEqual(seen, 6)                               # tts 2, asr 2, llmtor 2
+        self.assertGreaterEqual(seen, 1)                               # asr_proxy (Parakeet of the Notbetrieb)
 
 
 if __name__ == "__main__":
