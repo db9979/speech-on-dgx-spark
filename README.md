@@ -36,6 +36,7 @@ All options are in [Installation in detail](docs/en/installation.md).
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.544** Security update without Claude: filelock 4.2.7 → 4.7.0 (known hole according to OSV closed)
 - **V01.1.543** Fix answer check: directly fetched appointments count too, a right answer no longer counts as not backed up
 - **V01.1.542** RED FIX 2: an endpoint only counts as gone when it did not answer at the last look
 - **V01.1.541** RED FIX: a new test loaded the test helpers twice; guard and rule added
@@ -45,7 +46,6 @@ All options are in [Installation in detail](docs/en/installation.md).
 - **V01.1.537** Faster real-time answers, packages B and C: weather and appointments with a time phrase in one round, data fetched beside the first model round and already at the speaking pause, "Use the tone" ends listening earlier by Smart Turn, preparation timed per stage
 - **V01.1.536** Faster real-time answers, package A: speed test under Status → Checks, the panel's preparation in the waiting times, faster first words in the basic set, a smaller first audio block for the first piece of an answer
 - **V01.1.535** Fix live overview: resting services show grey instead of "not answering", old outages no longer stick, outages from yesterday with their date
-- **V01.1.534** RED FIX: a self-test starts every test with a fresh minute instead of wobbling at the rate limit
 
 All versions: [CHANGELOG.md](CHANGELOG.md)
 

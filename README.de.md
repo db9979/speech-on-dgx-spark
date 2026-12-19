@@ -36,6 +36,7 @@ Alle Optionen stehen in [Installation im Detail](docs/de/installation.md).
 
 <!-- New version: add one line at the top here and in CHANGELOG.md, drop the oldest line here (keep 10). Details go to docs/de and docs/en, not into this README. -->
 
+- **V01.1.544** Sicherheits-Update ohne Claude: filelock 4.2.7 → 4.7.0 (bekannte Lücke laut OSV geschlossen)
 - **V01.1.543** Fix Antwort-Prüfung: direkt abgerufene Termine zählen mit, eine richtige Antwort gilt nicht mehr als nicht belegt
 - **V01.1.542** ROT-FIX 2: ein Endpunkt gilt nur als weg, wenn er beim letzten Blick nicht antwortete
 - **V01.1.541** ROT-FIX: ein neuer Test lud die Test-Hilfen doppelt; Wächter und Regel dazu
@@ -45,7 +46,6 @@ Alle Optionen stehen in [Installation im Detail](docs/de/installation.md).
 - **V01.1.537** Echtzeit-Antworten, Pakete B und C: Wetter und Termine mit Zeitangabe in einer Runde, Daten neben der ersten Modellrunde und schon an der Sprechpause, „Tonfall nutzen“ beendet das Zuhören nach Smart Turn früher, Vorbereitung je Stufe gemessen
 - **V01.1.536** Echtzeit-Antworten schneller, Paket A: Tempo-Test unter Zustand → Prüfen, Vorbereitung im Panel in den Wartezeiten, Schneller Antwortbeginn in der Grundausstattung, kleinerer erster Tonblock fürs erste Stück einer Antwort
 - **V01.1.535** Fix Live-Übersicht: ruhende Dienste stehen grau statt „antwortet nicht“, alte Ausfälle bleiben nicht hängen, Ausfälle von gestern mit Datum
-- **V01.1.534** ROT-FIX: ein Selbsttest startet jeden Test mit einer frischen Minute, statt am Rate-Limit zu wackeln
 
 Alle Versionen: [CHANGELOG.md](CHANGELOG.md)
 
